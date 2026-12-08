@@ -102,10 +102,19 @@ test('real rendered Stop commits a queued run and preserves cadence at all five 
       await page.keyboard.press('Enter')
 
       await expect(page.getByRole('button', { name: 'Stop this run', exact: true })).toHaveCount(0)
+      // The control holds at once while its transport loads, so a vanished button
+      // is not acknowledgement. Wait for this run's durable cancellation; reading
+      // early lets teardown unroute the still-pending POST to the shard's own API.
+      await expect.poll(async () => (await readRoutine(stack, owner, task.id)).runs.find((candidate) => candidate.id === run.id)?.status,
+        { message: `viewport ${viewport.width}×${viewport.height}` }).toBe('cancelled')
       const history = page.locator('[data-resource-section="Recent runs"]').first()
       const historyToggle = history.locator(':scope > div > button').first()
       if (await historyToggle.getAttribute('aria-expanded') === 'false') await historyToggle.click()
-      const stoppedSummary = history.getByText('Stopped by request', { exact: true }).first()
+      // Runs are newest first and every earlier detail and list run was stopped,
+      // so only this run's own row can bring the count to 2 × index + 1.
+      const stoppedRows = history.getByText('Stopped by request', { exact: true })
+      await expect(stoppedRows).toHaveCount(2 * index + 1)
+      const stoppedSummary = stoppedRows.first()
       await expect(stoppedSummary).toBeVisible()
       await stoppedSummary.scrollIntoViewIfNeeded()
       const summaryGeometry = await stoppedSummary.evaluate(element => {
