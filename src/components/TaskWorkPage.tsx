@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from 'react'
 import { partnerCollisionLabel } from '../../contract/taskPartners'
-import type { PartnerTaskView } from '../../contract/taskPartnerWork'
+import { formatTaskAsset, type PartnerTaskView, type PublicationBlockerField } from '../../contract/taskPartnerWork'
 import {
   useMe,
   usePartnerCatalog,
@@ -37,6 +37,13 @@ import TaskTermsEditor from './TaskTermsEditor'
 import { SECONDARY_BUTTON_CLASS, PAGE_ACTION_BUTTON_CLASS } from '../lib/button'
 import { FORM_INPUT_CLASS } from '../lib/formInput'
 import { apiNavigationHref } from '../api/client'
+import {
+  acceptanceSummary,
+  blockersFor,
+  canAuthorizeAnotherRun,
+  fundingSummary,
+  provenanceSummary,
+} from '../lib/taskWorkPresentation'
 import { partnerPaths as paths } from '../api/partnerPaths'
 
 export function TaskWorkList({ projectId }: { projectId: string }) {
@@ -86,7 +93,7 @@ export function TaskWorkList({ projectId }: { projectId: string }) {
           <span className="block line-clamp-2 font-medium">{t.terms.description}</span>
           <span className="text-ink-faint">
             {t.status === 'draft' ? 'Private draft' : t.status} ·{' '}
-            {t.terms.reward ? t.terms.reward.asset.quantity + ' ' + t.terms.reward.asset.unit : 'Volunteer'}
+            {t.terms.reward ? formatTaskAsset(t.terms.reward.asset) : 'Volunteer'}
           </span>
         </button>
       ))}
@@ -152,8 +159,10 @@ function AccountHandoff({
   }, [cacheKey])
   const result = useTaskHandoff(handoffId)
   const current = result.data
+  // Publication blockers and funding depend on the handoff's progress, so
+  // the task is re-read whenever the authorization changes state.
   useEffect(() => {
-    if (current?.state === 'consumed') refreshPartnerTask(task.projectId, task.taskId)
+    if (current?.state) refreshPartnerTask(task.projectId, task.taskId)
   }, [current?.state, task.projectId, task.taskId])
   useEffect(() => {
     if (!handoffId || ['expired', 'declined', 'withdrawn', 'consumed'].includes(current?.state ?? '')) return
@@ -282,7 +291,7 @@ function AccountHandoff({
                 </p>
               ) : (
                 <p>
-                  {current.grant.asset.quantity} {current.grant.asset.unit} · {current.grant.asset.assetId}
+                  {formatTaskAsset(current.grant.asset)} · {current.grant.asset.assetId}
                 </p>
               )}
               <p className="break-all text-[13px]">Verified website · <bdi dir="ltr">{current.identity.domainAscii}</bdi></p>
@@ -326,6 +335,16 @@ function AccountHandoff({
                 <button className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`} onClick={reset}>
                   Start a new authorization
                 </button>
+              )}
+              {purpose === 'run' && current.state === 'consumed' && (
+                <>
+                  <p className="text-[13px]">The run was dispatched. Its result appears under Submissions.</p>
+                  {canAuthorizeAnotherRun(task) && (
+                    <button className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`} onClick={reset}>
+                      Authorize another run
+                    </button>
+                  )}
+                </>
               )}
             </>
           )}
@@ -465,15 +484,15 @@ export function TaskWorkDetail({
             <dd>
               {terms.reward ? (
                 <>
-                  {terms.reward.asset.quantity} {terms.reward.asset.unit} · {terms.reward.asset.assetId}
+                  {formatTaskAsset(terms.reward.asset)} · {terms.reward.asset.assetId}
                   <Issuer task={task} id={terms.reward.partnerId} />
-                  <span>Funding · {task.funding}</span>
-                  <br />
+                  <FundingStatus task={task} />
                   Hold expires {new Date(terms.reward.holdUntil).toLocaleString()}
                 </>
               ) : (
                 'Volunteer · No reward promised'
               )}
+              <FieldBlockers task={task} field="reward" />
             </dd>
           </div>
           <div>
@@ -492,6 +511,7 @@ export function TaskWorkDetail({
               ) : (
                 'Open-ended contributions'
               )}
+              <FieldBlockers task={task} field="acceptance" />
             </dd>
           </div>
           <div>
@@ -499,7 +519,7 @@ export function TaskWorkDetail({
             <dd>
               {terms.provenance ? (
                 <>
-                  {terms.provenance.model} {terms.provenance.effort} · receipt required{' '}
+                  {terms.provenance.model} {terms.provenance.effort} · Execution receipt required from
                   <Issuer task={task} id={terms.provenance.partnerId} />
                   Up to {terms.provenance.maxInputTokens} input and {terms.provenance.maxOutputTokens} output
                   tokens
@@ -507,6 +527,7 @@ export function TaskWorkDetail({
               ) : (
                 'Any means of producing the result'
               )}
+              <FieldBlockers task={task} field="provenance" />
             </dd>
           </div>
           <div>
@@ -519,8 +540,11 @@ export function TaskWorkDetail({
           </div>
           {terms.deadline && (
             <div>
-              <dt>Deadline</dt>
-              <dd>{new Date(terms.deadline).toLocaleString()}</dd>
+              <dt className="font-semibold">Deadline</dt>
+              <dd>
+                {new Date(terms.deadline).toLocaleString()}
+                <FieldBlockers task={task} field="deadline" />
+              </dd>
             </div>
           )}
         </dl>
@@ -595,9 +619,6 @@ export function TaskWorkDetail({
             ) : (
               <AccountHandoff task={task} id={terms.reward.partnerId} purpose="reserve" />
             ))}
-          {terms.reward && task.funding !== 'held' && (
-            <p className="text-[13px]">Publication is waiting for confirmation of the full reward.</p>
-          )}
           {Array.from(
             new Set([
               terms.provenance?.partnerId,
@@ -609,6 +630,7 @@ export function TaskWorkDetail({
             .map((id) => (
               <PublicationIdentity
                 key={id}
+                projectId={projectId}
                 partnerId={id}
                 onChange={(value) =>
                   setIdentityInputs((previous) => {
@@ -622,7 +644,11 @@ export function TaskWorkDetail({
             ))}
           <button
             className={PAGE_ACTION_BUTTON_CLASS}
-            disabled={editing || action.pending || (!!terms.reward && task.funding !== 'held')}
+            disabled={
+              editing ||
+              action.pending ||
+              (task.publicationBlockers ? task.publicationBlockers.length > 0 : !!terms.reward && task.funding !== 'held')
+            }
             onClick={() => cmd('publish')}
           >
             Publish task
@@ -701,10 +727,9 @@ export function TaskWorkDetail({
                     Download submission
                   </button>
                 )}
-                <p className="text-[13px]">
-                  Acceptance · {s.verdict === 'unavailable' ? 'provider or verifier unavailable' : s.verdict} ·
-                  Compute proof · {s.provenance}
-                </p>
+                {s.submissionId === task.winnerId && <p className="text-[13px] font-semibold">Selected winner</p>}
+                <p className="text-[13px]">{acceptanceSummary(task, s)}</p>
+                {provenanceSummary(task, s) && <p className="text-[13px]">{provenanceSummary(task, s)}</p>}
               </li>
             ))}
           </ol>
@@ -740,17 +765,62 @@ export function TaskWorkDetail({
   )
 }
 
+/** Publication blockers for one term, beside the term they block. */
+function FieldBlockers({ task, field }: { task: PartnerTaskView; field: PublicationBlockerField }) {
+  const messages = blockersFor(task, field)
+  return messages.map((message) => (
+    <p key={message} className="text-[13px] text-warn-text">
+      {message}
+    </p>
+  ))
+}
+/** Who holds the reward, in what state, and since when. A draft has not
+ * pinned its partners yet, so its holder name comes from the directory. */
+function FundingStatus({ task }: { task: PartnerTaskView }) {
+  const holder = task.terms.reward?.partnerId
+  if (!holder || holder === 'agent-commons' || task.partners.some((p) => p.partnerId === holder))
+    return <FundingStatusLine task={task} />
+  return <DraftFundingStatus task={task} partnerId={holder} />
+}
+function DraftFundingStatus({ task, partnerId }: { task: PartnerTaskView; partnerId: string }) {
+  const { data } = usePartnerCatalog({ partnerId })
+  return <FundingStatusLine task={task} liveHolder={data?.items.find((p) => p.partnerId === partnerId)?.displayName} />
+}
+function FundingStatusLine({ task, liveHolder }: { task: PartnerTaskView; liveHolder?: string }) {
+  const summary = fundingSummary(task, liveHolder)
+  return (
+    <span className="block">
+      <span className="block">{summary.text}</span>
+      {summary.timeLabel && task.fundingConfirmedAt && (
+        <span className="block text-ink-faint">
+          {summary.timeLabel} {new Date(task.fundingConfirmedAt).toLocaleString()}
+        </span>
+      )}
+      {summary.awaitingHolder && (
+        <button
+          className={`${SECONDARY_BUTTON_CLASS} mt-1 min-h-8 px-3 py-1 text-[13px]`}
+          onClick={() => refreshPartnerTask(task.projectId, task.taskId)}
+        >
+          Check status
+        </button>
+      )}
+    </span>
+  )
+}
+
 function PublicationIdentity({
+  projectId,
   partnerId,
   onChange,
 }: {
+  projectId: string
   partnerId: string
   onChange: (value: { domainAscii: string; identityRevision: number } | null) => void
 }) {
   const catalog = usePartnerCatalog({ partnerId })
   const partner = catalog.data?.items.find((p) => p.partnerId === partnerId)
   const [domain, setDomain] = useState('')
-  if (!partner) return <PartnerQueryStatus query={catalog} retry={() => refreshPartnerWork('')} />
+  if (!partner) return <PartnerQueryStatus query={catalog} retry={() => refreshPartnerWork(projectId)} />
   if (partner.trustedForActor)
     return (
       <p className="break-words text-[13px]">

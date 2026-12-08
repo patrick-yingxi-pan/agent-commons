@@ -78,13 +78,15 @@ export function validatePartnerOutcome(action: TaskAction, value: unknown): Veri
         ['actualEffort'],
       )
       tokenId(row.providerRunId)
+      // The grant, submission and input bind the statement to this run. The
+      // served model and effort are the provider's truthful report: the task
+      // service records a mismatch as unmet provenance instead of refusing it.
       matches({
         grantRef: action.grantRef,
         submissionId: action.submissionId,
         inputDigest: action.input.digest,
-        actualModel: action.model,
       })
-      if (action.effort !== undefined && action.effort !== row.actualEffort) mismatch()
+      tokenId(row.actualModel)
       if (row.actualEffort !== undefined) tokenId(row.actualEffort)
       const output = fields(row.output, ['artifactId', 'digest', 'mediaType'])
       tokenId(output.artifactId)
@@ -93,4 +95,16 @@ export function validatePartnerOutcome(action: TaskAction, value: unknown): Veri
     }
   }
   return row as VerifiedOutcome
+}
+/** Compare a run's attested execution with the requested provenance. Model
+ * must match; requested effort must be attested and match. Never infer a
+ * served value from the request. */
+export function provenanceShortfall(
+  action: Extract<TaskAction, { kind: 'run' }>,
+  outcome: { actualModel: string; actualEffort?: string },
+): 'model_mismatch' | 'effort_missing' | 'effort_mismatch' | undefined {
+  if (outcome.actualModel !== action.model) return 'model_mismatch'
+  if (action.effort === undefined) return undefined
+  if (outcome.actualEffort === undefined) return 'effort_missing'
+  return outcome.actualEffort === action.effort ? undefined : 'effort_mismatch'
 }
