@@ -44,6 +44,12 @@ import { SECONDARY_BUTTON_CLASS, PAGE_ACTION_BUTTON_CLASS } from '../lib/button'
 import { ResourcePageHeader } from './ResourcePage'
 import { parsePartnerKey } from '../lib/partnerSigningKey'
 import { PartnerPagination } from './PartnerFields'
+import {
+  ApplyForProduction,
+  PartnerOnboardingProgress,
+  PartnerReviewEvidence,
+  ServiceConnection,
+} from './PartnerOnboarding'
 
 function DomainProof({ app, purpose }: { app: PartnerApplication; purpose: PartnerDomainPurpose }) {
   const challenge = app.domainChallengeIds[purpose]
@@ -157,6 +163,12 @@ function SigningKeys({ app }: { app: PartnerApplication }) {
   const [keyJson, setKeyJson] = useState('')
   const [revoke, setRevoke] = useState('')
   const [reason, setReason] = useState('')
+  const [renewJson, setRenewJson] = useState('')
+  // The server decides whether a challenge is still open: a ready step without
+  // an expiry has no usable challenge, so its instructions would be stale.
+  const keyStep = app.onboarding?.steps.find((s) => s.step === 'signing_key')
+  const renew = keyStep?.status === 'ready' && !keyStep.until
+  const candidate = app.keys.find((k) => k.state === 'candidate')
   return (
     <PartnerGroup title="Service signing keys">
       {app.keys.map((k) => (
@@ -165,7 +177,45 @@ function SigningKeys({ app }: { app: PartnerApplication }) {
           <p className="font-mono">{k.thumbprint}</p>
         </div>
       ))}
-      {app.viewer?.canManage && app.challenge && (
+      {app.viewer?.canManage && renew && (
+        <form
+          className="space-y-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void action.run(
+              ['renew', app.revision, renewJson],
+              (k) =>
+                changePartnerKey(
+                  app.environment,
+                  app,
+                  { action: 'register', publicKey: parsePartnerKey(renewJson) },
+                  k,
+                ),
+              () => {
+                setRenewJson('')
+                action.setNotice('New key challenge issued. Sign it on your server.')
+              },
+            )
+          }}
+        >
+          <p className="text-[13px]">{keyStep.message}</p>
+          <PartnerField
+            label={candidate ? 'Public key for ' + candidate.kid + ' (JWK)' : 'Public signing key (JWK)'}
+            value={renewJson}
+            onChange={(e) => setRenewJson(e.target.value)}
+            required
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <button
+            className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+            disabled={action.pending}
+          >
+            {candidate ? 'Request a new challenge' : 'Register and request proof'}
+          </button>
+        </form>
+      )}
+      {app.viewer?.canManage && app.challenge && !renew && (
         <form
           className="space-y-2"
           onSubmit={(e) => {
@@ -301,6 +351,7 @@ function Decision({ app }: { app: PartnerApplication }) {
         <br />
         Recovery contact · {app.recoveryContact}
       </p>
+      {app.state === 'in_review' && <PartnerReviewEvidence app={app} />}
       {allowed.length > 0 && (
         <form
           className="space-y-2"
@@ -333,15 +384,20 @@ function Decision({ app }: { app: PartnerApplication }) {
           {choice === 'approve' && (
             <fieldset>
               <legend>Capabilities to approve</legend>
-              {app.requestedCapabilities.map((c) => (
-                <CheckboxRow
-                  key={c}
-                  checked={scope.includes(c)}
-                  onToggle={() => setScope(scope.includes(c) ? scope.filter((r) => r !== c) : [...scope, c])}
-                >
-                  {roleNames[c]}
-                </CheckboxRow>
-              ))}
+              {app.requestedCapabilities.map((c) => {
+                const evidenced = !app.review || app.review.evidencedCapabilities.includes(c)
+                return (
+                  <CheckboxRow
+                    key={c}
+                    checked={scope.includes(c)}
+                    disabled={!evidenced}
+                    onToggle={() => setScope(scope.includes(c) ? scope.filter((r) => r !== c) : [...scope, c])}
+                  >
+                    {roleNames[c]}
+                    {!evidenced && ' · no passing sandbox evidence'}
+                  </CheckboxRow>
+                )
+              })}
             </fieldset>
           )}
           <PartnerField
@@ -457,7 +513,15 @@ function BadgeMarkup({
     </>
   )
 }
-export default function PartnerApplicationDetail({ env, id }: { env: PartnerEnvironment; id: string }) {
+export default function PartnerApplicationDetail({
+  env,
+  id,
+  onOpen,
+}: {
+  env: PartnerEnvironment
+  id: string
+  onOpen: (address: string) => void
+}) {
   const appRead = usePartnerApplication(env, id)
   const metadata = usePartnerApplications(env)
   const [cursors, setCursors] = useState<string[]>([])
@@ -477,6 +541,8 @@ export default function PartnerApplicationDetail({ env, id }: { env: PartnerEnvi
       <p className="text-[13px] text-ink-faint">
         {app.demo && 'Demo organization · '}{app.organization} · {app.requestedCapabilities.map((c) => roleNames[c]).join(' · ')}
       </p>
+      <PartnerOnboardingProgress app={app} />
+      <ApplyForProduction app={app} onOpen={onOpen} />
       <PartnerCatalogDetails title="Requested catalog" catalog={app.catalog} />
       {app.taskActivity && (
         <PartnerGroup title="Task activity">
@@ -535,6 +601,7 @@ export default function PartnerApplicationDetail({ env, id }: { env: PartnerEnvi
         <DomainProof app={app} purpose="handoff" />
       </PartnerGroup>
       <SigningKeys app={app} />
+      <ServiceConnection app={app} />
       <PartnerGroup title="Conformance checks">
         {app.conformanceReportId && (
           <>

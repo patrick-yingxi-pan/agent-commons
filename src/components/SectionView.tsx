@@ -872,7 +872,13 @@ export function SectionView({
   const body =
     section === 'task-partners' ? (
       <Suspense fallback={<p role="status">Loading task partners…</p>}>
-        <TaskPartnersPage subview={subview} application={partnerApplication} onOpen={onOpenPartnerApplication} onBack={onBack} />
+        <TaskPartnersPage
+          subview={subview}
+          application={partnerApplication}
+          onOpen={onOpenPartnerApplication}
+          onOpenSubview={onOpenSubview}
+          onBack={onBack}
+        />
       </Suspense>
     ) : section === 'projects' ? (
       <ProjectsSection

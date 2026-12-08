@@ -25,7 +25,8 @@ import { FORM_INPUT_CLASS } from '../lib/formInput'
 import { SECONDARY_BUTTON_CLASS, PAGE_ACTION_BUTTON_CLASS } from '../lib/button'
 import { AtomicResourcePage, CompositeResourcePage, ResourcePageHeader } from './ResourcePage'
 import PartnerApplicationDetail from './PartnerApplicationDetail'
-import type { PartnerApplicationRequest } from '../../contract/taskPartners'
+import type { PartnerApplication, PartnerApplicationRequest } from '../../contract/taskPartners'
+import { onboardingSummary } from '../lib/partnerOnboarding'
 
 export const roles = Object.keys(roleNames) as PartnerCapability[]
 function EnvironmentPicker({
@@ -116,7 +117,7 @@ function RegistrationForm({ env, onOpen }: { env: PartnerEnvironment; onOpen: (a
       <p className="text-[13px] text-ink-faint">
         {env === 'sandbox'
           ? 'Start in the sandbox to test your integration before applying for production.'
-          : 'Use a separate production signing key and your passing sandbox report.'}
+          : 'Use a separate production signing key and your passing sandbox report. Applying from your sandbox application fills in everything except the new key.'}
       </p>
       {env === 'production' && <PartnerField name="report" label="Passing sandbox report ID" required />}
       <PartnerGroup title="Organization">
@@ -325,12 +326,56 @@ export function PartnerDirectory() {
     </section>
   )
 }
-function Applications({ onOpen }: { onOpen: (id: string) => void }) {
+function ApplicationRow({ app, onOpen }: { app: PartnerApplication; onOpen: (address: string) => void }) {
+  const next = onboardingSummary(app)
+  return (
+    <li>
+      <button
+        className={DOOR_CLASS + ' w-full py-3 text-left'}
+        onClick={() => onOpen(app.environment + '/' + app.applicationId)}
+      >
+        <strong>
+          <bdi>{app.displayName}</bdi>
+        </strong>{' '}
+        · {applicationStates[app.state]}
+        <span className="block break-all text-[13px]">{app.organizationUrl}</span>
+        {next && <span className="block text-[13px] text-ink-faint">Next · {next}</span>}
+      </button>
+    </li>
+  )
+}
+/** Production applications an independent site operator can decide now. */
+function ReviewQueue({ onOpen }: { onOpen: (address: string) => void }) {
+  const [cursors, setCursors] = useState<string[]>([])
+  const page = usePartnerApplications('production', cursors.at(-1), 'in_review')
+  const items = page.data?.items.filter((a) => a.viewer?.canReview) ?? []
+  return (
+    <PartnerGroup title="Waiting for your review">
+      <PartnerQueryStatus query={page} retry={refreshPartnerRegistry} />
+      {page.data && page.status !== 'error' && (
+        <>
+          {items.length === 0 ? (
+            <p className="text-[13px]">No production applications are waiting for an independent review.</p>
+          ) : (
+            <ul className="divide-y divide-line">
+              {items.map((a) => (
+                <ApplicationRow key={a.applicationId} app={a} onOpen={onOpen} />
+              ))}
+            </ul>
+          )}
+          <PartnerPagination cursors={cursors} set={setCursors} next={page.data.nextCursor} />
+        </>
+      )}
+    </PartnerGroup>
+  )
+}
+function Applications({ onOpen, onRegister }: { onOpen: (id: string) => void; onRegister: () => void }) {
   const [env, setEnv] = useState<PartnerEnvironment>('sandbox')
   const [cursors, setCursors] = useState<string[]>([])
   const page = usePartnerApplications(env, cursors.at(-1))
   return (
     <div className="space-y-3">
+      {page.data?.canReview && <ReviewQueue onOpen={onOpen} />}
       <EnvironmentPicker
         value={env}
         onChange={(next) => {
@@ -342,21 +387,26 @@ function Applications({ onOpen }: { onOpen: (id: string) => void }) {
       {page.data && <PartnerCredits canIssue={page.data.canReview} />}
       {page.data && page.status !== 'error' && (
         <>
-          {page.data.items.length === 0 && <p className="text-[13px]">No applications in this environment.</p>}
+          {page.data.items.length === 0 &&
+            (page.data.canManage && !cursors.length ? (
+              <div className="space-y-2">
+                <p className="text-[13px]">
+                  {env === 'sandbox'
+                    ? 'Your organization has no sandbox application yet. Start there to test your service before applying for production.'
+                    : 'Your organization has no production application yet. Pass the sandbox checks, then apply from the sandbox application.'}
+                </p>
+                {env === 'sandbox' && (
+                  <button className={PAGE_ACTION_BUTTON_CLASS} onClick={onRegister}>
+                    Register partner
+                  </button>
+                )}
+              </div>
+            ) : (
+              <p className="text-[13px]">No applications in this environment.</p>
+            ))}
           <ul className="divide-y divide-line">
             {page.data.items.map((a) => (
-              <li key={a.applicationId}>
-                <button
-                  className={DOOR_CLASS + ' w-full py-3 text-left'}
-                  onClick={() => onOpen(env + '/' + a.applicationId)}
-                >
-                  <strong>
-                    <bdi>{a.displayName}</bdi>
-                  </strong>{' '}
-                  · {applicationStates[a.state]}
-                  <span className="block break-all text-[13px]">{a.organizationUrl}</span>
-                </button>
-              </li>
+              <ApplicationRow key={a.applicationId} app={a} onOpen={onOpen} />
             ))}
           </ul>
           <PartnerPagination cursors={cursors} set={setCursors} next={page.data.nextCursor} />
@@ -369,11 +419,13 @@ export default function TaskPartnersPage({
   subview,
   application,
   onOpen,
+  onOpenSubview,
   onBack,
 }: {
   subview: string | null
   application: string | null
   onOpen: (id: string) => void
+  onOpenSubview: (id: string | null) => void
   onBack: () => void
 }) {
   const [env, id] = (application ?? '').split('/')
@@ -383,7 +435,7 @@ export default function TaskPartnersPage({
         <button className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`} onClick={onBack}>
           Back
         </button>
-        <PartnerApplicationDetail key={application} env={env} id={id} />
+        <PartnerApplicationDetail key={application} env={env} id={id} onOpen={onOpen} />
       </AtomicResourcePage>
     )
   const title =
@@ -403,7 +455,7 @@ export default function TaskPartnersPage({
       {subview === 'register' ? (
         <Registration onOpen={onOpen} />
       ) : subview === 'applications' ? (
-        <Applications onOpen={onOpen} />
+        <Applications onOpen={onOpen} onRegister={() => onOpenSubview('register')} />
       ) : (
         <PartnerDirectory />
       )}
