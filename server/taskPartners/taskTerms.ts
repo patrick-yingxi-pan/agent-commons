@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto'
-import type { PartnerTaskTerms, TaskAcceptance, TaskArtifact } from '../../contract/taskPartnerWork.ts'
+import type {
+  PartnerTaskTerms,
+  PublicationBlocker,
+  TaskAcceptance,
+  TaskArtifact,
+} from '../../contract/taskPartnerWork.ts'
 import { SITE_CUSTODIAN_ID, SITE_WORK_CREDIT } from '../../contract/taskPartnerWork.ts'
 import type {
   PartnerCapability,
@@ -8,7 +13,7 @@ import type {
   PartnerPublicProfile,
 } from '../../contract/taskPartners.ts'
 import { asset, digest } from './dispatcher.ts'
-import { fail, fields, positive, record, tokenId } from './protocol.ts'
+import { fail, fields, positive, record, tokenId, PartnerRegistryError } from './protocol.ts'
 
 export interface TaskPartnerDirectory {
   publicProfile(partnerId: string): PartnerPublicProfile
@@ -116,7 +121,7 @@ function parseRule(raw: unknown): TaskAcceptance {
     rule: { ruleId: tokenId(rule.ruleId), version: positive(rule.version), digest: digest(rule.digest) },
   }
 }
-export function assertTermsAvailable(directory: TaskPartnerDirectory, terms: PartnerTaskTerms) {
+function checkAcceptance(directory: TaskPartnerDirectory, terms: PartnerTaskTerms) {
   if (terms.reward && !terms.acceptance)
     return fail(
       422,
@@ -135,6 +140,8 @@ export function assertTermsAvailable(directory: TaskPartnerDirectory, terms: Par
     )
       return fail(422, 'unavailable_rule', 'The selected custodian cannot execute this rule version.')
   }
+}
+function checkReward(directory: TaskPartnerDirectory, terms: PartnerTaskTerms) {
   if (terms.reward?.partnerId === SITE_CUSTODIAN_ID) {
     if (terms.reward.asset.assetId !== SITE_WORK_CREDIT.assetId || terms.reward.asset.unit !== SITE_WORK_CREDIT.unit)
       return fail(422, 'unavailable_asset', 'Agent Commons can reserve its own issued work credits.')
@@ -147,6 +154,8 @@ export function assertTermsAvailable(directory: TaskPartnerDirectory, terms: Par
     )
       return fail(422, 'unavailable_asset', 'This holder has no approval for the specified asset and unit.')
   }
+}
+function checkProvenance(directory: TaskPartnerDirectory, terms: PartnerTaskTerms) {
   if (terms.provenance) {
     const { partnerId, model, effort } = terms.provenance
     const enrollment = directory.machineEnrollment('production', partnerId)
@@ -156,6 +165,59 @@ export function assertTermsAvailable(directory: TaskPartnerDirectory, terms: Par
     )
       return fail(422, 'unavailable_model', 'The provider cannot attest this model and effort.')
   }
+}
+export function assertTermsAvailable(directory: TaskPartnerDirectory, terms: PartnerTaskTerms) {
+  checkAcceptance(directory, terms)
+  checkReward(directory, terms)
+  checkProvenance(directory, terms)
+}
+/** The display name of a current partner for blocker copy. A partner without
+ * current public authority is named generically rather than guessed. */
+export function partnerLabel(directory: TaskPartnerDirectory, partnerId: string) {
+  if (partnerId === SITE_CUSTODIAN_ID) return 'Agent Commons'
+  try {
+    return directory.publicProfile(partnerId).displayName
+  } catch (e) {
+    if (refusal(e)) return 'The selected partner'
+    throw e
+  }
+}
+/** A directory refusal (4xx) rather than an internal fault. */
+function refusal(e: unknown): e is Error & { status: number } {
+  return typeof e === 'object' && e !== null && 'status' in e && Number(e.status) >= 400 && Number(e.status) < 500
+}
+/** Every term-availability problem, one per field, without stopping at the
+ * first. Publication uses `assertTermsAvailable`; the draft projection shows
+ * these beside the field they block. */
+const checkCodes = new Set(['acceptance_required', 'unavailable_rule', 'unavailable_asset', 'unavailable_model'])
+export function termsBlockers(directory: TaskPartnerDirectory, terms: PartnerTaskTerms): PublicationBlocker[] {
+  const blockers: PublicationBlocker[] = []
+  const roles: [PublicationBlocker['field'], typeof checkAcceptance, string | undefined, string][] = [
+    ['acceptance', checkAcceptance, terms.acceptance?.kind === 'partner' ? terms.acceptance.partnerId : undefined,
+      'cannot currently run this rule version'],
+    ['reward', checkReward, terms.reward?.partnerId, 'cannot currently hold this asset'],
+    ['provenance', checkProvenance, terms.provenance?.partnerId, 'cannot currently attest this model and effort'],
+  ]
+  for (const [field, check, partnerId, unable] of roles) {
+    try {
+      check(directory, terms)
+    } catch (e) {
+      if (!refusal(e)) throw e
+      // The checks own their codes; any other refusal means the partner is not
+      // currently enrolled for this environment.
+      const own = e instanceof PartnerRegistryError && checkCodes.has(e.code)
+      const code = own ? (e as PartnerRegistryError).code : 'partner_unavailable'
+      blockers.push({
+        field,
+        code,
+        message:
+          code === 'acceptance_required' || !partnerId
+            ? e.message
+            : partnerLabel(directory, partnerId) + (own ? ' ' + unable : ' is not currently available') + '.',
+      })
+    }
+  }
+  return blockers
 }
 export function checkNonce(prefix: string, bytes: Uint8Array, bits: number) {
   const result = Buffer.from(hash(Buffer.concat([Buffer.from(prefix), bytes])), 'hex')

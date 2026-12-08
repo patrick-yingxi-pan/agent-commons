@@ -28,6 +28,7 @@ export interface WorkTask {
   terms: PartnerTaskTerms
   status: PartnerTaskView['status']
   funding: PartnerTaskView['funding']
+  fundingConfirmedAt?: string
   submissions: WorkSubmission[]
   createdAt: string
   publishedAt?: string
@@ -242,6 +243,11 @@ function checkRestoredState(data: Tables) {
     if (!condition) throw new Error('Inconsistent partner work journal.')
   }
   const timestamp = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value))
+  const issuer = (value: { partnerId?: unknown; displayName?: unknown; identityRevision?: unknown } | undefined) =>
+    !!value &&
+    typeof value.partnerId === 'string' &&
+    typeof value.displayName === 'string' &&
+    Number.isSafeInteger(value.identityRevision)
   for (const [key, a] of data.artifacts) {
     check(a.ref && a.ref.artifactId === key && typeof a.bytes === 'string' && a.bytes.length <= 11_184_812)
     const bytes = Buffer.from(a.bytes, 'base64')
@@ -318,6 +324,7 @@ function checkRestoredState(data: Tables) {
         ].includes(t.funding),
     )
     check(t.terms.reward ? t.funding !== 'volunteer' : t.funding === 'volunteer')
+    if (t.fundingConfirmedAt !== undefined) check(timestamp(t.fundingConfirmedAt))
     check(new Set(t.submissions.map((s) => s.submissionId)).size === t.submissions.length)
     if (t.winnerId)
       check(
@@ -336,6 +343,21 @@ function checkRestoredState(data: Tables) {
           ['open', 'pending', 'passed', 'rejected', 'unavailable'].includes(s.verdict),
       )
       check(['optional', 'pending', 'attested', 'failed'].includes(s.provenance))
+      if (s.acceptanceEvidence)
+        check(
+          timestamp(s.acceptanceEvidence.recordedAt) &&
+            (s.acceptanceEvidence.issuer === undefined || issuer(s.acceptanceEvidence.issuer)),
+        )
+      if (s.provenanceEvidence)
+        check(
+          timestamp(s.provenanceEvidence.recordedAt) &&
+            issuer(s.provenanceEvidence.issuer) &&
+            (s.provenanceEvidence.shortfall === undefined ||
+              ['model_mismatch', 'effort_missing', 'effort_mismatch', 'run_failed'].includes(
+                s.provenanceEvidence.shortfall,
+              )) &&
+            (s.provenanceEvidence.shortfall === undefined) === (s.provenance === 'attested'),
+        )
       if (s.artifact)
         check(
           isDeepStrictEqual(s.artifact, data.artifacts.get(s.artifact.artifactId)?.ref) &&

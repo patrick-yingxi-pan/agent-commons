@@ -1877,6 +1877,20 @@
         "required": ["termsVersion","termsDigest","text"],
         "additionalProperties": false
       },
+      "EvidenceIssuer": {
+        "type": "object",
+        "description": "The partner identity frozen when its signed evidence was accepted. Later renames or status changes do not rewrite it.",
+        "properties": {
+          "partnerId": {"$ref":"#/components/schemas/Identifier"},
+          "displayName": {"type":"string"},
+          "demo": {"const":true,"description":"Recorded issuer is a local demonstration partner."},
+          "domainAscii": {"$ref":"#/components/schemas/DomainAscii"},
+          "identityRevision": {"type":"integer","minimum":1},
+          "profilePath": {"type":"string"}
+        },
+        "required": ["partnerId","displayName","domainAscii","identityRevision","profilePath"],
+        "additionalProperties": false
+      },
       "TaskOfferView": {
         "type": "object",
         "properties": {
@@ -1908,6 +1922,24 @@
               "uncertain"
             ]
           },
+          "fundingConfirmedAt": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When the funding state was last known with certainty. It does not advance while the state is uncertain."
+          },
+          "publicationBlockers": {
+            "type": "array",
+            "description": "Present only on the requester's unpublished draft. Each entry names the term field it blocks; an empty array means the draft can be published.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {"enum": ["acceptance","reward","provenance","deadline"]},
+                "code": {"type":"string","pattern":"^[a-z0-9_]{1,64}$"},
+                "message": {"type":"string","maxLength":300}
+              },
+              "required": ["field","code","message"],
+              "additionalProperties": false
+            }
+          },
           "submissions": {
             "type": "array",
             "items": {
@@ -1925,6 +1957,32 @@
                 "provenance": {
                   "type": "string",
                   "enum": ["optional","pending","attested","failed"]
+                },
+                "acceptanceEvidence": {
+                  "type": "object",
+                  "description": "The verdict's evidence. An absent issuer means Agent Commons ran the built-in check itself.",
+                  "properties": {
+                    "issuer": {"$ref":"#/components/schemas/EvidenceIssuer"},
+                    "recordedAt": {"$ref":"#/components/schemas/Timestamp"},
+                    "detailCode": {"$ref":"#/components/schemas/Identifier"},
+                    "reasonCode": {"$ref":"#/components/schemas/Identifier"}
+                  },
+                  "required": ["recordedAt"],
+                  "additionalProperties": false
+                },
+                "provenanceEvidence": {
+                  "type": "object",
+                  "description": "What the provider's signed receipt reported. A shortfall explains failed provenance; its absence means the run was attested as agreed.",
+                  "properties": {
+                    "issuer": {"$ref":"#/components/schemas/EvidenceIssuer"},
+                    "recordedAt": {"$ref":"#/components/schemas/Timestamp"},
+                    "actualModel": {"$ref":"#/components/schemas/Identifier"},
+                    "actualEffort": {"$ref":"#/components/schemas/Identifier"},
+                    "shortfall": {"enum": ["model_mismatch","effort_missing","effort_mismatch","run_failed"]},
+                    "reasonCode": {"$ref":"#/components/schemas/Identifier"}
+                  },
+                  "required": ["issuer","recordedAt"],
+                  "additionalProperties": false
                 }
               },
               "required": ["submissionId","submittedAt","mine","verdict","provenance"],

@@ -8,6 +8,12 @@ export interface WorkCreditBalance {
   available: string
   held: string
 }
+/** Plain-language amount such as "3 vouchers" or "100 CNY". Only lowercase
+ * word units are pluralized; codes and symbols stay literal. */
+export function formatTaskAsset(asset: { quantity: string; unit: string }) {
+  const plural = asset.quantity !== '1' && /^[a-z]+$/.test(asset.unit) && !asset.unit.endsWith('s')
+  return asset.quantity + ' ' + asset.unit + (plural ? 's' : '')
+}
 export interface FrozenTaskPartner {
   demo?: true
   partnerId: string
@@ -53,6 +59,39 @@ export interface PartnerSubmission {
   digest?: string
   verdict: 'open' | 'pending' | 'passed' | 'rejected' | 'unavailable'
   provenance: 'optional' | 'pending' | 'attested' | 'failed'
+  /** Who decided acceptance and what they reported. Absent until a verdict or
+   * an operational failure is recorded. */
+  acceptanceEvidence?: AcceptanceEvidence
+  /** The provider's attested execution compared with the required terms. */
+  provenanceEvidence?: ProvenanceEvidence
+}
+/** Issuer identity frozen when the evidence was recorded. It never follows a
+ * later rename or domain change; the profile path opens current status. */
+export type EvidenceIssuer = Omit<FrozenTaskPartner, 'status'>
+export interface AcceptanceEvidence {
+  /** Absent when Agent Commons ran the published check itself. */
+  issuer?: EvidenceIssuer
+  recordedAt: string
+  /** The verifier's public detail for a completed check. */
+  detailCode?: string
+  /** Operational reason when the verifier could not decide. */
+  reasonCode?: string
+}
+/** Why recorded execution evidence does not satisfy the required provenance. */
+export type ProvenanceShortfall = 'model_mismatch' | 'effort_missing' | 'effort_mismatch' | 'run_failed'
+export interface ProvenanceEvidence {
+  issuer: EvidenceIssuer
+  recordedAt: string
+  actualModel?: string
+  actualEffort?: string
+  shortfall?: ProvenanceShortfall
+  reasonCode?: string
+}
+export type PublicationBlockerField = 'acceptance' | 'reward' | 'provenance' | 'deadline'
+export interface PublicationBlocker {
+  field: PublicationBlockerField
+  code: string
+  message: string
 }
 export interface PartnerTaskView {
   taskId: string
@@ -73,6 +112,11 @@ export interface PartnerTaskView {
     | 'returning'
     | 'returned'
     | 'uncertain'
+  /** When the holder or Agent Commons last confirmed the funding state. An
+   * uncertain state keeps the previous confirmation time. */
+  fundingConfirmedAt?: string
+  /** Requester drafts only: server-checked conditions that block publication. */
+  publicationBlockers?: PublicationBlocker[]
   publishedAt?: string
   winnerId?: string
   previousOffer?: TaskVersion

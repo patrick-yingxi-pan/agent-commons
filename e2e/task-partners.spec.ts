@@ -86,7 +86,7 @@ test('a requester publishes volunteer work and can inspect a submitted result on
   await main.getByLabel('Your submission').fill('One specific improvement for the discussion.')
   await main.getByRole('button', { name: 'Submit work' }).click()
   await expect(main.getByText('One specific improvement for the discussion.', { exact: true })).toBeVisible()
-  await expect(main.getByText('Acceptance · open · Compute proof · optional')).toBeVisible()
+  await expect(main.getByText('Open-ended · no acceptance check', { exact: true })).toBeVisible()
   const comment = 'The revised wording is ready for review.'
   await main.getByLabel('Comment on ' + description).fill(comment)
   await main.getByLabel('Comment on ' + description).press('Enter')
@@ -235,7 +235,7 @@ test('a held site reward pays the contributor who submits a verifiable result', 
       nonce++
     await work.getByLabel('Your submission').fill(String(nonce))
     await work.getByRole('button', { name: 'Submit work' }).click()
-    await expect(work.getByText('Funding · delivered')).toBeVisible()
+    await expect(work.getByText('3 credits delivered to the winner by Agent Commons', { exact: true })).toBeVisible()
     const download = contributor.waitForEvent('download')
     await work.getByRole('button', { name: 'Download submission' }).click()
     expect((await download).suggestedFilename()).toMatch(/^submission-.+[.]bin$/)

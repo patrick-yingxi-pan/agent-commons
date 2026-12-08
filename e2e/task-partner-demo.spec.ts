@@ -166,7 +166,7 @@ test('a requester reserves the promised vouchers and a second person earns them 
   await expect(contributor.getByRole('heading', { name: 'Your task drafts', exact: true })).toBeVisible()
   await expect(contributor.getByRole('button', { name: new RegExp(taskTitle) })).toHaveCount(0)
   await authorize(ada, domains.coop, 'orchard-coop.localhost', '19')
-  await expect(owner.getByText('Funding · held', { exact: true })).toBeVisible({ timeout: ms(20000) })
+  await expect(owner.getByText('3 vouchers held by Orchard Work', { exact: true })).toBeVisible({ timeout: ms(20000) })
   const confirmModel = owner.getByRole('textbox', { name: /Confirm website for Orchard Works/ })
   await confirmModel.fill(domains.labs)
   await owner.getByRole('button', { name: 'Publish task' }).click()
@@ -176,15 +176,17 @@ test('a requester reserves the promised vouchers and a second person earns them 
   const claim = contributor.getByRole('button', { name: 'Claim task' })
   if (await claim.isVisible()) await claim.click()
   await authorize(grace, domains.labs, 'orchard-labs.localhost', '42')
-  await expect(contributor.getByText('Acceptance · passed · Compute proof · attested')).toBeVisible({ timeout: ms(25000) })
+  await expect(contributor.getByText('Accepted by Orchard Work · exact ready', { exact: true })).toBeVisible({ timeout: ms(25000) })
+  await expect(contributor.getByText('Execution attested by Orchard Works · orchard-demo, standard', { exact: true })).toBeVisible({ timeout: ms(25000) })
   await authorize(grace, domains.coop, 'orchard-coop.localhost', '42')
-  await expect(contributor.getByText('Funding · delivered', { exact: true })).toBeVisible({ timeout: ms(25000) })
+  await expect(contributor.getByText('3 vouchers delivered to the winner by Orchard Work', { exact: true })).toBeVisible({ timeout: ms(25000) })
   await ada.reload()
-  await expect(owner.getByText('Funding · delivered', { exact: true })).toBeVisible()
+  await expect(owner.getByText('3 vouchers delivered to the winner by Orchard Work', { exact: true })).toBeVisible()
   for (const issuer of ['Reward', 'Acceptance', 'Execution']) {
     await expect(owner.locator('dl > div').filter({ has: ada.getByText(issuer, { exact: true }) }).getByText('Demo organization', { exact: true })).toBeVisible()
   }
-  await expect(owner.getByText('Acceptance · passed · Compute proof · attested')).toBeVisible()
+  await expect(owner.getByText('Accepted by Orchard Work · exact ready', { exact: true })).toBeVisible()
+  await expect(owner.getByText('Selected winner', { exact: true })).toBeVisible()
 
   for (const { actor, name, commands } of [
     { actor: 'maya' as const, name: 'Orchard Works', commands: ['Run model'] },

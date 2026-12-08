@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import Ajv2020 from 'ajv/dist/2020.js'
 import { PartnerWorkService } from './taskWork.ts'
 import { verifiedJws } from './protocol.ts'
 import { hash } from './taskTerms.ts'
@@ -307,20 +309,39 @@ test('the run and its external verifier can only read assigned bytes, and requir
   assert.throws(
     () =>
       s.receipt(model, env, cmd.commandId, {
-        signedReceipt: f.signedReceipt(cmd, { ...outcome, actualEffort: 'low' }),
-      }),
-    { code: 'receipt_mismatch' },
-  )
-  assert.throws(
-    () =>
-      s.receipt(model, env, cmd.commandId, {
         signedReceipt: f.signedReceipt(cmd, { ...outcome, output: { ...ref, artifactId: 'other' } }),
       }),
     { code: 'artifact_mismatch' },
   )
-  s.receipt(model, env, cmd.commandId, { signedReceipt: f.signedReceipt(cmd, outcome) })
+  assert.throws(
+    () =>
+      s.receipt(model, env, cmd.commandId, {
+        signedReceipt: f.signedReceipt(cmd, { ...outcome, grantRef: 'another-grant' }),
+      }),
+    { code: 'receipt_mismatch' },
+  )
+  // A truthful receipt for a different effort is recorded, not refused: the
+  // shortfall is failed provenance, and the checker still runs on the output.
+  f.clock.now += 1000
+  const lowEffort = f.signedReceipt(cmd, { ...outcome, actualEffort: 'low' })
+  const ack = s.receipt(model, env, cmd.commandId, { signedReceipt: lowEffort })
+  assert.deepEqual(s.receipt(model, env, cmd.commandId, { signedReceipt: lowEffort }), ack)
   const [submission] = s.view(alice, project, t.taskId).submissions
-  assert.deepEqual([submission.text, submission.provenance, submission.verdict], ['My review', 'attested', 'pending'])
+  assert.deepEqual([submission.text, submission.provenance, submission.verdict], ['My review', 'failed', 'pending'])
+  assert.deepEqual(submission.provenanceEvidence, {
+    issuer: {
+      partnerId: provider,
+      displayName: 'Orchard Works',
+      domainAscii: 'acorn.example',
+      identityRevision: 1,
+      profilePath: '/partners/acorn',
+    },
+    recordedAt: iso(f.clock.now),
+    actualModel: 'oak',
+    actualEffort: 'low',
+    shortfall: 'effort_mismatch',
+  })
+  assert.equal(JSON.stringify(s.view(bob, project, t.taskId)).includes('run-1'), false)
   const [verify] = s.commands(checker, env)
   assert.deepEqual(s.artifact(checker, env, verify.commandId, ref.artifactId).bytes, bytes)
   const verdict = {
@@ -331,8 +352,198 @@ test('the run and its external verifier can only read assigned bytes, and requir
     verdict: 'rejected',
     detailCode: 'incomplete',
   }
+  f.profiles[verifier].displayName = 'Maple Checks'
   s.receipt(checker, env, verify.commandId, { signedReceipt: f.signedReceipt(verify, verdict) })
-  assert.equal(s.view(bob, project, t.taskId).submissions[0].verdict, 'rejected')
+  f.profiles[verifier].displayName = 'Renamed Later'
+  const checked = s.view(bob, project, t.taskId).submissions[0]
+  assert.equal(checked.verdict, 'rejected')
+  // The verifier is frozen as it stood when its signed verdict was accepted.
+  assert.deepEqual(checked.acceptanceEvidence, {
+    issuer: {
+      partnerId: verifier,
+      displayName: 'Maple Checks',
+      domainAscii: 'maple.example',
+      identityRevision: 1,
+      profilePath: '/partners/maple',
+    },
+    recordedAt: iso(f.clock.now),
+    detailCode: 'incomplete',
+  })
+  const restored = new PartnerWorkService(f.opts)
+  restored.restore(s.snapshot())
+  assert.deepEqual(restored.view(bob, project, t.taskId).submissions[0], checked)
+})
+
+test('a run for another model never wins a reward; a later attested run does, and a failed run records its reason', () => {
+  const f = fixture(),
+    s = f.service
+  const t = s.createDraft(alice, project, {
+    ...funded,
+    provenance: { partnerId: provider, model: 'oak', effort: 'high', maxInputTokens: 120, maxOutputTokens: 80 },
+  })
+  const { cmd: reserveCmd, signedReceipt } = reserve(f, t)
+  s.receipt(payer, env, reserveCmd.commandId, { signedReceipt })
+  s.publish(alice, project, t.taskId, updated(t))
+  const run = (actor, text, claim) => {
+    f.authorize(actor, t, model, 'run')
+    const cmd = s.commands(model, env).find((c) => c.action.kind === 'run' && c.state === 'requested')
+    const bytes = Buffer.from(text),
+      ref = s.upload(model, env, cmd.commandId, 'text/plain', bytes, hash(bytes))
+    const outcome = {
+      kind: 'run',
+      submissionId: cmd.action.submissionId,
+      grantRef: cmd.action.grantRef,
+      providerRunId: randomUUID(),
+      inputDigest: cmd.action.input.digest,
+      actualModel: 'oak',
+      actualEffort: 'high',
+      output: ref,
+      ...claim,
+    }
+    s.receipt(model, env, cmd.commandId, { signedReceipt: f.signedReceipt(cmd, outcome) })
+    return s.view(alice, project, t.taskId).submissions.find((x) => x.submissionId === cmd.action.submissionId)
+  }
+  const birch = run(bob, nonce(), { actualModel: 'birch', actualEffort: undefined })
+  assert.deepEqual([birch.verdict, birch.provenance], ['passed', 'failed'])
+  assert.equal(birch.provenanceEvidence.shortfall, 'model_mismatch')
+  assert.equal(birch.provenanceEvidence.actualModel, 'birch')
+  assert.equal('actualEffort' in birch.provenanceEvidence, false)
+  // The sha256 check ran here, so its evidence names no external issuer.
+  assert.deepEqual(birch.acceptanceEvidence, { recordedAt: iso(f.clock.now) })
+  let view = s.view(alice, project, t.taskId)
+  assert.deepEqual([view.status, view.winnerId, view.funding], ['published', undefined, 'held'])
+  // A provider-reported failure is kept with its reason, never as an attestation.
+  f.authorize(carol, t, model, 'run')
+  const failing = s.commands(model, env).find((c) => c.action.kind === 'run' && c.state === 'requested')
+  s.receipt(model, env, failing.commandId, {
+    signedReceipt: f.signedReceipt(failing, { kind: 'failed', actionKind: 'run', reasonCode: 'quota_exceeded' }),
+  })
+  const failed = s.view(alice, project, t.taskId).submissions.find((x) => x.submissionId === failing.action.submissionId)
+  assert.deepEqual([failed.provenance, failed.verdict], ['failed', 'unavailable'])
+  assert.deepEqual(
+    [failed.provenanceEvidence.issuer.partnerId, failed.provenanceEvidence.shortfall, failed.provenanceEvidence.reasonCode],
+    [provider, 'run_failed', 'quota_exceeded'],
+  )
+  const oak = run(bob, nonce(), {})
+  assert.deepEqual([oak.verdict, oak.provenance, oak.provenanceEvidence.shortfall], ['passed', 'attested', undefined])
+  view = s.view(alice, project, t.taskId)
+  assert.deepEqual([view.status, view.winnerId], ['closed', oak.submissionId])
+  const restored = new PartnerWorkService(f.opts)
+  const row = (snapshot) => snapshot.tasks.find(([key]) => key === t.taskId)[1]
+  for (const tamper of [
+    (task) => delete task.submissions[0].provenanceEvidence.shortfall,
+    (task) => (task.submissions[0].provenanceEvidence.shortfall = 'close_enough'),
+    (task) => (task.submissions[0].acceptanceEvidence.recordedAt = 'yesterday'),
+    (task) => (task.fundingConfirmedAt = 'soon'),
+  ]) {
+    const corrupt = s.snapshot()
+    tamper(row(corrupt))
+    assert.throws(() => restored.restore(corrupt), /Inconsistent partner work journal/)
+  }
+  restored.restore(s.snapshot())
+  assert.deepEqual(restored.view(alice, project, t.taskId), view)
+})
+
+test('requester, submitter and visitor task views conform to the published TaskOfferView contract', () => {
+  const doc = JSON.parse(readFileSync(new URL('../../docs/design/task-partner-api.openapi.json', import.meta.url), 'utf8'))
+  const ajv = new Ajv2020({ strict: false, validateFormats: false })
+  ajv.addSchema({ components: { schemas: doc.components.schemas } }, 'contract')
+  const conform = ajv.getSchema('contract#/components/schemas/TaskOfferView')
+  const f = fixture(),
+    s = f.service
+  const t = s.createDraft(alice, project, { ...funded, acceptance: { kind: 'partner', partnerId: verifier, rule } })
+  const views = [s.view(alice, project, t.taskId)]
+  const { cmd, signedReceipt } = reserve(f, t)
+  s.receipt(payer, env, cmd.commandId, { signedReceipt })
+  s.publish(alice, project, t.taskId, updated(t))
+  const sub = s.submit(bob, project, t.taskId, { ...updated(t), text: 'Answer' }).submissions[0]
+  const [verify] = s.commands(checker, env)
+  s.receipt(checker, env, verify.commandId, {
+    signedReceipt: f.signedReceipt(verify, {
+      kind: 'verify', submissionId: sub.submissionId, submissionDigest: sub.digest, rule, verdict: 'passed', detailCode: 'exact',
+    }),
+  })
+  views.push(s.view(alice, project, t.taskId), s.view(bob, project, t.taskId), s.view(carol, project, t.taskId))
+  assert.ok(views[0].publicationBlockers.length > 0)
+  assert.equal(views[2].submissions[0].acceptanceEvidence.issuer.partnerId, verifier)
+  for (const view of views) assert.ok(conform(view), ajv.errorsText(conform.errors))
+})
+
+test('a requester draft names every publication blocker beside its field, and confirmation time survives uncertainty', () => {
+  const f = fixture(),
+    s = f.service
+  const t = s.createDraft(alice, project, funded)
+  assert.deepEqual(s.view(alice, project, t.taskId).publicationBlockers, [
+    { field: 'reward', code: 'reward_unreserved', message: 'Reserve all 3 vouchers with Orchard Works before publishing.' },
+  ])
+  const noRule = s.createDraft(alice, project, { ...funded, acceptance: undefined })
+  assert.deepEqual(
+    s.view(alice, project, noRule.taskId).publicationBlockers.map((b) => [b.field, b.code]),
+    [
+      ['acceptance', 'acceptance_required'],
+      ['reward', 'reward_unreserved'],
+    ],
+  )
+  const otherRule = s.createDraft(alice, project, {
+    description: 'Check it',
+    acceptance: { kind: 'partner', partnerId: verifier, rule: { ...rule, version: 2 } },
+    provenance: { partnerId: provider, model: 'elm', maxInputTokens: 10, maxOutputTokens: 10 },
+  })
+  assert.deepEqual(s.view(alice, project, otherRule.taskId).publicationBlockers, [
+    { field: 'acceptance', code: 'unavailable_rule', message: 'Orchard Works cannot currently run this rule version.' },
+    { field: 'provenance', code: 'unavailable_model', message: 'Orchard Works cannot currently attest this model and effort.' },
+  ])
+  f.profiles[custodian].status = 'suspended'
+  assert.deepEqual(s.view(alice, project, t.taskId).publicationBlockers, [
+    { field: 'reward', code: 'partner_unavailable', message: 'Orchard Works is not currently available.' },
+  ])
+  f.profiles[custodian].status = 'active'
+  const started = s.startHandoff(alice, env, { ...version(t), partnerId: custodian, purpose: 'reserve' })
+  assert.deepEqual(s.view(alice, project, t.taskId).publicationBlockers, [
+    { field: 'reward', code: 'reward_authorizing', message: 'Finish authorizing the reservation with Orchard Works.' },
+  ])
+  s.decideHandoff(alice, env, started.handoffId, { decision: 'decline', termsDigest: t.termsDigest })
+  f.authorize(alice, t, payer, 'reserve')
+  // Confirmed but not yet collected by the holder: already waiting on it.
+  const confirmed = s.view(alice, project, t.taskId)
+  assert.deepEqual([confirmed.funding, confirmed.fundingConfirmedAt], ['awaiting', undefined])
+  assert.deepEqual(confirmed.publicationBlockers, [
+    { field: 'reward', code: 'reward_unconfirmed', message: 'Waiting for Orchard Works to confirm all 3 vouchers.' },
+  ])
+  const [cmd] = s.commands(payer, env)
+  const reserving = s.view(alice, project, t.taskId)
+  assert.deepEqual([reserving.funding, reserving.fundingConfirmedAt], ['reserving', iso(at)])
+  assert.deepEqual(reserving.publicationBlockers, confirmed.publicationBlockers)
+  f.clock.now += 60_000
+  s.receipt(payer, env, cmd.commandId, {
+    signedReceipt: f.signedReceipt(cmd, { kind: 'unknown', actionKind: 'reserve', reasonCode: 'timeout' }),
+  })
+  const uncertain = s.view(alice, project, t.taskId)
+  assert.equal(uncertain.funding, 'uncertain')
+  assert.equal(uncertain.fundingConfirmedAt, iso(at))
+  assert.equal(uncertain.publicationBlockers[0].code, 'reward_uncertain')
+  f.clock.now = Date.parse(funded.deadline) + 1
+  assert.equal(
+    s.view(alice, project, t.taskId).publicationBlockers.some((b) => b.field === 'deadline' && b.code === 'deadline_passed'),
+    true,
+  )
+  const restored = new PartnerWorkService(f.opts)
+  restored.restore(s.snapshot())
+  assert.equal(restored.view(alice, project, t.taskId).fundingConfirmedAt, iso(at))
+})
+
+test('a held reward clears its blocker with a confirmation time, and only the requester draft carries blockers', () => {
+  const f = fixture(),
+    s = f.service
+  const t = s.createDraft(alice, project, funded)
+  const { cmd, signedReceipt } = reserve(f, t)
+  f.clock.now += 5_000
+  s.receipt(payer, env, cmd.commandId, { signedReceipt })
+  const held = s.view(alice, project, t.taskId)
+  assert.deepEqual([held.funding, held.fundingConfirmedAt, held.publicationBlockers], ['held', iso(f.clock.now), []])
+  s.publish(alice, project, t.taskId, updated(t))
+  assert.equal('publicationBlockers' in s.view(alice, project, t.taskId), false)
+  assert.equal('publicationBlockers' in s.view(bob, project, t.taskId), false)
 })
 
 test('ambiguous external settlement freezes the hold; recovery requires separate operators, a recovery signature and the original command', () => {

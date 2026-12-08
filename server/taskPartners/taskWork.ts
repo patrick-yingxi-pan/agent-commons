@@ -1,8 +1,10 @@
 import { isDeepStrictEqual } from 'node:util'
 import { deriveServerSecret } from '../auth.ts'
 import type {
+  EvidenceIssuer,
   PartnerTaskView,
   PartnerTaskTerms,
+  PublicationBlocker,
   TaskArtifact,
   TaskPartnerCommand,
   TaskAction,
@@ -10,10 +12,10 @@ import type {
   PartnerGrant,
   TaskVersion,
 } from '../../contract/taskPartnerWork.ts'
-import { SITE_CUSTODIAN_ID, SITE_WORK_CREDIT } from '../../contract/taskPartnerWork.ts'
+import { SITE_CUSTODIAN_ID, SITE_WORK_CREDIT, formatTaskAsset } from '../../contract/taskPartnerWork.ts'
 import type { PartnerEnvironment, PartnerIdentity, PartnerPublicProfile } from '../../contract/taskPartners.ts'
 import { fail, fields, id, iso, record, tokenId } from './protocol.ts'
-import { digest, validatePartnerOutcome } from './dispatcher.ts'
+import { digest, provenanceShortfall, validatePartnerOutcome } from './dispatcher.ts'
 import type { VerifiedOutcome } from './dispatcher.ts'
 import { WorkStorage } from './taskStorage.ts'
 import type {
@@ -33,6 +35,8 @@ import {
   hash,
   missing,
   parseTerms,
+  partnerLabel,
+  termsBlockers,
   textField,
 } from './taskTerms.ts'
 import type { WorkActor, TaskPartnerDirectory } from './taskTerms.ts'
@@ -137,6 +141,10 @@ export class PartnerWorkService {
       requester: task.owner === who,
       claim: !task.claimant ? 'available' : task.claimant === who ? 'mine' : 'taken',
       funding: task.funding,
+      ...(task.fundingConfirmedAt && { fundingConfirmedAt: task.fundingConfirmedAt }),
+      ...(task.owner === who &&
+        task.status === 'draft' &&
+        !task.publishedAt && { publicationBlockers: this.publicationBlockers(task) }),
       ...(task.publishedAt && { publishedAt: task.publishedAt }),
       ...(task.winnerId && { winnerId: task.winnerId }),
       ...(task.previousOffer && { previousOffer: task.previousOffer }),
@@ -157,6 +165,57 @@ export class PartnerWorkService {
         }
       }),
     })
+  }
+  /** The same conditions `publish` enforces, reported per field instead of
+   * stopping at the first, so the requester sees each blocking reason. */
+  private publicationBlockers(task: WorkTask): PublicationBlocker[] {
+    const blockers = termsBlockers(this.opts.directory, task.terms)
+    if (task.terms.deadline && Date.parse(task.terms.deadline) <= this.now())
+      blockers.push({ field: 'deadline', code: 'deadline_passed', message: 'The deadline has passed. Choose a later one.' })
+    const reward = task.terms.reward
+    if (!reward || blockers.some((b) => b.field === 'reward')) return blockers
+    const holder = partnerLabel(this.opts.directory, reward.partnerId),
+      amount = formatTaskAsset(reward.asset),
+      all = reward.asset.quantity === '1' ? amount : 'all ' + amount
+    const add = (code: string, message: string) => blockers.push({ field: 'reward', code, message })
+    const pending =
+      task.funding === 'awaiting'
+        ? this.db
+            .all('handoffs')
+            .filter((h) => h.view.taskId === task.taskId && h.view.grant.kind === 'reserve')
+            .map((h) => this.effectiveHandoff(h))
+            .find((state) => ['started', 'exchanged', 'attested', 'confirmed'].includes(state))
+        : undefined
+    if (pending === 'confirmed') add('reward_unconfirmed', 'Waiting for ' + holder + ' to confirm ' + all + '.')
+    else if (pending) add('reward_authorizing', 'Finish authorizing the reservation with ' + holder + '.')
+    else if (task.funding === 'awaiting')
+      add(
+        'reward_unreserved',
+        reward.partnerId === SITE_CUSTODIAN_ID
+          ? 'Reserve ' + amount + ' from your work-credit balance before publishing.'
+          : 'Reserve ' + all + ' with ' + holder + ' before publishing.',
+      )
+    else if (task.funding === 'reserving') add('reward_unconfirmed', 'Waiting for ' + holder + ' to confirm ' + all + '.')
+    else if (task.funding === 'uncertain')
+      add('reward_uncertain', holder + ' has not confirmed the reservation. It needs reconciliation before publishing.')
+    else if (task.funding !== 'held') add('reward_unavailable', 'The reward is not held for these terms.')
+    else if (this.recoveryOpen(task)) add('recovery_open', 'A recovery case for this reward is still open.')
+    return blockers
+  }
+  /** Funding changes backed by holder or site evidence refresh the
+   * confirmation time. An uncertain effect keeps the last confirmed time. */
+  private fund(t: WorkTask, state: WorkTask['funding']) {
+    t.funding = state
+    if (state !== 'uncertain') t.fundingConfirmedAt = iso(this.now())
+  }
+  /** Freeze the issuer as it stands when its signed evidence is accepted. */
+  private evidenceIssuer(task: WorkTask, partnerId: string): EvidenceIssuer {
+    try {
+      return this.freezePartner(this.opts.directory.publicProfile(partnerId))
+    } catch (e) {
+      if (!isIneligible(e)) throw e
+      return structuredClone(task.pinned[partnerId] ?? conflict('The evidence issuer is not part of this task.'))
+    }
   }
   view(actor: WorkActor, projectId: string, taskId: string) {
     return this.expose(actor, this.visible(actor, projectId, taskId))
@@ -286,6 +345,7 @@ export class PartnerWorkService {
       t.termsVersion++
       t.termsDigest = hash(JSON.stringify([taskId, t.termsVersion, terms]))
       t.funding = terms.reward ? 'awaiting' : 'volunteer'
+      delete t.fundingConfirmedAt
       t.input = this.putArtifact(Buffer.from(terms.description), 'text/plain')
       return this.expose(actor, t)
     })
@@ -432,6 +492,7 @@ export class PartnerWorkService {
       s.verdict = checkNonce(rule.prefix, Buffer.from(bytes.bytes, 'base64'), rule.difficultyBits)
         ? 'passed'
         : 'rejected'
+      s.acceptanceEvidence = { recordedAt: iso(this.now()) }
     } else if (rule?.kind === 'partner') {
       this.enqueue(task, rule.partnerId, {
         kind: 'verify',
@@ -513,7 +574,7 @@ export class PartnerWorkService {
       payerRef: original.payerRef,
     })
     t.payoutCommand = command.commandId
-    t.funding = 'returning'
+    this.fund(t, 'returning')
     this.markObligation(t, command, 'settlement_pending')
   }
   private markObligation(t: WorkTask, command: TaskPartnerCommand, state: WorkObligation['state']) {
@@ -838,7 +899,7 @@ export class PartnerWorkService {
         h,
       )
       t.reserveCommand = cmd.commandId
-      t.funding = 'reserving'
+      this.fund(t, 'reserving')
       t.pinned[partnerId] = this.freezePartner(this.opts.directory.publicProfile(partnerId))
     } else if (grant.kind === 'receive') {
       const cmd = this.enqueue(
@@ -855,7 +916,7 @@ export class PartnerWorkService {
         h,
       )
       t.payoutCommand = cmd.commandId
-      t.funding = 'delivering'
+      this.fund(t, 'delivering')
       this.markObligation(t, cmd, 'settlement_pending')
     } else {
       const s = this.addSubmission(t, h.owner)
@@ -1019,7 +1080,7 @@ export class PartnerWorkService {
         live.state = 'uncertain'
         const t = this.db.edit('tasks', c.taskId)
         if (c.action.kind === 'reserve' || c.action.kind === 'release' || c.action.kind === 'return')
-          t.funding = 'uncertain'
+          this.fund(t, 'uncertain')
         this.markObligation(t, live, 'effect_uncertain')
         count++
       }
@@ -1055,23 +1116,35 @@ export class PartnerWorkService {
       action = command.action
     const lookup = (submissionId: string) => t.submissions.find((s) => s.submissionId === submissionId) ?? missing()
     if (outcome.kind === 'unknown') {
-      if (action.kind === 'reserve' || action.kind === 'release' || action.kind === 'return') t.funding = 'uncertain'
+      if (action.kind === 'reserve' || action.kind === 'release' || action.kind === 'return') this.fund(t, 'uncertain')
       this.markObligation(t, command, 'effect_uncertain')
       return
     }
     if (outcome.kind === 'failed') {
       if (action.kind === 'reserve') {
-        t.funding = 'awaiting'
+        this.fund(t, 'awaiting')
         delete t.reserveCommand
         this.markObligation(t, command, 'closed')
         delete t.obligationId
       } else if (action.kind === 'release' || action.kind === 'return') {
         // Keep the original entitlement and hold intact for operations staff.
-        t.funding = 'held'
+        this.fund(t, 'held')
         this.markObligation(t, command, 'held')
       } else {
-        const submission = lookup(action.submissionId)
-        if (action.kind === 'run') submission.provenance = 'failed'
+        const submission = lookup(action.submissionId),
+          issuer = this.evidenceIssuer(t, command.partnerId),
+          recordedAt = iso(this.now())
+        if (action.kind === 'run') {
+          submission.provenance = 'failed'
+          submission.provenanceEvidence = {
+            issuer,
+            recordedAt,
+            shortfall: 'run_failed',
+            reasonCode: outcome.reasonCode,
+          }
+        } else if (action.kind === 'verify') {
+          submission.acceptanceEvidence = { issuer, recordedAt, reasonCode: outcome.reasonCode }
+        }
         if (submission.verdict === 'pending') submission.verdict = 'unavailable'
         if (this.db.get('obligations', command.commandId)) this.markObligation(t, command, 'closed')
       }
@@ -1083,11 +1156,13 @@ export class PartnerWorkService {
         if (this.db.get('used', key)) conflict('This reservation is already assigned to an operation.')
         this.db.put('used', key, command.commandId)
         t.reservationId = outcome.reservationId
-        t.funding = 'held'
+        this.fund(t, 'held')
         this.markObligation(t, command, 'held')
         break
       }
       case 'run': {
+        // validatePartnerOutcome already bound the outcome kind to the action.
+        if (action.kind !== 'run') return fail(422, 'receipt_mismatch', 'The receipt does not answer this command.')
         const key = scope(command.partnerId, 'run:' + outcome.providerRunId)
         if (this.db.get('used', key)) conflict('This provider run is already attributed.')
         const blob = this.db.get('artifacts', outcome.output.artifactId)
@@ -1099,7 +1174,17 @@ export class PartnerWorkService {
           )
         this.db.put('used', key, command.commandId)
         const s = lookup(outcome.submissionId)
-        s.provenance = 'attested'
+        // A truthful receipt for a different model or effort is kept as failed
+        // provenance; the checker still runs independently.
+        const shortfall = provenanceShortfall(action, outcome)
+        s.provenance = shortfall ? 'failed' : 'attested'
+        s.provenanceEvidence = {
+          issuer: this.evidenceIssuer(t, command.partnerId),
+          recordedAt: iso(this.now()),
+          actualModel: outcome.actualModel,
+          ...(outcome.actualEffort !== undefined && { actualEffort: outcome.actualEffort }),
+          ...(shortfall && { shortfall }),
+        }
         if (blob.ref.mediaType === 'text/plain')
           s.text = Buffer.from(blob.bytes, 'base64').toString('utf8').slice(0, 16_384)
         this.evaluate(t, s, blob.ref)
@@ -1109,6 +1194,11 @@ export class PartnerWorkService {
       case 'verify': {
         const s = lookup(outcome.submissionId)
         s.verdict = outcome.verdict
+        s.acceptanceEvidence = {
+          issuer: this.evidenceIssuer(t, command.partnerId),
+          recordedAt: iso(this.now()),
+          detailCode: outcome.detailCode,
+        }
         this.chooseWinner(t, s)
         if (this.db.get('obligations', command.commandId)) this.markObligation(t, command, 'closed')
         break
@@ -1124,7 +1214,7 @@ export class PartnerWorkService {
         const key = scope(command.partnerId, 'transfer:' + outcome.transferRef)
         if (this.db.get('used', key)) conflict('This transfer has already settled an operation.')
         this.db.put('used', key, command.commandId)
-        t.funding = outcome.kind === 'release' ? 'delivered' : 'returned'
+        this.fund(t, outcome.kind === 'release' ? 'delivered' : 'returned')
         this.markObligation(t, command, 'closed')
         break
       }
@@ -1334,11 +1424,11 @@ export class PartnerWorkService {
     cmd.state = 'succeeded'
     cmd.receiptId = cmd.commandId
     task.payoutCommand = cmd.commandId
-    task.funding = winner ? 'delivering' : 'returning'
+    this.fund(task, winner ? 'delivering' : 'returning')
     this.applyOutcome(cmd, outcome)
     // applyOutcome edits the task row in its own before-image. Keep the
     // ongoing synchronous caller's projection consistent with the journal.
-    task.funding = winner ? 'delivered' : 'returned'
+    this.fund(task, winner ? 'delivered' : 'returned')
   }
   obligations(actor: WorkActor, env: PartnerEnvironment) {
     prod(env)
