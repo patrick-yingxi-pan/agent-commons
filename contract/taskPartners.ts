@@ -49,6 +49,43 @@ export interface PartnerApplication extends Omit<PartnerApplicationRequest, 'pub
   keys: PartnerSigningKey[]; domainChallengeIds: Partial<Record<PartnerDomainPurpose, string>>
   challenge?: PartnerKeyChallenge; conformanceReportId?: string; decisionReason?: string
   viewer?: { canManage: boolean; canReview: boolean }
+  /** Server-derived enrollment progress for administrators and reviewers. */
+  onboarding?: PartnerOnboarding
+  /** Production review evidence, present only for an independent reviewer. */
+  review?: PartnerReviewEvidence
+}
+export type PartnerOnboardingStepId =
+  | 'signing_key' | 'website_domain' | 'handoff_domain' | 'conformance' | 'production_application' | 'review' | 'publication'
+/** done: satisfied now. ready: the named actor can act. waiting: the named actor is
+ * expected to act and nobody else can. blocked: an earlier step or decision prevents it. */
+export type PartnerOnboardingStatus = 'done' | 'ready' | 'waiting' | 'blocked'
+export type PartnerOnboardingActor = 'organization' | 'site_operator'
+export interface PartnerOnboardingStep {
+  step: PartnerOnboardingStepId
+  status: PartnerOnboardingStatus
+  actor: PartnerOnboardingActor
+  message: string
+  /** When the current proof, challenge or report stops counting. */
+  until?: string
+}
+export interface PartnerOnboarding {
+  /** Ordered steps. Derived from current evidence on every read; never stored. */
+  steps: PartnerOnboardingStep[]
+  /** Managing organization, sandbox only: a current passing report that a
+   * production application with an unchanged catalog may reference. */
+  productionReport?: { reportId: string; validUntil: string }
+  /** Managing organization, sandbox only: the production application that
+   * references one of this sandbox application's reports. */
+  productionApplicationId?: string
+  /** Managing organization: the values its worker needs to authenticate. */
+  connection?: { apiBase: string; tokenEndpoint: string; clientId: string; keyIds: string[]; scopes: string[] }
+}
+export type PartnerReviewCheckId = 'production_key' | 'website_domain' | 'handoff_domain' | 'sandbox_report' | 'unique_host'
+export interface PartnerReviewEvidence {
+  checks: { check: PartnerReviewCheckId; passed: boolean; message: string }[]
+  /** Requested capabilities covered by a current passing sandbox report. Only
+   * these can be approved. */
+  evidencedCapabilities: PartnerCapability[]
 }
 export interface PartnerConformanceRun {
   reportId: string; applicationId: string; state: 'queued' | 'running' | 'passed' | 'failed'

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { generateKeyPairSync, sign } from 'node:crypto'
 import type { KeyObject } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import Ajv2020 from 'ajv/dist/2020.js'
 import { PartnerRegistry, PartnerRegistryError } from './registry.ts'
 import { collision, comparisonKeys, partnerWebsite } from './identity.ts'
 import { day, iso, sha256 } from './protocol.ts'
@@ -328,4 +329,97 @@ test('rotation requires a new private-key proof and retiring-key revocation inva
   assert.equal(r.authorizeWorker('sandbox',current,'commands:read').keyId,'replacement')
   w.advance(-1000)
   assert.throws(()=>r.machineEnrollment('sandbox',app.partnerId),failure(409))
+})
+
+test('onboarding steps follow current evidence through publication and show reviewers only evidenced scope',async()=>{
+  const w=world(), r=w.registry, sandbox=keys('s'), prod=keys('p')
+  const doc=JSON.parse(readFileSync(new URL('../../docs/design/task-partner-api.openapi.json',import.meta.url),'utf8'))
+  const ajv=new Ajv2020({strict:false,validateFormats:false})
+  ajv.addSchema({components:{schemas:doc.components.schemas}},'contract')
+  const conform=ajv.getSchema('contract#/components/schemas/Application')!
+  // Every administrator and reviewer projection must stay inside the published contract.
+  const conforms=(env:'sandbox'|'production',id:string)=>{for(const who of [owner,maintainer]){
+    const view=r.application(who,env,id);assert.ok(conform(view),ajv.errorsText(conform.errors))}}
+  const steps=(env:'sandbox'|'production',id:string,who=owner)=>Object.fromEntries(
+    r.application(who,env,id).onboarding!.steps.map(s=>[s.step,s.status+': '+s.message]))
+  const a=r.apply(owner,'sandbox',w.request(sandbox))
+  assert.deepEqual(steps('sandbox',a.applicationId),{
+    signing_key:'ready: Sign the challenge for key s with its private key and submit the proof.',
+    website_domain:'ready: Get DNS instructions for orchard.example.com.',
+    handoff_domain:'ready: Get DNS instructions for auth.orchard.example.com.',
+    conformance:'blocked: Prove the signing key and both domains first.',
+    production_application:'blocked: Pass the sandbox checks to apply for production.'})
+  conforms('sandbox',a.applicationId)
+  const managed=r.application(owner,'sandbox',a.applicationId).onboarding!
+  assert.deepEqual(managed.connection,{apiBase:audience('sandbox'),tokenEndpoint:audience('sandbox')+'/oauth/token',
+    clientId:a.partnerId,keyIds:[],scopes:['commands:read','receipts:write','artifacts:read','handoffs:write','domains:renew']})
+  const reviewed=r.application(maintainer,'sandbox',a.applicationId)
+  assert.ok(reviewed.onboarding!.steps.length===5 && !reviewed.onboarding!.connection && !reviewed.review)
+  // An expired challenge names the recovery that the existing key-registration action performs.
+  w.advance(301_000)
+  assert.match(steps('sandbox',a.applicationId).signing_key,/^ready: The key challenge expired\. Request a new challenge/)
+  let app=r.keyChange(owner,'sandbox',a.applicationId,{action:'register',expectedRevision:a.revision,publicKey:sandbox.publicKey})
+  const c=app.challenge!
+  r.proveKey(owner,'sandbox',a.applicationId,{signedProof:signed(sandbox.privateKey,'s','partner-key-proof+jwt',{iss:a.partnerId,aud:c.audience,
+    jti:'proof',iat:w.now()/1000,exp:w.now()/1000+299,applicationId:a.applicationId,environment:'sandbox',kid:'s',nonce:c.nonce})})
+  assert.equal(steps('sandbox',a.applicationId).signing_key,'done: Signing key s is proved.')
+  app=r.application(owner,'sandbox',a.applicationId)
+  const website=r.issueDomain(owner,'sandbox',a.applicationId,{purpose:'website',expectedRevision:app.revision})
+  assert.equal(steps('sandbox',a.applicationId).website_domain,'ready: Publish the TXT record for orchard.example.com, then check it.')
+  w.txt.set(website.recordName+'.',[website.recordValue])
+  await r.checkDomain(owner,'sandbox',a.applicationId,website.challengeId)
+  app=r.application(owner,'sandbox',a.applicationId)
+  const handoff=r.issueDomain(owner,'sandbox',a.applicationId,{purpose:'handoff',expectedRevision:app.revision})
+  w.txt.set(handoff.recordName+'.',[handoff.recordValue])
+  await r.checkDomain(owner,'sandbox',a.applicationId,handoff.challengeId)
+  assert.equal(steps('sandbox',a.applicationId).website_domain,'done: Verified for orchard.example.com.')
+  assert.equal(steps('sandbox',a.applicationId).conformance,'ready: Start the sandbox checks while your service polls for its commands.')
+  app=r.application(owner,'sandbox',a.applicationId)
+  const report=r.conformance(owner,'sandbox',a.applicationId,{expectedRevision:app.revision})
+  assert.match(steps('sandbox',a.applicationId).conformance,/^waiting: Checks are running/)
+  let count=0
+  for(let pass=0;pass<2;pass++) for(const command of r.sandboxCommands(a.partnerId)){
+    const input=command.action
+    const outcome=input.kind==='reserve'?{...input,reservationId:'reservation-'+count}:{...input,transferRef:'transfer-'+count}
+    const claims={iss:a.partnerId,aud:audience('sandbox'),jti:'r'+count++,iat:w.now()/1000,environment:'sandbox',
+      commandId:command.commandId,taskId:command.taskId,termsVersion:command.termsVersion,termsDigest:command.termsDigest,outcome}
+    const body={signedReceipt:signed(sandbox.privateKey,'s','partner-receipt+jwt',claims)}
+    const worker={userId:a.partnerId,tenantId:'partner-worker',operator:false,organizationAdmin:false}
+    const submit=()=>r.mutate(worker,'sandbox','receipts:write',command.commandId,'receipt-'+command.commandId,body,
+      ()=>r.sandboxReceipt(a.partnerId,command.commandId,body),ack=>r.sandboxReplay(a.partnerId,command.commandId,ack.receiptId))
+    // The suite requires a replayed acknowledgement to return the original receipt.
+    submit();submit()
+  }
+  assert.equal(r.report(owner,'sandbox',a.applicationId,report.reportId).state,'passed')
+  conforms('sandbox',a.applicationId)
+  const passed=r.application(owner,'sandbox',a.applicationId).onboarding!
+  assert.equal(passed.productionReport?.reportId,report.reportId)
+  assert.equal(passed.connection?.keyIds.join(),'s')
+  assert.equal(steps('sandbox',a.applicationId).production_application,'ready: Apply for production with a separate production signing key.')
+  assert.equal(r.application(maintainer,'sandbox',a.applicationId).onboarding!.productionReport,undefined)
+  const production=await w.enroll('production',prod,undefined,report.reportId)
+  assert.equal(steps('sandbox',a.applicationId).production_application,'done: Production application opened.')
+  assert.equal(r.application(owner,'sandbox',a.applicationId).onboarding!.productionApplicationId,production.applicationId)
+  assert.equal(steps('production',production.applicationId).review,'waiting: Waiting for an independent site operator to review the application.')
+  const unstaffed=new PartnerRegistry({...w.opts,reviewersConfigured:()=>false});unstaffed.restore(r.snapshot())
+  assert.equal(unstaffed.application(owner,'production',production.applicationId).onboarding!.steps.find(s=>s.step==='review')?.message,
+    'Waiting for review. This deployment has no site operator configured yet.')
+  conforms('production',production.applicationId)
+  const evidence=r.application(maintainer,'production',production.applicationId).review!
+  assert.deepEqual(evidence.checks.map(c=>c.check+':'+c.passed),
+    ['production_key:true','website_domain:true','handoff_domain:true','sandbox_report:true','unique_host:true'])
+  assert.deepEqual(evidence.evidencedCapabilities,['custodian'])
+  assert.equal(r.application(owner,'production',production.applicationId).review,undefined)
+  r.decide(maintainer,'production',production.applicationId,{action:'approve',acceptedCapabilities:['custodian'],
+    reason:'Reviewed.',expectedRevision:production.revision})
+  assert.deepEqual(steps('production',production.applicationId),{
+    signing_key:'done: Signing key p is proved.',website_domain:'done: Verified for orchard.example.com.',
+    handoff_domain:'done: Verified for auth.orchard.example.com.',review:'done: Approved as reward custodian.',
+    publication:'done: Your public profile and website badge are available.'})
+  conforms('production',production.applicationId)
+  w.advance(day+1)
+  const lapsed=steps('production',production.applicationId)
+  assert.equal(lapsed.website_domain,'ready: Verification for orchard.example.com lapsed. Renew the domain proof.')
+  assert.match(lapsed.publication,/^blocked: Your public profile shows lapsed verification/)
+  assert.equal(r.application(maintainer,'production',production.applicationId).review!.evidencedCapabilities.length,0)
 })

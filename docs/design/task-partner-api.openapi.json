@@ -2457,7 +2457,9 @@
           "contact": {"type": "string", "format": "email", "maxLength": 254},
           "organizationUrl": {"type": "string", "format": "uri", "pattern": "^https://", "maxLength": 512},
           "handoffUrl": {"type": "string", "format": "uri", "pattern": "^https://", "maxLength": 512},
-          "recoveryContact": {"type": "string", "minLength": 1, "maxLength": 200}
+          "recoveryContact": {"type": "string", "minLength": 1, "maxLength": 200},
+          "onboarding": {"$ref": "#/components/schemas/Onboarding"},
+          "review": {"$ref": "#/components/schemas/ReviewEvidence"}
         },
         "required": [
           "applicationId",
@@ -2476,6 +2478,76 @@
           "handoffUrl",
           "recoveryContact"
         ],
+        "additionalProperties": false
+      },
+      "OnboardingStep": {
+        "type": "object",
+        "description": "One enrollment step derived from current evidence on every read. done: satisfied now. ready: the named actor can act. waiting: the named actor is expected to act and nobody else can. blocked: an earlier step or decision prevents it. message is display copy; branch on step and status.",
+        "properties": {
+          "step": {"type": "string", "enum": ["signing_key", "website_domain", "handoff_domain", "conformance", "production_application", "review", "publication"]},
+          "status": {"type": "string", "enum": ["done", "ready", "waiting", "blocked"]},
+          "actor": {"type": "string", "enum": ["organization", "site_operator"]},
+          "message": {"type": "string", "minLength": 1, "maxLength": 400},
+          "until": {"$ref": "#/components/schemas/Timestamp", "description": "When the current proof, challenge or report stops counting."}
+        },
+        "required": ["step", "status", "actor", "message"],
+        "additionalProperties": false
+      },
+      "Onboarding": {
+        "type": "object",
+        "description": "Enrollment progress for administrators and reviewers. Sandbox applications list signing_key, website_domain, handoff_domain, conformance and production_application. Production applications list signing_key, website_domain, handoff_domain, review and publication. Only the managing organization receives productionReport, productionApplicationId and connection.",
+        "properties": {
+          "steps": {"type": "array", "items": {"$ref": "#/components/schemas/OnboardingStep"}, "minItems": 5, "maxItems": 5},
+          "productionReport": {
+            "type": "object",
+            "description": "Sandbox only: the latest report passed for the current catalog and host. A production application with an unchanged catalog may reference it.",
+            "properties": {
+              "reportId": {"$ref": "#/components/schemas/Identifier"},
+              "validUntil": {"$ref": "#/components/schemas/Timestamp"}
+            },
+            "required": ["reportId", "validUntil"],
+            "additionalProperties": false
+          },
+          "productionApplicationId": {"$ref": "#/components/schemas/Identifier", "description": "Sandbox only: the production application that references one of this application's reports."},
+          "connection": {
+            "type": "object",
+            "description": "What the partner worker needs to authenticate in this environment. keyIds lists keys that can sign a client assertion now.",
+            "properties": {
+              "apiBase": {"type": "string", "format": "uri"},
+              "tokenEndpoint": {"type": "string", "format": "uri"},
+              "clientId": {"$ref": "#/components/schemas/Identifier"},
+              "keyIds": {"type": "array", "items": {"$ref": "#/components/schemas/Identifier"}, "maxItems": 16},
+              "scopes": {"type": "array", "items": {"type": "string", "enum": ["commands:read", "receipts:write", "artifacts:read", "artifacts:write", "handoffs:write", "domains:renew"]}, "minItems": 1, "maxItems": 6, "uniqueItems": true}
+            },
+            "required": ["apiBase", "tokenEndpoint", "clientId", "keyIds", "scopes"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["steps"],
+        "additionalProperties": false
+      },
+      "ReviewEvidence": {
+        "type": "object",
+        "description": "Production applications, independent reviewer only. Approval can include only evidencedCapabilities.",
+        "properties": {
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "check": {"type": "string", "enum": ["production_key", "website_domain", "handoff_domain", "sandbox_report", "unique_host"]},
+                "passed": {"type": "boolean"},
+                "message": {"type": "string", "minLength": 1, "maxLength": 400}
+              },
+              "required": ["check", "passed", "message"],
+              "additionalProperties": false
+            },
+            "minItems": 5,
+            "maxItems": 5
+          },
+          "evidencedCapabilities": {"type": "array", "items": {"type": "string", "enum": ["model-provider", "custodian", "verifier"]}, "maxItems": 3, "uniqueItems": true}
+        },
+        "required": ["checks", "evidencedCapabilities"],
         "additionalProperties": false
       },
       "ApplicationPage": {

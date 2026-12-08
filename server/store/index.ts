@@ -2651,7 +2651,9 @@ const demoPartners = demoPartnerFiles ? createDemoPartnerBootstrap({
 }) : undefined
 const taskAudience: typeof deploymentAudience = env =>
   demoPartners && worldMode === 'demo' ? demoPartnerAudience(env) : deploymentAudience(env)
-const taskPartners = new PartnerRegistry({ ...demoPartners?.registryOptions, changed: persist, audience: taskAudience })
+const taskPartners = new PartnerRegistry({ ...demoPartners?.registryOptions, changed: persist, audience: taskAudience,
+  // Site operators are maintainers (identity.ts); an applicant learns when nobody can review.
+  reviewersConfigured: () => !!(process.env.MAINTAINERS ?? '').trim() })
 const partnerWork: PartnerWorkService = new PartnerWorkService({
   directory: taskPartners, changed: persist,
   tenantLabel: tenantName,
