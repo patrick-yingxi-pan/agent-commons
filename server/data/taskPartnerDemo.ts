@@ -26,14 +26,23 @@ interface Fixture {
   admin: 'maya' | 'noor'
   capabilities: PartnerCapability[]
   catalog: PartnerCatalog
+  /** How far the showcase carries enrollment: approved, filed for review, or
+   * sandbox-passed so the administrator can apply for production. */
+  stage: 'active' | 'in_review' | 'sandbox'
 }
 const fixtures: Fixture[] = [
   { slug: 'orchard-labs', displayName: 'Orchard Works', domain: 'orchard-labs.example.com',
-    organization: 'Orchard Labs', admin: 'maya', capabilities: ['model-provider'],
+    organization: 'Orchard Labs', admin: 'maya', capabilities: ['model-provider'], stage: 'active',
     catalog: { models: [{ model: 'orchard-demo', efforts: ['standard'] }], assets: [], rules: [] } },
   { slug: 'orchard-coop', displayName: 'Orchard Work', domain: 'orchard-coop.example.com',
-    organization: 'Orchard Co-op', admin: 'noor', capabilities: ['custodian', 'verifier'],
+    organization: 'Orchard Co-op', admin: 'noor', capabilities: ['custodian', 'verifier'], stage: 'active',
     catalog: { models: [], assets: [{ assetId: 'review-voucher', unit: 'voucher' }], rules: [DEMO_READY_RULE] } },
+  { slug: 'lantern-assay', displayName: 'Lantern Assay', domain: 'lantern-assay.example.com',
+    organization: 'Lantern Assay', admin: 'maya', capabilities: ['custodian', 'verifier'], stage: 'in_review',
+    catalog: { models: [], assets: [{ assetId: 'assay-credit', unit: 'credit' }], rules: [DEMO_READY_RULE] } },
+  { slug: 'quill-models', displayName: 'Quill Models', domain: 'quill-models.example.com',
+    organization: 'Quill Models', admin: 'noor', capabilities: ['model-provider'], stage: 'sandbox',
+    catalog: { models: [{ model: 'quill-demo', efforts: ['standard'] }], assets: [], rules: [] } },
 ]
 export interface DemoPartnerWorker {
   partnerId: string
@@ -229,10 +238,15 @@ export function createDemoPartnerBootstrap({ keyDirectory, enabled }: { keyDirec
     const sandboxKey = demoKey(keyDirectory, fixture.slug, 'sandbox')
     const sandbox = await enroll(registry, fixture, who, 'sandbox', sandboxKey)
     if (!sandbox) return
+    if (fixture.stage === 'sandbox') {
+      // Leave production to the administrator's own Apply for production act.
+      completeSandbox(registry, who, sandbox, sandboxKey)
+      return
+    }
     const productionKey = demoKey(keyDirectory, fixture.slug, 'production')
     let production = await enroll(registry, fixture, who, 'production', productionKey,
       () => completeSandbox(registry, who, sandbox, sandboxKey))
-    if (!production) return
+    if (!production || fixture.stage !== 'active') return
     if (production.state === 'in_review' && !registry.history(who, 'production', production.applicationId).some(e => e.action === 'decision_approve')) {
       const { rows } = registry.snapshot()
       const application = rows.find(r => r.app.applicationId === production!.applicationId)!

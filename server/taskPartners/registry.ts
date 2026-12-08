@@ -178,14 +178,19 @@ export class PartnerRegistry {
     if ([...this.rows.values()].some(row=>row.keyMaterial.some(k=>k.x === req.publicKey.x)))
       conflict('Use a separate signing key for each enrollment and environment.')
     if (env === 'sandbox' && req.sandboxReportId) fail(400, 'bad_request', 'Sandbox applications do not reference an earlier report.')
+    // Production built on demonstration evidence is itself a demonstration, so it
+    // stays confined to demo admission and never becomes an ordinary enrollment.
+    const demo = options.demo === true || env === 'production' && this.demoEnabled() && [...this.rows.values()].some(r =>
+      r.app.demo && r.app.environment === 'sandbox' && r.owner.tenantId === actor.tenantId &&
+      r.reports.some(rep => rep.public.reportId === req.sandboxReportId))
     if (env === 'production' && !this.qualified(actor, req.sandboxReportId, req.catalog, req.capabilities,
-      req.organizationUrl, req.publicKey, false, options.demo === true)) conflict('A current passing report for this organization and catalog and a separate production key are required.')
+      req.organizationUrl, req.publicKey, false, demo)) conflict('A current passing report for this organization and catalog and a separate production key are required.')
     if ([...this.rows.values()].filter(r => r.owner.tenantId === actor.tenantId).length >= 128 || this.rows.size >= 5000)
       fail(429, 'capacity', 'The application limit has been reached.')
     const key = req.publicKey, appId = id('app')
     const row: PartnerEnrollmentRow = { owner: { userId: actor.userId, tenantId: actor.tenantId }, keyMaterial: [key],
       domains: [], reports: [], history: [], bindings: {}, identityRevision: 1, published: false, sandboxReportId: req.sandboxReportId,
-      app: { applicationId: appId, partnerId: id('org'), environment: env, revision: 0, state: 'awaiting_proof', ...(options.demo && {demo: true as const}),
+      app: { applicationId: appId, partnerId: id('org'), environment: env, revision: 0, state: 'awaiting_proof', ...(demo && {demo: true as const}),
         displayName: req.displayName, organization: req.organization, organizationUrl: req.organizationUrl, handoffUrl: req.handoffUrl,
         contact: req.contact, recoveryContact: req.recoveryContact, catalog: req.catalog, requestedCapabilities: req.capabilities,
         acceptedCapabilities: [], domainChallengeIds: {}, keys: [{ kid: key.kid, state: 'candidate', thumbprint: thumbprint(key), validFrom: iso(this.now()) }] } }
@@ -201,7 +206,10 @@ export class PartnerRegistry {
   private view(actor:PartnerActor, row:PartnerEnrollmentRow):PartnerApplication {
     const canManage = actor.organizationAdmin && actor.tenantId === row.owner.tenantId
     const canReview = actor.operator && actor.userId !== row.owner.userId && actor.tenantId !== row.owner.tenantId
-    return {...structuredClone(row.app), viewer:{canManage, canReview}, onboarding: this.onboarding(row, canManage),
+    const { challenge, ...app } = structuredClone(row.app)
+    // An expired key challenge cannot be signed; omitting it keeps clients from offering stale instructions.
+    return {...app, ...(challenge && Date.parse(challenge.expiresAt) > this.now() ? { challenge } : {}),
+      viewer:{canManage, canReview}, onboarding: this.onboarding(row, canManage),
       ...(canReview && row.app.environment === 'production' ? { review: this.reviewEvidence(row) } : {})}
   }
   /** The latest sandbox run, when it passed for the current catalog and host and still counts. */

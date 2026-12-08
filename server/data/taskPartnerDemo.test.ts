@@ -8,6 +8,8 @@ import { accounts } from '../accounts.ts'
 import { day } from '../taskPartners/protocol.ts'
 import { PartnerRegistry, type PartnerRegistrySnapshot } from '../taskPartners/registry.ts'
 import { createDemoPartnerBootstrap, demoPartnerAudience, signDemoPartnerJwt } from './taskPartnerDemo.ts'
+import type { PartnerPublicKey } from '../../contract/taskPartners.ts'
+import { productionApplicationRequest } from '../../src/lib/partnerOnboarding.ts'
 
 test('local example partners complete onboarding and remain distinct, durable and confined to demo admission', async t => {
   const temporary = mkdtempSync(join(tmpdir(), 'commons-partner-demo-'))
@@ -67,8 +69,31 @@ test('local example partners complete onboarding and remain distinct, durable an
     capabilities: source.requestedCapabilities, catalog: source.catalog, sandboxReportId: source.conformanceReportId,
     publicKey: { ...generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }), kid: 'ordinary' },
   }
+  // Production built on demonstration evidence inherits the demonstration flag;
+  // outside demo admission that evidence qualifies nothing.
+  const probe = new PartnerRegistry(boot.registryOptions)
+  probe.restore(registry.snapshot())
+  assert.equal(probe.apply(maya, 'production', ordinaryApplication).demo, true)
+  on = false
   assert.throws(() => registry.apply(maya, 'production', ordinaryApplication), { status: 409 })
+  on = true
   assert.throws(() => registry.apply(maya, 'production', { ...ordinaryApplication, demo: true }), { status: 400 })
+  // Staged showcases: Quill's administrator can apply for production with exactly
+  // the browser's request, and Lantern waits for an independent site operator.
+  const quill = registry.applications(noor, 'sandbox').find(a => a.displayName === 'Quill Models')!
+  assert.equal(quill.onboarding?.steps.find(s => s.step === 'production_application')?.status, 'ready')
+  const productionKey = { ...generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }), kid: 'quill-production' }
+  const filed = probe.apply(noor, 'production',
+    productionApplicationRequest(quill, quill.onboarding!.productionReport!.reportId, productionKey as PartnerPublicKey))
+  assert.equal(filed.demo, true)
+  assert.equal(probe.application(noor, 'sandbox', quill.applicationId).onboarding?.productionApplicationId, filed.applicationId)
+  assert.equal(registry.applications(noor, 'production').some(a => a.displayName === 'Quill Models'), false)
+  const lantern = registry.applications(reviewer, 'production').find(a => a.displayName === 'Lantern Assay')!
+  assert.equal(lantern.state, 'in_review')
+  assert.equal(lantern.onboarding?.steps.find(s => s.step === 'review')?.status, 'waiting')
+  assert.ok(lantern.review?.checks.every(c => c.passed))
+  assert.deepEqual(lantern.review?.evidencedCapabilities, ['custodian', 'verifier'])
+  assert.equal(registry.catalog().some(p => p.displayName === 'Lantern Assay' || p.displayName === 'Quill Models'), false)
   assert.ok(checkpoint, 'an acknowledged model run was captured before its conformance replay')
   const interruptedBoot = createDemoPartnerBootstrap(options)
   const interrupted = new PartnerRegistry(interruptedBoot.registryOptions)
@@ -157,9 +182,17 @@ test('delayed bootstrap renews only expired sandbox evidence required for first 
   live.restore(capture.snapshot())
   const workers = await restart.seed(live, accounts)
   assert.deepEqual(workers.map(w => w.partnerId), firstWorkers.map(w => w.partnerId))
-  for (const row of live.snapshot().rows.filter(r => r.app.environment === 'sandbox')) {
-    assert.equal(row.reports.length, 1, 'a previously approved production enrollment keeps its original evidence')
+  const rows = live.snapshot().rows
+  const filedReports = new Set(rows.filter(r => r.app.environment === 'production').map(r => r.sandboxReportId))
+  const sandboxes = rows.filter(r => r.app.environment === 'sandbox')
+  for (const row of sandboxes.filter(r => r.reports.some(report => filedReports.has(report.public.reportId)))) {
+    assert.equal(row.reports.length, 1, 'a sandbox backing a filed production enrollment keeps its original evidence')
   }
+  // The sandbox-only showcase renews lapsed evidence so its administrator can still apply for production.
+  const applicant = sandboxes.filter(r => !r.reports.some(report => filedReports.has(report.public.reportId)))
+  assert.deepEqual(applicant.map(r => r.app.displayName), ['Quill Models'])
+  assert.equal(applicant[0].reports.at(-1)?.public.state, 'passed')
+  assert.equal(applicant[0].reports.at(-1)?.startedAt, start + 31 * day)
   assert.ok(inReview)
   const reviewBoot = createDemoPartnerBootstrap(options)
   const filed = new PartnerRegistry(reviewBoot.registryOptions)
