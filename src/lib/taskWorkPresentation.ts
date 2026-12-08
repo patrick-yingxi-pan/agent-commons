@@ -57,7 +57,7 @@ export function fundingSummary(
       return { text: amount + ' returned to the requester by ' + holder, timeLabel: 'Confirmed', awaitingHolder: false }
     case 'uncertain':
       return {
-        text: holder + ' has not confirmed the last operation. It is being reconciled.',
+        text: 'The last operation with ' + holder + ' is not confirmed yet. It is being reconciled.',
         timeLabel: 'Last confirmed',
         awaitingHolder: true,
       }

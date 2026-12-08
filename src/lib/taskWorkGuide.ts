@@ -286,7 +286,7 @@ function acceptanceStep(task: Task): TaskGuideStep {
   const checker = rule.kind === 'partner' ? taskPartnerName(task, rule.partnerId) : 'Agent Commons'
   const mine = task.submissions.filter((s) => s.mine)
   const shown = mine.find((s) => s.verdict === 'passed') ?? mine.find(unfinished) ?? mine.at(-1)
-  if (!shown) return { step: 'acceptance', status: 'later', message: checker + ' checks each result you submit.' }
+  if (!shown) return { step: 'acceptance', status: 'later', message: 'Each result you submit is checked by ' + checker + '.' }
   const status: TaskGuideStatus =
     shown.verdict === 'passed' ? 'done' : unfinished(shown) ? 'waiting' : 'blocked'
   const receipt = shown.provenance === 'failed' ? ' ' + provenanceSummary(task, shown) + '.' : ''

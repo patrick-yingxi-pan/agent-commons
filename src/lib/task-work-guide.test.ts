@@ -125,6 +125,25 @@ test('a draft names its unpinned reward holder from the directory, as its terms 
   assert.equal(step(requesterGuide(published, 'Renamed Co'), 'payout')!.message, 'When a result passes, Orchard Work delivers the reward to it.')
 })
 
+test('no guide sentence opens with a partner name, resolved or not', () => {
+  const names = [coop.displayName, labs.displayName, 'Agent Commons', 'the selected partner']
+  const unpinned = { terms: { description: 'Review', reward: partnerReward, acceptance: partnerRule }, partners: [] }
+  const cases: (TaskGuideStep[] | undefined)[] = []
+  for (const funding of ['awaiting', 'reserving', 'held', 'delivering', 'delivered', 'uncertain'] as const) {
+    cases.push(requesterGuide(task({ ...unpinned, funding, publicationBlockers: [] })))
+    cases.push(requesterGuide(rewarded({ requester: true, funding })))
+    cases.push(contributorGuide(rewarded({ funding }), now))
+    cases.push(contributorGuide(rewarded({ funding, winnerId: 'sub-1', submissions: [sub({ verdict: 'passed' })] }), now))
+    cases.push(requesterGuide(rewarded({ requester: true, funding, terms: { description: 'Review', reward: siteReward } })))
+  }
+  const messages = cases.flatMap((steps) => steps?.map((s) => s.message) ?? [])
+  assert.ok(messages.length > 60)
+  for (const message of messages) {
+    assert.match(message, /^[A-Z0-9]/, message)
+    for (const name of names) assert.ok(!message.startsWith(name), message)
+  }
+})
+
 test('term blockers other than the reward point at the terms', () => {
   const steps = requesterGuide(
     task({
@@ -193,7 +212,7 @@ test('a contributor follows a rewarded offer from submission to delivery', () =>
     step(guide({}), 'submit')!.message,
     'Write your result below and submit it. The first passing result receives 3 vouchers.',
   )
-  assert.equal(step(guide({}), 'acceptance')!.message, 'Orchard Work checks each result you submit.')
+  assert.equal(step(guide({}), 'acceptance')!.message, 'Each result you submit is checked by Orchard Work.')
   assert.equal(step(guide({}), 'receive')!.message, 'The first result that passes receives 3 vouchers from Orchard Work.')
   assert.deepEqual(shape(guide({ submissions: [sub({})] })), ['submit:done', 'acceptance:waiting', 'receive:later'])
   const rejected = guide({ submissions: [sub({ verdict: 'rejected' })] })

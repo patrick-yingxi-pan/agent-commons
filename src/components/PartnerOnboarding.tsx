@@ -30,7 +30,7 @@ export function PartnerOnboardingProgress({ app }: { app: PartnerApplication }) 
       <GuideSteps
         label="Enrollment steps"
         current={current}
-        steps={steps.map(s => {
+        steps={steps.map((s) => {
           const until = onboardingUntilLabel(s)
           return {
             key: s.step,

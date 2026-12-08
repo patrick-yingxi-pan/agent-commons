@@ -164,6 +164,9 @@ test('a requester reserves the promised vouchers and a second person earns them 
   const requesterStep = owner.getByRole('list', { name: 'Requester steps' }).locator('[aria-current="step"]')
   await expect(requesterStep).toContainText('Reserve the reward')
   await expect(requesterStep).toContainText('Your next step')
+  // The draft has not pinned its partners: the guide names the holder from the directory, as the terms do.
+  const delivery = owner.getByRole('list', { name: 'Requester steps' }).getByRole('listitem').filter({ hasText: 'Deliver the reward' })
+  await expect(delivery).toContainText('When a result passes, Orchard Work delivers the reward to it.')
   const taskUrl = ada.url()
   await grace.goto('/projects/p-insights/open-work')
   await expect(contributor.getByRole('heading', { name: 'Your task drafts', exact: true })).toBeVisible()
@@ -234,10 +237,20 @@ test('a partner administrator applies for production and an independent site ope
   await ada.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: 'Partner applications', exact: true }).click()
   // The queue's own section, not the page section that also lists the sandbox applications.
   const queue = operator.getByRole('heading', { name: 'Waiting for your review', exact: true }).locator('..')
+  // DNS challenges are the organization's to act on and are served only to its managers.
+  const challengeReads: string[] = []
+  ada.on('request', (r) => {
+    if (r.url().includes('/domain-challenges/')) challengeReads.push(r.url())
+  })
+  const history = ada.waitForResponse((r) => /\/applications\/[^/]+\/history$/.test(new URL(r.url()).pathname))
   await queue.getByRole('button', { name: /Lantern Assay/ }).click()
   await expect(operator.getByRole('heading', { name: 'Production review', exact: true })).toBeVisible()
   await expect(operator.getByRole('heading', { name: 'Evidence', exact: true })).toBeVisible()
   await expect(operator.getByLabel('Decision', { exact: true })).toBeVisible()
   const review = operator.getByRole('list', { name: 'Enrollment steps' }).getByRole('listitem').filter({ hasText: 'Site operator review' })
   await expect(review).toContainText('Ready for your review')
+  // The page that used to fetch challenges has rendered and settled its first reads.
+  await history
+  await expect(operator.getByRole('heading', { name: 'Verify domain ownership', exact: true })).toBeVisible()
+  expect(challengeReads).toEqual([])
 })

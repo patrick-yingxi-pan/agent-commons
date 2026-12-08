@@ -62,6 +62,15 @@ export function onboardingSummary(app: Pick<PartnerApplication, 'onboarding' | '
   )
 }
 
+/** What the operator review queue says when no application on the current
+ * page needs this operator. A later page may still hold one, so the queue
+ * only claims emptiness on its last page. */
+export function reviewQueueEmptyText(hasLaterPage: boolean): string {
+  return hasLaterPage
+    ? 'None of the applications on this page needs your review. Check the next page.'
+    : 'No production applications are waiting for an independent review.'
+}
+
 /** A production application that repeats the sandbox enrollment exactly, so
  * its catalog digest matches the passing report. Only the key is new. */
 export function productionApplicationRequest(

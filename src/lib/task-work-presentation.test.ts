@@ -43,7 +43,7 @@ test('funding names its holder, exact amount and whether a confirmation is outst
     assert.deepEqual([at(pending).timeLabel, at(pending).awaitingHolder], ['Requested', true])
   assert.deepEqual(
     [at('uncertain').text, at('uncertain').timeLabel],
-    ['Orchard Work has not confirmed the last operation. It is being reconciled.', 'Last confirmed'],
+    ['The last operation with Orchard Work is not confirmed yet. It is being reconciled.', 'Last confirmed'],
   )
   assert.equal(at('awaiting').text, '3 vouchers not yet reserved with Orchard Work')
   const site = { ...task, terms: { ...task.terms, reward: { ...reward, partnerId: 'agent-commons', asset: { assetId: 'commons.work-credit', unit: 'credit', quantity: '1' } } } }

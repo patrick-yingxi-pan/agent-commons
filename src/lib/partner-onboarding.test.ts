@@ -10,6 +10,7 @@ import {
   onboardingSummary,
   onboardingUntilLabel,
   productionApplicationRequest,
+  reviewQueueEmptyText,
 } from './partnerOnboarding.ts'
 
 const step = (over: Partial<PartnerOnboardingStep>): PartnerOnboardingStep => ({
@@ -21,6 +22,11 @@ const step = (over: Partial<PartnerOnboardingStep>): PartnerOnboardingStep => ({
 })
 const admin = { canManage: true, canReview: false }
 const operator = { canManage: false, canReview: true }
+
+test('the review queue claims emptiness only on its last page', () => {
+  assert.equal(reviewQueueEmptyText(false), 'No production applications are waiting for an independent review.')
+  assert.equal(reviewQueueEmptyText(true), 'None of the applications on this page needs your review. Check the next page.')
+})
 
 test('every step id has a title', () => {
   for (const id of [
