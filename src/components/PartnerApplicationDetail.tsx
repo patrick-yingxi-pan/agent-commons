@@ -52,7 +52,9 @@ import {
 } from './PartnerOnboarding'
 
 function DomainProof({ app, purpose }: { app: PartnerApplication; purpose: PartnerDomainPurpose }) {
-  const challenge = app.domainChallengeIds[purpose]
+  // DNS instructions are the organization's to act on and the server serves them
+  // only to its managers. A reviewer reads proof state from the enrollment steps.
+  const challenge = app.viewer?.canManage ? app.domainChallengeIds[purpose] : undefined
   const result = usePartnerDomainChallenge(app.environment, app.applicationId, challenge)
   const action = usePartnerAction()
   const [replacement, setReplacement] = useState('')

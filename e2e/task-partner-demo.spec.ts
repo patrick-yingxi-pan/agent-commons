@@ -1,5 +1,5 @@
 import { fork } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { generateKeyPairSync, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -204,4 +204,35 @@ test('a requester reserves the promised vouchers and a second person earns them 
       await expect(issued).toContainText(new URL(taskUrl).pathname.split('/').at(-1)!)
     }
   }
+})
+
+test('a partner administrator applies for production and an independent site operator reviews the evidence', async ({ demo }) => {
+  test.setTimeout(ms(120000))
+  const noor = await demo.page('noor')
+  await noor.goto('/task-partners')
+  const main = noor.getByRole('main')
+  await noor.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: 'Partner applications', exact: true }).click()
+  await main.getByRole('button', { name: /Quill Models/ }).click()
+  const step = main.getByRole('list', { name: 'Enrollment steps' }).locator('[aria-current="step"]')
+  await expect(step).toContainText('Apply for production')
+  await expect(step).toContainText('Your next step')
+  const key = { ...generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }), kid: 'quill-production-' + randomUUID() }
+  await main.getByLabel('Production public signing key (JWK)').fill(JSON.stringify(key))
+  await main.getByRole('button', { name: 'Apply for production', exact: true }).click()
+  await expect(noor).toHaveURL(/\/task-partners\/applications\/production\//)
+  await expect(main.getByRole('heading', { name: 'Production enrollment', exact: true })).toBeVisible()
+  await expect(main.getByRole('list', { name: 'Enrollment steps' }).locator('[aria-current="step"]')).toContainText('Prove your signing key')
+
+  const ada = await demo.page('ada')
+  await ada.goto('/task-partners')
+  const operator = ada.getByRole('main')
+  await ada.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: 'Partner applications', exact: true }).click()
+  // The queue's own section, not the page section that also lists the sandbox applications.
+  const queue = operator.getByRole('heading', { name: 'Waiting for your review', exact: true }).locator('..')
+  await queue.getByRole('button', { name: /Lantern Assay/ }).click()
+  await expect(operator.getByRole('heading', { name: 'Production review', exact: true })).toBeVisible()
+  await expect(operator.getByRole('heading', { name: 'Evidence', exact: true })).toBeVisible()
+  await expect(operator.getByLabel('Decision', { exact: true })).toBeVisible()
+  const review = operator.getByRole('list', { name: 'Enrollment steps' }).getByRole('listitem').filter({ hasText: 'Site operator review' })
+  await expect(review).toContainText('Ready for your review')
 })

@@ -355,7 +355,11 @@ function ReviewQueue({ onOpen }: { onOpen: (address: string) => void }) {
       {page.data && page.status !== 'error' && (
         <>
           {items.length === 0 ? (
-            <p className="text-[13px]">No production applications are waiting for an independent review.</p>
+            <p className="text-[13px]">
+              {page.data.nextCursor
+                ? 'None of the applications on this page needs your review. Check the next page.'
+                : 'No production applications are waiting for an independent review.'}
+            </p>
           ) : (
             <ul className="divide-y divide-line">
               {items.map((a) => (

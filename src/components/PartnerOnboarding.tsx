@@ -14,6 +14,7 @@ import {
 } from '../lib/partnerOnboarding'
 import { parsePartnerKey } from '../lib/partnerSigningKey'
 import { PAGE_ACTION_BUTTON_CLASS, SECONDARY_BUTTON_CLASS } from '../lib/button'
+import { GuideSteps } from './GuideSteps'
 import { CopyPartnerValue, PartnerField, PartnerGroup, PartnerNotice, roleNames } from './PartnerFields'
 
 const when = (iso: string) => new Date(iso).toLocaleString()
@@ -26,31 +27,20 @@ export function PartnerOnboardingProgress({ app }: { app: PartnerApplication }) 
   return (
     <PartnerGroup title={app.environment === 'sandbox' ? 'Sandbox enrollment' : 'Production enrollment'}>
       {current < 0 && <p className="text-[13px]">Every step is complete.</p>}
-      <ol className="space-y-3" aria-label="Enrollment steps">
-        {steps.map((s, i) => {
+      <GuideSteps
+        label="Enrollment steps"
+        current={current}
+        steps={steps.map(s => {
           const until = onboardingUntilLabel(s)
-          return (
-            <li
-              key={s.step}
-              aria-current={i === current ? 'step' : undefined}
-              className={
-                'grid min-w-0 gap-0.5 border-l-2 pl-3 ' + (i === current ? 'border-ink' : 'border-line')
-              }
-            >
-              <span className="text-[13px] font-medium text-ink">
-                {i + 1}. {onboardingStepTitles[s.step]}
-              </span>
-              <span className="text-[13px] font-medium">{onboardingStepStatus(s, viewer)}</span>
-              <span className="text-[13px] text-ink-faint">{s.message}</span>
-              {until && s.until && (
-                <span className="text-[12px] text-ink-faint">
-                  {until} <time dateTime={s.until}>{when(s.until)}</time>
-                </span>
-              )}
-            </li>
-          )
+          return {
+            key: s.step,
+            title: onboardingStepTitles[s.step],
+            status: onboardingStepStatus(s, viewer),
+            message: s.message,
+            ...(until && s.until ? { until: { label: until, at: s.until } } : {}),
+          }
         })}
-      </ol>
+      />
     </PartnerGroup>
   )
 }
