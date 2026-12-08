@@ -120,3 +120,17 @@ test('active website badges and public profiles identify the actual collision an
     assert.match(badge.headers['Content-Security-Policy']!, /frame-ancestors https:\/\/xn--pple-43d\.example$/)
   }
 })
+
+test('the public profile tells a first-time visitor what it confirms and what it does not', () => {
+  const page = visit('commons.example', '/partners/org-1').body
+  assert.match(page, /<h2>Reading this page<\/h2>/)
+  assert.match(page, /Website control verified\. Agent Commons confirmed that this organization controls <bdi dir="ltr">orchard\.example<\/bdi>\./)
+  assert.ok(page.includes('current until <time datetime="' + profile.identity.validUntil + '">' + profile.identity.validUntil.slice(0, 10) + '</time> (UTC)'))
+  assert.match(page, /<li>Reward custodian · holds task rewards and delivers them to winners<\/li>/)
+  assert.doesNotMatch(page, /Work verifier|Model provider/)
+  assert.match(page, /A badge or a link to this page does not authorize anyone to act on a task\./)
+  const lapsed = visit('commons.example', '/partners/org-1', { ...profile, identity: { ...profile.identity, validUntil: profile.identity.verifiedAt } }).body
+  assert.doesNotMatch(lapsed, /Website control verified|holds task rewards/)
+  assert.match(lapsed, /does not currently confirm the website or approvals of this organization/)
+  assert.match(lapsed, /does not authorize anyone to act on a task/)
+})
