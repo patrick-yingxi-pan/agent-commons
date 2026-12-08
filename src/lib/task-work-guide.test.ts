@@ -128,16 +128,42 @@ test('a draft names its unpinned reward holder from the directory, as its terms 
 test('no guide sentence opens with a partner name, resolved or not', () => {
   const names = [coop.displayName, labs.displayName, 'Agent Commons', 'the selected partner']
   const unpinned = { terms: { description: 'Review', reward: partnerReward, acceptance: partnerRule }, partners: [] }
+  const run = { partnerId: 'labs', model: 'summit-1', maxInputTokens: 10, maxOutputTokens: 10 }
+  const attested = { description: 'Review', reward: partnerReward, acceptance: partnerRule, provenance: run }
+  // A record over the union, so a new funding state cannot be left out.
+  const fundingStates: Record<Exclude<PartnerTaskView['funding'], 'volunteer'>, true> = {
+    awaiting: true,
+    reserving: true,
+    held: true,
+    delivering: true,
+    delivered: true,
+    returning: true,
+    returned: true,
+    uncertain: true,
+  }
+  // Verdict and receipt sentences name their issuer too.
+  const outcomes = [
+    [],
+    [sub({ verdict: 'passed' })],
+    [sub({ verdict: 'rejected' })],
+    [sub({ verdict: 'unavailable', provenance: 'failed' })],
+    [sub({ verdict: 'pending', provenance: 'pending' })],
+  ]
   const cases: (TaskGuideStep[] | undefined)[] = []
-  for (const funding of ['awaiting', 'reserving', 'held', 'delivering', 'delivered', 'uncertain'] as const) {
+  for (const funding of Object.keys(fundingStates) as (keyof typeof fundingStates)[]) {
     cases.push(requesterGuide(task({ ...unpinned, funding, publicationBlockers: [] })))
-    cases.push(requesterGuide(rewarded({ requester: true, funding })))
-    cases.push(contributorGuide(rewarded({ funding }), now))
-    cases.push(contributorGuide(rewarded({ funding, winnerId: 'sub-1', submissions: [sub({ verdict: 'passed' })] }), now))
     cases.push(requesterGuide(rewarded({ requester: true, funding, terms: { description: 'Review', reward: siteReward } })))
+    cases.push(contributorGuide(rewarded({ funding, partners: [{ ...coop, status: 'suspended' }] }), now))
+    for (const submissions of outcomes) {
+      const winnerId = submissions[0]?.verdict === 'passed' ? 'sub-1' : undefined
+      const theirs = submissions.map((s) => ({ ...s, mine: false }))
+      cases.push(requesterGuide(rewarded({ requester: true, funding, submissions: theirs, winnerId })))
+      cases.push(contributorGuide(rewarded({ funding, submissions, winnerId }), now))
+      cases.push(contributorGuide(rewarded({ funding, submissions, winnerId, terms: attested, partners: [coop, labs] }), now))
+    }
   }
   const messages = cases.flatMap((steps) => steps?.map((s) => s.message) ?? [])
-  assert.ok(messages.length > 60)
+  assert.ok(messages.length > 300, String(messages.length))
   for (const message of messages) {
     assert.match(message, /^[A-Z0-9]/, message)
     for (const name of names) assert.ok(!message.startsWith(name), message)
@@ -252,7 +278,7 @@ test('deadlines, lapsed partners, reconciliation and running receipts stop new w
   assert.equal(guide({ terms: { description: 'x', deadline: '2026-12-08T00:00:00.000Z' }, funding: 'volunteer' })!.until, '2026-12-08T00:00:00.000Z')
   assert.equal(
     guide({ partners: [{ ...coop, status: 'suspended' }] })!.message,
-    'Orchard Work is not active right now. New work waits until it is.',
+    'New work waits until Orchard Work is active again.',
   )
   assert.equal(guide({ funding: 'uncertain' })!.status, 'blocked')
   const running = guide({

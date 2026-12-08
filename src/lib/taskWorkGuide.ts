@@ -246,7 +246,7 @@ function submitStep(task: Task, now: number): TaskGuideStep {
     return {
       step: 'submit',
       status: 'blocked',
-      message: lapsed.displayName + ' is not active right now. New work waits until it is.',
+      message: 'New work waits until ' + lapsed.displayName + ' is active again.',
     }
   if (task.terms.reward && task.funding !== 'held')
     return { step: 'submit', status: 'blocked', message: 'The reward is being reconciled. New work waits until it is held.' }
