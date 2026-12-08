@@ -40,6 +40,7 @@ import { apiNavigationHref } from '../api/client'
 import {
   acceptanceSummary,
   blockersFor,
+  canAuthorizeAnotherRun,
   fundingSummary,
   provenanceSummary,
 } from '../lib/taskWorkPresentation'
@@ -338,9 +339,11 @@ function AccountHandoff({
               {purpose === 'run' && current.state === 'consumed' && (
                 <>
                   <p className="text-[13px]">The run was dispatched. Its result appears under Submissions.</p>
-                  <button className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`} onClick={reset}>
-                    Authorize another run
-                  </button>
+                  {canAuthorizeAnotherRun(task) && (
+                    <button className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`} onClick={reset}>
+                      Authorize another run
+                    </button>
+                  )}
                 </>
               )}
             </>
@@ -627,6 +630,7 @@ export function TaskWorkDetail({
             .map((id) => (
               <PublicationIdentity
                 key={id}
+                projectId={projectId}
                 partnerId={id}
                 onChange={(value) =>
                   setIdentityInputs((previous) => {
@@ -805,16 +809,18 @@ function FundingStatusLine({ task, liveHolder }: { task: PartnerTaskView; liveHo
 }
 
 function PublicationIdentity({
+  projectId,
   partnerId,
   onChange,
 }: {
+  projectId: string
   partnerId: string
   onChange: (value: { domainAscii: string; identityRevision: number } | null) => void
 }) {
   const catalog = usePartnerCatalog({ partnerId })
   const partner = catalog.data?.items.find((p) => p.partnerId === partnerId)
   const [domain, setDomain] = useState('')
-  if (!partner) return <PartnerQueryStatus query={catalog} retry={() => refreshPartnerWork('')} />
+  if (!partner) return <PartnerQueryStatus query={catalog} retry={() => refreshPartnerWork(projectId)} />
   if (partner.trustedForActor)
     return (
       <p className="break-words text-[13px]">

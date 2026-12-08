@@ -384,6 +384,7 @@ test('a run for another model never wins a reward; a later attested run does, an
   const { cmd: reserveCmd, signedReceipt } = reserve(f, t)
   s.receipt(payer, env, reserveCmd.commandId, { signedReceipt })
   s.publish(alice, project, t.taskId, updated(t))
+  assert.equal(s.publishedThread(project, t.taskId).target, '3 vouchers')
   const run = (actor, text, claim) => {
     f.authorize(actor, t, model, 'run')
     const cmd = s.commands(model, env).find((c) => c.action.kind === 'run' && c.state === 'requested')
@@ -442,6 +443,23 @@ test('a run for another model never wins a reward; a later attested run does, an
   }
   restored.restore(s.snapshot())
   assert.deepEqual(restored.view(alice, project, t.taskId), view)
+  // A journal written before evidence and confirmation time existed still
+  // admits passed, attested, failed and held rows.
+  const legacy = s.snapshot()
+  const old = row(legacy)
+  delete old.fundingConfirmedAt
+  for (const sub of old.submissions) {
+    delete sub.acceptanceEvidence
+    delete sub.provenanceEvidence
+  }
+  assert.deepEqual(
+    [...new Set(old.submissions.map((x) => x.provenance))].sort(),
+    ['attested', 'failed'],
+  )
+  restored.restore(legacy)
+  const plain = restored.view(alice, project, t.taskId)
+  assert.equal(plain.fundingConfirmedAt, undefined)
+  assert.ok(plain.submissions.every((x) => !x.acceptanceEvidence && !x.provenanceEvidence))
 })
 
 test('requester, submitter and visitor task views conform to the published TaskOfferView contract', () => {

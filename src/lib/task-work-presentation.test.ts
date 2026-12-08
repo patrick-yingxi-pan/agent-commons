@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import {
   acceptanceSummary,
   blockersFor,
+  canAuthorizeAnotherRun,
   fundingSummary,
   provenanceSummary,
   taskPartnerName,
@@ -62,10 +63,13 @@ test('a verdict names the issuer frozen with its evidence, not the current task 
     acceptanceSummary(renamed, { verdict: 'passed', provenance: 'attested', acceptanceEvidence: { issuer, recordedAt: 'x', detailCode: 'exact_ready' } }),
     'Accepted by Orchard Work · exact ready',
   )
+  const sha = { ...task, terms: { ...task.terms, acceptance: { kind: 'sha256-prefix' as const, prefix: 'r', difficultyBits: 4 } } }
   assert.equal(
-    acceptanceSummary(task, { verdict: 'rejected', provenance: 'optional', acceptanceEvidence: { recordedAt: 'x' } }),
+    acceptanceSummary(sha, { verdict: 'rejected', provenance: 'optional', acceptanceEvidence: { recordedAt: 'x' } }),
     'Rejected by Agent Commons',
   )
+  // A partner verdict recorded before issuers were frozen is never credited to Agent Commons.
+  assert.equal(acceptanceSummary(task, { verdict: 'passed', provenance: 'attested' }), 'Accepted by Orchard Work')
   assert.equal(
     acceptanceSummary(task, { verdict: 'pending', provenance: 'pending' }),
     'Acceptance check by Orchard Work starts after the run receipt',
@@ -93,6 +97,13 @@ test('failed provenance explains the exact shortfall and names its provider', ()
   assert.equal(say('failed', ev({ shortfall: 'run_failed', reasonCode: 'quota_exceeded' })), 'Not attested · Orchard Works reported the run failed (quota exceeded)')
   assert.equal(say('failed'), 'Not attested · no valid execution receipt')
   assert.equal(provenanceSummary({ ...task, terms: { description: 'x' } }, { provenance: 'optional' }), undefined)
+})
+
+test('another run is offered only after the viewer’s own pending run settles', () => {
+  const mine = { mine: true, provenance: 'pending' as const }
+  assert.equal(canAuthorizeAnotherRun({ submissions: [mine] }), false)
+  assert.equal(canAuthorizeAnotherRun({ submissions: [{ ...mine, mine: false }] }), true)
+  assert.equal(canAuthorizeAnotherRun({ submissions: [{ ...mine, provenance: 'failed' as const }] }), true)
 })
 
 test('blockers are selected per term field in server order', () => {

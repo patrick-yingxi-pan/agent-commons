@@ -238,7 +238,7 @@ export class PartnerWorkService {
       projectId,
       type: 'task',
       subGoal: headline || terms.description,
-      target: terms.reward ? terms.reward.asset.quantity + ' ' + terms.reward.asset.unit : 'Volunteer',
+      target: terms.reward ? formatTaskAsset(terms.reward.asset) : 'Volunteer',
       note: terms.description,
       postedAt: Date.parse(publishedAt),
       postedBy: postedAs,

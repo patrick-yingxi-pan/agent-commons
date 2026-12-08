@@ -5,7 +5,6 @@
 import {
   SITE_CUSTODIAN_ID,
   formatTaskAsset,
-  type EvidenceIssuer,
   type PartnerSubmission,
   type PartnerTaskView,
   type PublicationBlockerField,
@@ -60,9 +59,6 @@ export function fundingSummary(
   }
 }
 
-function issuerName(issuer: EvidenceIssuer | undefined) {
-  return issuer ? issuer.displayName : 'Agent Commons'
-}
 
 /** Who decided acceptance, and what they reported. */
 export function acceptanceSummary(
@@ -73,6 +69,9 @@ export function acceptanceSummary(
     rule = task.terms.acceptance
   const checker =
     rule?.kind === 'partner' ? taskPartnerName(task, rule.partnerId) : rule ? 'Agent Commons' : undefined
+  // Evidence recorded before issuers were frozen falls back to the task's
+  // own checker, never to Agent Commons for a partner rule.
+  const issuer = evidence?.issuer?.displayName ?? checker
   const detail = evidence?.detailCode ? ' · ' + evidence.detailCode.replaceAll('_', ' ') : ''
   switch (s.verdict) {
     case 'open':
@@ -82,9 +81,9 @@ export function acceptanceSummary(
         ? 'Acceptance check by ' + checker + ' starts after the run receipt'
         : 'Waiting for ' + checker + ' to check this result'
     case 'passed':
-      return 'Accepted by ' + issuerName(evidence?.issuer) + detail
+      return 'Accepted by ' + issuer + detail
     case 'rejected':
-      return 'Rejected by ' + issuerName(evidence?.issuer) + detail
+      return 'Rejected by ' + issuer + detail
     case 'unavailable':
       if (evidence?.issuer)
         return (
@@ -133,6 +132,12 @@ export function provenanceSummary(
     default:
       return 'Not attested · no valid execution receipt'
   }
+}
+
+/** The service admits one pending run per contributor, so a fresh run
+ * authorization is offered only once the viewer's last run has settled. */
+export function canAuthorizeAnotherRun(task: Pick<PartnerTaskView, 'submissions'>) {
+  return !task.submissions.some((s) => s.mine && s.provenance === 'pending')
 }
 
 /** Blocker messages for one term field, in server order. */
