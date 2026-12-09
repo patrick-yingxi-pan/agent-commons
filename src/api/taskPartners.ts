@@ -75,10 +75,22 @@ export interface PartnerApplicationsPage extends PartnerPage<PartnerApplication>
   badgeOrigin: string | null
 }
 const pageQuery = (cursor?: string | null) => (cursor ? '?cursor=' + encodeURIComponent(cursor) : '')
-export function usePartnerApplications(env: PartnerEnvironment, cursor?: string | null) {
+const applicationsQuery = (cursor?: string | null, state?: PartnerApplication['state']) => {
+  const q = new URLSearchParams()
+  if (state) q.set('state', state)
+  if (cursor) q.set('cursor', cursor)
+  const text = q.toString()
+  return text ? '?' + text : ''
+}
+/** Applications the viewer may see; `state` narrows to one lifecycle state (the operator review queue). */
+export function usePartnerApplications(
+  env: PartnerEnvironment,
+  cursor?: string | null,
+  state?: PartnerApplication['state'],
+) {
   return usePartnerQuery(
-    'partner-registry:' + paths.partnerApplications(env) + pageQuery(cursor),
-    () => apiGet<PartnerApplicationsPage>(paths.partnerApplications(env) + pageQuery(cursor)),
+    'partner-registry:' + paths.partnerApplications(env) + applicationsQuery(cursor, state),
+    () => apiGet<PartnerApplicationsPage>(paths.partnerApplications(env) + applicationsQuery(cursor, state)),
     true,
   )
 }

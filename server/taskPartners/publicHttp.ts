@@ -29,6 +29,12 @@ export function partnerOrigins(env: Record<string, string | undefined> = process
 }
 
 const labels = { 'model-provider': 'Model provider', custodian: 'Reward custodian', verifier: 'Work verifier' } as const
+/** What each approval lets the organization do, for a first-time visitor. */
+const meanings = {
+  'model-provider': 'runs models for contributors and attests each run',
+  custodian: 'holds task rewards and delivers them to winners',
+  verifier: 'checks submitted work against its published rules',
+} as const
 const statuses = { active: 'Active', verification_lapsed: 'Verification inactive', suspended: 'Suspended', revoked: 'Revoked' } as const
 const escape = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 const isolate = (s: string) => '<bdi>' + escape(s) + '</bdi>'
@@ -90,10 +96,19 @@ export function servePublicPartner(req: IncomingMessage, res: ServerResponse, ur
   const peers = profile.identity.relatedPartners.map(lookup).filter(p => !!p).map(p =>
     '<li><a href="' + escape(profilePath(p.partnerId)) + '">' + isolate(p.displayName) + ' · ' + hostText(p.identity.domainAscii) + '</a></li>')
   const website = active && websiteOrigin ? '<a href="' + escape(websiteOrigin) + '/" rel="noreferrer">' + hostText(domain) + '</a>' : hostText(domain)
+  const day = (iso: string) => '<time datetime="' + escape(iso) + '">' + escape(iso.slice(0, 10)) + '</time>'
+  // The page explains its own claims: what was verified, what each approval
+  // allows, and that following a badge or link authorizes nothing.
+  const reading = '<section><h2>Reading this page</h2>' + (active
+    ? '<p>Website control verified. Agent Commons confirmed that this organization controls ' + hostText(domain) +
+      '. The confirmation is current until ' + day(profile.identity.validUntil) + ' (UTC).</p><ul>' +
+      profile.capabilities.map(c => '<li>' + escape(labels[c]) + ' · ' + escape(meanings[c]) + '</li>').join('') + '</ul>'
+    : '<p>Agent Commons does not currently confirm the website or approvals of this organization. Earlier task evidence still names this partner ID.</p>') +
+    '<p>A badge or a link to this page does not authorize anyone to act on a task. Tasks name each partner by its permanent ID and website.</p></section>'
   const contents = '<main><header>' + demoLabel + 'Agent Commons · Partner directory</header><h1>' + isolate(profile.displayName) +
     '</h1><dl><dt>Website</dt><dd>' + website + '</dd><dt>Partner status</dt><dd>' + escape(statuses[currentStatus]) +
     '</dd><dt>Current approvals</dt><dd>' + (active ? escape(roles) : 'No active approvals') + '</dd><dt>Permanent partner ID</dt><dd>' + escape(id) + '</dd></dl>' +
     (collision ? '<section><h2>' + escape(collision) + '</h2><p>Check the full website address before choosing a partner.</p>' +
-      (peers.length ? '<ul>' + peers.join('') + '</ul>' : '') + '</section>' : '') + '</main>'
+      (peers.length ? '<ul>' + peers.join('') + '</ul>' : '') + '</section>' : '') + reading + '</main>'
   return send(200, html(profile.displayName, contents, true), 'text/html', undefined, true)
 }

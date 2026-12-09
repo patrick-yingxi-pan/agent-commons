@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto'
 import { Resolver } from 'node:dns/promises'
 import type { PartnerApplication, PartnerAuditEntry, PartnerCapability, PartnerCatalogEntry, PartnerDomainChallenge,
-  PartnerDomainPurpose, PartnerEnvironment, PartnerPublicKey, PartnerPublicProfile } from '../../contract/taskPartners.ts'
+  PartnerDomainPurpose, PartnerEnvironment, PartnerOnboarding, PartnerOnboardingStep, PartnerPublicKey, PartnerPublicProfile,
+  PartnerReviewEvidence } from '../../contract/taskPartners.ts'
 import { partnerCapabilities } from '../../contract/taskPartners.ts'
 import { enrollment, capabilities, partnerDisplayName } from './enrollment.ts'
 import { PartnerNameIndex, partnerWebsite } from './identity.ts'
@@ -21,6 +22,8 @@ export interface PartnerRegistryOptions {
   audience?: (environment: PartnerEnvironment) => string
   changed?: () => void
   verifierSamples?: VerifierSamples
+  /** Whether any independent site operator can review production applications. */
+  reviewersConfigured?: () => boolean
 }
 interface DomainRecord {
   challenge: PartnerDomainChallenge; url: string; verifiedAt?: number; observedAt?: number
@@ -42,6 +45,11 @@ const domainUntil = (d: DomainRecord) => Math.min((d.verifiedAt ?? 0) + 30 * day
 const missing = (): never => fail(404, 'not_found', 'Task partner record unavailable.')
 const conflict = (message: string): never => fail(409, 'conflict', message)
 const inactive = (): never => fail(409, 'identity_inactive', 'Current partner authority is unavailable.')
+const capabilityWords: Record<PartnerCapability, string> = {
+  'model-provider': 'model provider', custodian: 'reward custodian', verifier: 'acceptance verifier' }
+const workerScopes = (roles: PartnerCapability[]) => ['commands:read', 'receipts:write', 'artifacts:read',
+  ...(roles.includes('model-provider') ? ['artifacts:write'] : []), 'handoffs:write', 'domains:renew']
+type Step = PartnerOnboardingStep
 
 export class PartnerRegistry {
   private rows = new Map<string, PartnerEnrollmentRow>()
@@ -55,12 +63,14 @@ export class PartnerRegistry {
   private readonly resolveTxt: NonNullable<PartnerRegistryOptions['resolveTxt']>
   private readonly audience: NonNullable<PartnerRegistryOptions['audience']>
   private readonly verifierSamples: VerifierSamples
+  private readonly reviewersConfigured: () => boolean
   constructor(options: PartnerRegistryOptions = {}) {
     this.demoEnabled = options.demoEnabled ?? (() => false)
     this.now = options.now ?? Date.now
     this.resolveTxt = options.resolveTxt ?? (name => dns.resolveTxt(name))
     this.changed = options.changed ?? (() => {})
     this.verifierSamples = options.verifierSamples ?? deploymentVerifierSamples
+    this.reviewersConfigured = options.reviewersConfigured ?? (() => true)
     this.audience = options.audience ?? (()=>fail(503,'integration_unavailable','Configure the partner API origin for this environment.'))
   }
   snapshot(): PartnerRegistrySnapshot {
@@ -134,13 +144,16 @@ export class PartnerRegistry {
   private live(row: PartnerEnrollmentRow, purpose: PartnerDomainPurpose) {
     return row.domains.find(d => d.challenge.challengeId === row.bindings[purpose])
   }
-  private proved(row: PartnerEnrollmentRow) {
+  private domainCurrent(d: DomainRecord | undefined): boolean {
     const now=this.now()
-    return dnsPurposes.every(purpose => {
-      const d = this.live(row, purpose)
-      return d && !d.contradicted && d.verifiedAt!==undefined && d.observedAt!==undefined &&
-        d.observedAt<=now && d.verifiedAt<=now && domainUntil(d)>now
-    }) && row.app.keys.some(k => k.state === 'active' && this.key(row,k.kid))
+    return !!d && !d.contradicted && d.verifiedAt!==undefined && d.observedAt!==undefined &&
+      d.observedAt<=now && d.verifiedAt<=now && domainUntil(d)>now
+  }
+  private provenKey(row: PartnerEnrollmentRow) {
+    return row.app.keys.find(k => k.state === 'active' && this.key(row,k.kid))
+  }
+  private proved(row: PartnerEnrollmentRow) {
+    return dnsPurposes.every(purpose => this.domainCurrent(this.live(row, purpose))) && !!this.provenKey(row)
   }
   private phase(row: PartnerEnrollmentRow) {
     if (row.app.state === 'awaiting_proof' && this.proved(row))
@@ -165,14 +178,19 @@ export class PartnerRegistry {
     if ([...this.rows.values()].some(row=>row.keyMaterial.some(k=>k.x === req.publicKey.x)))
       conflict('Use a separate signing key for each enrollment and environment.')
     if (env === 'sandbox' && req.sandboxReportId) fail(400, 'bad_request', 'Sandbox applications do not reference an earlier report.')
+    // Production built on demonstration evidence is itself a demonstration, so it
+    // stays confined to demo admission and never becomes an ordinary enrollment.
+    const demo = options.demo === true || env === 'production' && this.demoEnabled() && [...this.rows.values()].some(r =>
+      r.app.demo && r.app.environment === 'sandbox' && r.owner.tenantId === actor.tenantId &&
+      r.reports.some(rep => rep.public.reportId === req.sandboxReportId))
     if (env === 'production' && !this.qualified(actor, req.sandboxReportId, req.catalog, req.capabilities,
-      req.organizationUrl, req.publicKey, false, options.demo === true)) conflict('A current passing report for this organization and catalog and a separate production key are required.')
+      req.organizationUrl, req.publicKey, false, demo)) conflict('A current passing report for this organization and catalog and a separate production key are required.')
     if ([...this.rows.values()].filter(r => r.owner.tenantId === actor.tenantId).length >= 128 || this.rows.size >= 5000)
       fail(429, 'capacity', 'The application limit has been reached.')
     const key = req.publicKey, appId = id('app')
     const row: PartnerEnrollmentRow = { owner: { userId: actor.userId, tenantId: actor.tenantId }, keyMaterial: [key],
       domains: [], reports: [], history: [], bindings: {}, identityRevision: 1, published: false, sandboxReportId: req.sandboxReportId,
-      app: { applicationId: appId, partnerId: id('org'), environment: env, revision: 0, state: 'awaiting_proof', ...(options.demo && {demo: true as const}),
+      app: { applicationId: appId, partnerId: id('org'), environment: env, revision: 0, state: 'awaiting_proof', ...(demo && {demo: true as const}),
         displayName: req.displayName, organization: req.organization, organizationUrl: req.organizationUrl, handoffUrl: req.handoffUrl,
         contact: req.contact, recoveryContact: req.recoveryContact, catalog: req.catalog, requestedCapabilities: req.capabilities,
         acceptedCapabilities: [], domainChallengeIds: {}, keys: [{ kid: key.kid, state: 'candidate', thumbprint: thumbprint(key), validFrom: iso(this.now()) }] } }
@@ -186,8 +204,158 @@ export class PartnerRegistry {
       actor.organizationAdmin && r.owner.tenantId === actor.tenantId)).map(r => this.view(actor,r))
   }
   private view(actor:PartnerActor, row:PartnerEnrollmentRow):PartnerApplication {
-    return {...structuredClone(row.app), viewer:{canManage:actor.organizationAdmin && actor.tenantId === row.owner.tenantId,
-      canReview:actor.operator && actor.userId !== row.owner.userId && actor.tenantId !== row.owner.tenantId}}
+    const canManage = actor.organizationAdmin && actor.tenantId === row.owner.tenantId
+    const canReview = actor.operator && actor.userId !== row.owner.userId && actor.tenantId !== row.owner.tenantId
+    const { challenge, ...app } = structuredClone(row.app)
+    // An expired key challenge cannot be signed; omitting it keeps clients from offering stale instructions.
+    return {...app, ...(challenge && Date.parse(challenge.expiresAt) > this.now() ? { challenge } : {}),
+      viewer:{canManage, canReview}, onboarding: this.onboarding(row, canManage),
+      ...(canReview && row.app.environment === 'production' ? { review: this.reviewEvidence(row) } : {})}
+  }
+  /** The latest sandbox run, when it passed for the current catalog and host and still counts. */
+  private currentReport(row: PartnerEnrollmentRow) {
+    const latest = row.reports.find(r => r.public.reportId === row.app.conformanceReportId), now = this.now()
+    return latest && latest.public.state === 'passed' && latest.public.catalogDigest === catalogDigest(row.app.catalog) &&
+      latest.primaryHost === new URL(row.app.organizationUrl).hostname && latest.finishedAt !== undefined &&
+      latest.finishedAt <= now && now < latest.finishedAt + 30 * day ? latest : undefined
+  }
+  private keyStep(row: PartnerEnrollmentRow): Step {
+    const proven = this.provenKey(row), challenge = row.app.challenge
+    if (proven) return { step: 'signing_key', status: 'done', actor: 'organization', message: 'Signing key ' + proven.kid + ' is proved.' }
+    if (challenge && Date.parse(challenge.expiresAt) > this.now())
+      return { step: 'signing_key', status: 'ready', actor: 'organization', until: challenge.expiresAt,
+        message: 'Sign the challenge for key ' + challenge.kid + ' with its private key and submit the proof.' }
+    return { step: 'signing_key', status: 'ready', actor: 'organization',
+      message: row.app.keys.some(k => k.state === 'candidate')
+        ? 'The key challenge expired. Request a new challenge with the same public key.'
+        : 'Register a new public signing key and prove it.' }
+  }
+  private domainStep(row: PartnerEnrollmentRow, purpose: PartnerDomainPurpose): Step {
+    const step = purpose === 'website' ? 'website_domain' : 'handoff_domain'
+    const live = this.live(row, purpose)
+    const latest = row.domains.find(d => d.challenge.challengeId === row.app.domainChallengeIds[purpose])
+    const host = latest?.challenge.domainAscii ?? live?.challenge.domainAscii ??
+      new URL(purpose === 'website' ? row.app.organizationUrl : row.app.handoffUrl).hostname
+    const at = (status: Step['status'], message: string, until?: string): Step =>
+      ({ step, status, actor: 'organization', message, ...(until ? { until } : {}) })
+    if (this.domainCurrent(live)) {
+      const until = iso(domainUntil(live!)), verified = live!.challenge.domainAscii
+      return latest && latest !== live && latest.challenge.state === 'pending'
+        ? at('done', 'Verified for ' + verified + '. Publish the TXT record for ' + latest.challenge.domainAscii + ' to complete the change.', until)
+        : at('done', 'Verified for ' + verified + '.', until)
+    }
+    if (latest?.challenge.state === 'pending' && Date.parse(latest.challenge.expiresAt) > this.now())
+      return at('ready', 'Publish the TXT record for ' + latest.challenge.domainAscii + ', then check it.', latest.challenge.expiresAt)
+    if (latest?.challenge.state === 'conflict') return at('blocked', latest.challenge.domainAscii + ' already belongs to another published partner.')
+    if (live?.contradicted) return at('ready', 'The TXT record for ' + host + ' is no longer published. Restore it or request new DNS instructions.')
+    if (live) return at('ready', 'Verification for ' + host + ' lapsed. Renew the domain proof.')
+    if (latest) return at('ready', 'The DNS instructions for ' + host + ' expired. Request new instructions.')
+    return at('ready', 'Get DNS instructions for ' + host + '.')
+  }
+  private conformanceStep(row: PartnerEnrollmentRow, proved: boolean, report: SandboxReport | undefined): Step {
+    const latest = row.reports.find(r => r.public.reportId === row.app.conformanceReportId)
+    const at = (status: Step['status'], message: string, until?: string): Step =>
+      ({ step: 'conformance', status, actor: 'organization', message, ...(until ? { until } : {}) })
+    if (!proved) return at('blocked', 'Prove the signing key and both domains first.')
+    if (latest?.public.state === 'running' || latest?.public.state === 'queued')
+      return at('waiting', 'Checks are running. Your service must poll its assigned commands and submit signed receipts.')
+    if (latest?.public.state === 'failed') {
+      const failed = latest.public.checks.filter(c => c.status === 'failed').length
+      return at('ready', failed + (failed === 1 ? ' check failed' : ' checks failed') + '. Fix your service, then run the checks again.')
+    }
+    if (report) return at('done', 'Passed for the current catalog.', iso(report.finishedAt! + 30 * day))
+    if (latest) return at('ready', 'The last passing report expired or no longer matches this catalog. Run the checks again.')
+    return at('ready', 'Start the sandbox checks while your service polls for its commands.')
+  }
+  private reviewSteps(row: PartnerEnrollmentRow, proved: boolean): Step[] {
+    const app = row.app, reason = app.decisionReason ? ': ' + app.decisionReason : ''
+    const review: Step = app.state === 'awaiting_proof'
+      ? { step: 'review', status: 'blocked', actor: 'organization', message: 'Prove the production key and both domains to request review.' }
+      : app.state === 'in_review'
+        ? { step: 'review', status: 'waiting', actor: 'site_operator', message: this.reviewersConfigured()
+            ? 'Waiting for an independent site operator to review the application.'
+            : 'Waiting for review. This deployment has no site operator configured yet.' }
+        : app.state === 'active'
+          ? { step: 'review', status: 'done', actor: 'site_operator',
+              message: 'Approved as ' + app.acceptedCapabilities.map(c => capabilityWords[c]).join(', ') + '.' }
+          : { step: 'review', status: 'blocked', actor: 'site_operator', message:
+              (app.state === 'suspended' ? 'Suspended' : app.state === 'revoked' ? 'Revoked' : 'Rejected') + ' by a site operator' + reason + '.' }
+    const publication: Step = app.state === 'active' && proved
+      ? { step: 'publication', status: 'done', actor: 'organization', message: 'Your public profile and website badge are available.' }
+      : app.state === 'active'
+        ? { step: 'publication', status: 'blocked', actor: 'organization',
+            message: 'Your public profile shows lapsed verification until the signing key and both domains are current.' }
+        : { step: 'publication', status: 'blocked', actor: 'site_operator', message: 'Approval publishes your public profile and website badge.' }
+    return [review, publication]
+  }
+  /** Enrollment progress derived from current evidence; nothing here is stored. */
+  private onboarding(row: PartnerEnrollmentRow, canManage: boolean): PartnerOnboarding {
+    const app = row.app, proved = this.proved(row), sandbox = app.environment === 'sandbox'
+    const steps: Step[] = [this.keyStep(row), this.domainStep(row, 'website'), this.domainStep(row, 'handoff')]
+    const report = sandbox ? this.currentReport(row) : undefined
+    const productionReport = report && proved && app.state === 'sandbox_testing'
+      ? { reportId: report.public.reportId, validUntil: iso(report.finishedAt! + 30 * day) } : undefined
+    let productionApplicationId: string | undefined
+    if (sandbox) {
+      steps.push(this.conformanceStep(row, proved, report))
+      const opened = [...this.rows.values()].filter(r => r.app.environment === 'production' && r.owner.tenantId === row.owner.tenantId &&
+        !!r.app.demo === !!app.demo && row.reports.some(rep => rep.public.reportId === r.sandboxReportId))
+      const current = opened.find(r => r.app.state !== 'rejected')
+      productionApplicationId = (current ?? opened[0])?.app.applicationId
+      steps.push(current
+        ? { step: 'production_application', status: 'done', actor: 'organization', message: 'Production application opened.' }
+        : productionReport
+          ? { step: 'production_application', status: 'ready', actor: 'organization', until: productionReport.validUntil,
+              message: opened.length ? 'The production application was rejected. Address the decision, then apply again with a new production key.'
+                : 'Apply for production with a separate production signing key.' }
+          : { step: 'production_application', status: 'blocked', actor: 'organization',
+              message: 'Pass the sandbox checks to apply for production.' })
+    } else steps.push(...this.reviewSteps(row, proved))
+    if (app.state === 'revoked' || app.state === 'rejected' || (sandbox && app.state === 'suspended')) {
+      const closure = app.state === 'suspended' ? 'The application is suspended.' : 'The application was ' + app.state + '.'
+      for (const [i, s] of steps.entries()) if (s.status !== 'done' && s.step !== 'review')
+        steps[i] = { step: s.step, status: 'blocked', actor: s.actor, message: closure }
+    }
+    let apiBase: string | undefined
+    if (canManage) try { apiBase = this.audience(app.environment) } catch { apiBase = undefined }
+    const roles = sandbox || app.state !== 'active' ? app.requestedCapabilities : app.acceptedCapabilities
+    return {
+      steps,
+      ...(canManage && productionReport ? { productionReport } : {}),
+      ...(canManage && productionApplicationId ? { productionApplicationId } : {}),
+      ...(canManage && apiBase ? { connection: { apiBase, tokenEndpoint: apiBase + '/oauth/token', clientId: app.partnerId,
+        keyIds: app.keys.filter(k => (k.state === 'active' || k.state === 'retiring') && this.key(row, k.kid)).map(k => k.kid),
+        scopes: workerScopes(roles) } } : {}),
+    }
+  }
+  /** What an independent reviewer must see before approving production scope. */
+  private reviewEvidence(row: PartnerEnrollmentRow): PartnerReviewEvidence {
+    const app = row.app, proven = this.provenKey(row), material = proven && this.key(row, proven.kid)
+    const website = this.live(row, 'website'), handoff = this.live(row, 'handoff')
+    const qualify = (roles: PartnerCapability[]) => material
+      ? this.qualified(row.owner, row.sandboxReportId, app.catalog, roles, app.organizationUrl, material, row.published, app.demo === true)
+      : undefined
+    const evidenced = app.requestedCapabilities.filter(c => qualify([c]))
+    const report = qualify(app.requestedCapabilities)
+    const host = new URL(app.organizationUrl).hostname, claimed = this.hostClaimed(row, host)
+    const websiteOk = this.domainCurrent(website), handoffOk = this.domainCurrent(handoff)
+    return {
+      checks: [
+        { check: 'production_key', passed: !!proven, message: proven ? 'Production key ' + proven.kid + ' is proved.' : 'No production key is proved.' },
+        { check: 'website_domain', passed: websiteOk,
+          message: websiteOk ? 'Website verified for ' + website!.challenge.domainAscii + '.' : 'The website domain is not currently verified.' },
+        { check: 'handoff_domain', passed: handoffOk,
+          message: handoffOk ? 'Authorization host verified for ' + handoff!.challenge.domainAscii + '.' : 'The authorization host is not currently verified.' },
+        { check: 'sandbox_report', passed: !!report, message: report
+          ? 'Sandbox report ' + report + ' passed for this catalog and every requested capability.'
+          : evidenced.length
+            ? 'The sandbox report covers only ' + evidenced.map(c => capabilityWords[c]).join(', ') + '.'
+            : 'No current passing sandbox report matches this catalog. The organization must run the checks again on its sandbox application.' },
+        { check: 'unique_host', passed: !claimed,
+          message: claimed ? host + ' already belongs to another published partner.' : 'No other published partner uses ' + host + '.' },
+      ],
+      evidencedCapabilities: evidenced,
+    }
   }
   application(actor: PartnerActor, env: PartnerEnvironment, appId: string) {
     return this.view(actor,this.row(actor, env, appId))

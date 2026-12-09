@@ -1,5 +1,5 @@
 import { fork } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { generateKeyPairSync, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -161,12 +161,18 @@ test('a requester reserves the promised vouchers and a second person earns them 
   await ada.goto('/projects/p-insights/open-work')
   await owner.getByRole('button', { name: new RegExp(taskTitle) }).click()
   await expect(owner.getByRole('button', { name: 'Publish task' })).toBeDisabled()
+  const requesterStep = owner.getByRole('list', { name: 'Requester steps' }).locator('[aria-current="step"]')
+  await expect(requesterStep).toContainText('Reserve the reward')
+  await expect(requesterStep).toContainText('Your next step')
+  // The draft has not pinned its partners: the guide names the holder from the directory, as the terms do.
+  const delivery = owner.getByRole('list', { name: 'Requester steps' }).getByRole('listitem').filter({ hasText: 'Deliver the reward' })
+  await expect(delivery).toContainText('When a result passes, Orchard Work delivers the reward to it.')
   const taskUrl = ada.url()
   await grace.goto('/projects/p-insights/open-work')
   await expect(contributor.getByRole('heading', { name: 'Your task drafts', exact: true })).toBeVisible()
   await expect(contributor.getByRole('button', { name: new RegExp(taskTitle) })).toHaveCount(0)
   await authorize(ada, domains.coop, 'orchard-coop.localhost', '19')
-  await expect(owner.getByText('3 vouchers held by Orchard Work', { exact: true })).toBeVisible({ timeout: ms(20000) })
+  await expect(owner.locator('dl').getByText('3 vouchers held by Orchard Work', { exact: true })).toBeVisible({ timeout: ms(20000) })
   const confirmModel = owner.getByRole('textbox', { name: /Confirm website for Orchard Works/ })
   await confirmModel.fill(domains.labs)
   await owner.getByRole('button', { name: 'Publish task' }).click()
@@ -179,9 +185,11 @@ test('a requester reserves the promised vouchers and a second person earns them 
   await expect(contributor.getByText('Accepted by Orchard Work · exact ready', { exact: true })).toBeVisible({ timeout: ms(25000) })
   await expect(contributor.getByText('Execution attested by Orchard Works · orchard-demo, standard', { exact: true })).toBeVisible({ timeout: ms(25000) })
   await authorize(grace, domains.coop, 'orchard-coop.localhost', '42')
-  await expect(contributor.getByText('3 vouchers delivered to the winner by Orchard Work', { exact: true })).toBeVisible({ timeout: ms(25000) })
+  await expect(contributor.locator('dl').getByText('3 vouchers delivered to the winner by Orchard Work', { exact: true })).toBeVisible({ timeout: ms(25000) })
+  const received = contributor.getByRole('list', { name: 'Contributor steps' }).getByRole('listitem').filter({ hasText: 'Receive the reward' })
+  await expect(received).toContainText('Done')
   await ada.reload()
-  await expect(owner.getByText('3 vouchers delivered to the winner by Orchard Work', { exact: true })).toBeVisible()
+  await expect(owner.locator('dl').getByText('3 vouchers delivered to the winner by Orchard Work', { exact: true })).toBeVisible()
   for (const issuer of ['Reward', 'Acceptance', 'Execution']) {
     await expect(owner.locator('dl > div').filter({ has: ada.getByText(issuer, { exact: true }) }).getByText('Demo organization', { exact: true })).toBeVisible()
   }
@@ -204,4 +212,45 @@ test('a requester reserves the promised vouchers and a second person earns them 
       await expect(issued).toContainText(new URL(taskUrl).pathname.split('/').at(-1)!)
     }
   }
+})
+
+test('a partner administrator applies for production and an independent site operator reviews the evidence', async ({ demo }) => {
+  test.setTimeout(ms(120000))
+  const noor = await demo.page('noor')
+  await noor.goto('/task-partners')
+  const main = noor.getByRole('main')
+  await noor.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: 'Partner applications', exact: true }).click()
+  await main.getByRole('button', { name: /Quill Models/ }).click()
+  const step = main.getByRole('list', { name: 'Enrollment steps' }).locator('[aria-current="step"]')
+  await expect(step).toContainText('Apply for production')
+  await expect(step).toContainText('Your next step')
+  const key = { ...generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }), kid: 'quill-production-' + randomUUID() }
+  await main.getByLabel('Production public signing key (JWK)').fill(JSON.stringify(key))
+  await main.getByRole('button', { name: 'Apply for production', exact: true }).click()
+  await expect(noor).toHaveURL(/\/task-partners\/applications\/production\//)
+  await expect(main.getByRole('heading', { name: 'Production enrollment', exact: true })).toBeVisible()
+  await expect(main.getByRole('list', { name: 'Enrollment steps' }).locator('[aria-current="step"]')).toContainText('Prove your signing key')
+
+  const ada = await demo.page('ada')
+  await ada.goto('/task-partners')
+  const operator = ada.getByRole('main')
+  await ada.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: 'Partner applications', exact: true }).click()
+  // The queue's own section, not the page section that also lists the sandbox applications.
+  const queue = operator.getByRole('heading', { name: 'Waiting for your review', exact: true }).locator('..')
+  // DNS challenges are the organization's to act on and are served only to its managers.
+  const challengeReads: string[] = []
+  ada.on('request', (r) => {
+    if (r.url().includes('/domain-challenges/')) challengeReads.push(r.url())
+  })
+  const history = ada.waitForResponse((r) => /\/applications\/[^/]+\/history$/.test(new URL(r.url()).pathname))
+  await queue.getByRole('button', { name: /Lantern Assay/ }).click()
+  await expect(operator.getByRole('heading', { name: 'Production review', exact: true })).toBeVisible()
+  await expect(operator.getByRole('heading', { name: 'Evidence', exact: true })).toBeVisible()
+  await expect(operator.getByLabel('Decision', { exact: true })).toBeVisible()
+  const review = operator.getByRole('list', { name: 'Enrollment steps' }).getByRole('listitem').filter({ hasText: 'Site operator review' })
+  await expect(review).toContainText('Ready for your review')
+  // The page that used to fetch challenges has rendered and settled its first reads.
+  await history
+  await expect(operator.getByRole('heading', { name: 'Verify domain ownership', exact: true })).toBeVisible()
+  expect(challengeReads).toEqual([])
 })

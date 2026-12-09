@@ -16,6 +16,13 @@ export function taskPartnerName(task: Pick<PartnerTaskView, 'partners'>, partner
   return task.partners.find((p) => p.partnerId === partnerId)?.displayName ?? 'the selected partner'
 }
 
+/** Who holds a task's reward. Drafts pin partners only at publication, so a
+ * requester's draft passes the holder's current directory name as `liveHolder`. */
+export function rewardHolderName(task: Pick<PartnerTaskView, 'partners'>, partnerId: string, liveHolder?: string) {
+  const pinned = partnerId === SITE_CUSTODIAN_ID || task.partners.some((p) => p.partnerId === partnerId)
+  return pinned || !liveHolder ? taskPartnerName(task, partnerId) : liveHolder
+}
+
 export interface FundingSummary {
   text: string
   /** Label for `fundingConfirmedAt`, when the state carries one. */
@@ -24,16 +31,14 @@ export interface FundingSummary {
   awaitingHolder: boolean
 }
 
-/** `liveHolder` names a partner not yet pinned on the task: drafts pin
- * partners only at publication, so a requester's draft reads the directory. */
+/** `liveHolder` is passed through to {@link rewardHolderName}. */
 export function fundingSummary(
   task: Pick<PartnerTaskView, 'terms' | 'funding' | 'partners'>,
   liveHolder?: string,
 ): FundingSummary {
   const reward = task.terms.reward
   if (!reward || task.funding === 'volunteer') return { text: 'Volunteer · No reward promised', awaitingHolder: false }
-  const pinned = reward.partnerId === SITE_CUSTODIAN_ID || task.partners.some((p) => p.partnerId === reward.partnerId)
-  const holder = pinned || !liveHolder ? taskPartnerName(task, reward.partnerId) : liveHolder,
+  const holder = rewardHolderName(task, reward.partnerId, liveHolder),
     amount = formatTaskAsset(reward.asset)
   switch (task.funding) {
     case 'awaiting':
@@ -52,7 +57,7 @@ export function fundingSummary(
       return { text: amount + ' returned to the requester by ' + holder, timeLabel: 'Confirmed', awaitingHolder: false }
     case 'uncertain':
       return {
-        text: holder + ' has not confirmed the last operation. It is being reconciled.',
+        text: 'The last operation with ' + holder + ' is not confirmed yet. It is being reconciled.',
         timeLabel: 'Last confirmed',
         awaitingHolder: true,
       }

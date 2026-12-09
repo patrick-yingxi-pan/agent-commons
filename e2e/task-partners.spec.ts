@@ -235,7 +235,7 @@ test('a held site reward pays the contributor who submits a verifiable result', 
       nonce++
     await work.getByLabel('Your submission').fill(String(nonce))
     await work.getByRole('button', { name: 'Submit work' }).click()
-    await expect(work.getByText('3 credits delivered to the winner by Agent Commons', { exact: true })).toBeVisible()
+    await expect(work.locator('dl').getByText('3 credits delivered to the winner by Agent Commons', { exact: true })).toBeVisible()
     const download = contributor.waitForEvent('download')
     await work.getByRole('button', { name: 'Download submission' }).click()
     expect((await download).suggestedFilename()).toMatch(/^submission-.+[.]bin$/)

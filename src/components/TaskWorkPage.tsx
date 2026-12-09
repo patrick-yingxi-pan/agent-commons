@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { partnerCollisionLabel } from '../../contract/taskPartners'
 import { formatTaskAsset, type PartnerTaskView, type PublicationBlockerField } from '../../contract/taskPartnerWork'
 import {
@@ -44,6 +44,19 @@ import {
   fundingSummary,
   provenanceSummary,
 } from '../lib/taskWorkPresentation'
+import {
+  canClaim,
+  canPublish,
+  canReceiveReward,
+  canSubmitWork,
+  contributorGuide,
+  currentTaskGuideStep,
+  requesterGuide,
+  taskGuideStatusLabel,
+  taskGuideTitles,
+  taskGuideUntilLabel,
+} from '../lib/taskWorkGuide'
+import { GuideSteps } from './GuideSteps'
 import { partnerPaths as paths } from '../api/partnerPaths'
 
 export function TaskWorkList({ projectId }: { projectId: string }) {
@@ -98,12 +111,63 @@ export function TaskWorkList({ projectId }: { projectId: string }) {
         </button>
       ))}
       <PartnerPagination next={tasks.data?.nextCursor} cursors={cursors} set={setCursors} />
-      {drafts?.length === 0 && (
-        <p className="text-[13px] text-ink-faint">
-          Offer volunteer work or reserve a reward for a verified result.
-        </p>
-      )}
+      {drafts?.length === 0 && <OfferKinds />}
     </section>
+  )
+}
+/** What each kind of offer asks of the requester. Static copy: it describes
+ * offers in general and claims nothing about this account's history. */
+function OfferKinds() {
+  return (
+    <div className="space-y-1 text-[13px] text-ink-faint">
+      <p>Offer volunteer work or reserve a reward for a verified result.</p>
+      <dl className="grid gap-1">
+        <div>
+          <dt className="inline font-medium text-ink">Volunteer · </dt>
+          <dd className="inline">Describe the work and publish. Contributors submit and you discuss the results.</dd>
+        </div>
+        <div>
+          <dt className="inline font-medium text-ink">Reward · </dt>
+          <dd className="inline">
+            Reserve site work credits or a partner's asset before publishing. An acceptance check finds the first
+            passing result, and the holder delivers the reward to it.
+          </dd>
+        </div>
+        <div>
+          <dt className="inline font-medium text-ink">Execution receipt · </dt>
+          <dd className="inline">Optionally require the result to be run by an approved model provider.</dd>
+        </div>
+      </dl>
+    </div>
+  )
+}
+/** The requester's or the contributor's steps on this offer, from the task
+ * view as it stands. Each "Your next step" has its control on this page. */
+function TaskGuide({ task }: { task: PartnerTaskView }) {
+  const holder = unpinnedRewardHolder(task)
+  if (!holder) return <TaskGuideSteps task={task} />
+  return <LiveHolderName partnerId={holder}>{(name) => <TaskGuideSteps task={task} liveHolder={name} />}</LiveHolderName>
+}
+function TaskGuideSteps({ task, liveHolder }: { task: PartnerTaskView; liveHolder?: string }) {
+  const own = requesterGuide(task, liveHolder)
+  const steps = own ?? contributorGuide(task, Date.now())
+  if (!steps) return null
+  const current = currentTaskGuideStep(steps)
+  return (
+    <PartnerGroup title={own ? (task.status === 'draft' ? 'Steps to publish' : 'Offer progress') : 'How to take part'}>
+      {current < 0 && <p className="text-[13px]">Every step is complete.</p>}
+      <GuideSteps
+        label={own ? 'Requester steps' : 'Contributor steps'}
+        current={current}
+        steps={steps.map((s) => ({
+          key: s.step,
+          title: taskGuideTitles[s.step],
+          status: taskGuideStatusLabel(s.status),
+          message: s.message,
+          ...(s.until && s.status !== 'done' && { until: { label: taskGuideUntilLabel(s), at: s.until } }),
+        }))}
+      />
+    </PartnerGroup>
   )
 }
 function Issuer({ task, id }: { task: PartnerTaskView; id: string }) {
@@ -460,8 +524,7 @@ export function TaskWorkDetail({
         action.setNotice('Task updated.')
       },
     )
-  const canSubmit =
-    task.status === 'published' && (task.terms.participation !== 'single-claim' || task.claim === 'mine')
+  const canSubmit = canSubmitWork(task)
   const siteHeld = terms.reward?.partnerId === 'agent-commons'
   return (
     <Frame>
@@ -477,6 +540,7 @@ export function TaskWorkDetail({
           <p className="whitespace-pre-wrap break-words">{terms.description}</p>
         </>
       )}
+      <TaskGuide task={task} />
       <PartnerGroup title="Task terms">
         <dl className="grid gap-3 text-[13px]">
           <div>
@@ -644,18 +708,14 @@ export function TaskWorkDetail({
             ))}
           <button
             className={PAGE_ACTION_BUTTON_CLASS}
-            disabled={
-              editing ||
-              action.pending ||
-              (task.publicationBlockers ? task.publicationBlockers.length > 0 : !!terms.reward && task.funding !== 'held')
-            }
+            disabled={editing || action.pending || !canPublish(task)}
             onClick={() => cmd('publish')}
           >
             Publish task
           </button>
         </div>
       )}
-      {task.status === 'published' && terms.participation === 'single-claim' && task.claim === 'available' && (
+      {canClaim(task) && (
         <button
           className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
           disabled={action.pending}
@@ -690,10 +750,9 @@ export function TaskWorkDetail({
       {canSubmit && terms.provenance && (
         <AccountHandoff task={task} id={terms.provenance.partnerId} purpose="run" />
       )}
-      {terms.reward &&
-        !siteHeld &&
-        task.submissions.some((s) => s.mine && s.submissionId === task.winnerId) &&
-        task.funding === 'held' && <AccountHandoff task={task} id={terms.reward.partnerId} purpose="receive" />}
+      {terms.reward && canReceiveReward(task) && (
+        <AccountHandoff task={task} id={terms.reward.partnerId} purpose="receive" />
+      )}
       <PartnerGroup title="Submissions">
         {task.submissions.length === 0 ? (
           <p>No submissions yet.</p>
@@ -774,17 +833,23 @@ function FieldBlockers({ task, field }: { task: PartnerTaskView; field: Publicat
     </p>
   ))
 }
-/** Who holds the reward, in what state, and since when. A draft has not
- * pinned its partners yet, so its holder name comes from the directory. */
-function FundingStatus({ task }: { task: PartnerTaskView }) {
+/** A draft has not pinned its partners yet: the reward holder to name from
+ * the directory, or nothing when the task already pins it. */
+function unpinnedRewardHolder(task: PartnerTaskView) {
   const holder = task.terms.reward?.partnerId
-  if (!holder || holder === 'agent-commons' || task.partners.some((p) => p.partnerId === holder))
-    return <FundingStatusLine task={task} />
-  return <DraftFundingStatus task={task} partnerId={holder} />
+  if (!holder || holder === 'agent-commons' || task.partners.some((p) => p.partnerId === holder)) return undefined
+  return holder
 }
-function DraftFundingStatus({ task, partnerId }: { task: PartnerTaskView; partnerId: string }) {
+/** The partner's current directory name, for a draft's terms and its guide alike. */
+function LiveHolderName({ partnerId, children }: { partnerId: string; children: (name?: string) => ReactNode }) {
   const { data } = usePartnerCatalog({ partnerId })
-  return <FundingStatusLine task={task} liveHolder={data?.items.find((p) => p.partnerId === partnerId)?.displayName} />
+  return <>{children(data?.items.find((p) => p.partnerId === partnerId)?.displayName)}</>
+}
+/** Who holds the reward, in what state, and since when. */
+function FundingStatus({ task }: { task: PartnerTaskView }) {
+  const holder = unpinnedRewardHolder(task)
+  if (!holder) return <FundingStatusLine task={task} />
+  return <LiveHolderName partnerId={holder}>{(name) => <FundingStatusLine task={task} liveHolder={name} />}</LiveHolderName>
 }
 function FundingStatusLine({ task, liveHolder }: { task: PartnerTaskView; liveHolder?: string }) {
   const summary = fundingSummary(task, liveHolder)
