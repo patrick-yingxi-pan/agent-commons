@@ -4,7 +4,7 @@ import { generateKeyPairSync, sign } from 'node:crypto'
 import { PartnerWorkService } from '../taskPartners/taskWork.ts'
 import { STORE_VERSION, type PersistedState } from './format.ts'
 import { restoreBackendState } from './portable.ts'
-import { partnerRestoreDigest, prepareTaskPartnerRestoreState } from './taskPartnerRestore.ts'
+import { partnerRestoreDigest, planTaskPartnerRestore, prepareTaskPartnerRestoreState } from './taskPartnerRestore.ts'
 
 const alice = { userId: 'alice', tenantId: 'alpha', operator: true },
   bob = { userId: 'bob', tenantId: 'beta' }
@@ -80,6 +80,35 @@ function authorized(incoming: PersistedState, live: PersistedState | null, overr
       segments + '.' + sign(null, Buffer.from(segments), pair.privateKey).toString('base64url'),
   }
 }
+test('restore planning distinguishes an ordinary workspace, exact replay, changed authority and a protected conflict', () => {
+  const live = issuedState()
+  const untouched = structuredClone(live)
+  const same = Object.fromEntries(Object.entries(live).reverse()) as PersistedState
+  const digest = partnerRestoreDigest(live)
+  assert.deepEqual(planTaskPartnerRestore(same, live, now), {
+    ok: true, decision: 'identical', snapshotDigest: digest, liveDigest: digest, quarantine: null,
+  })
+  assert.equal(planTaskPartnerRestore(shell(), shell(), now).decision, 'ordinary')
+  const accountChange = { ...live, accountUsers: [] }
+  assert.deepEqual(planTaskPartnerRestore(accountChange, live, now), {
+    ok: false, decision: 'authorization_required',
+    snapshotDigest: partnerRestoreDigest(accountChange), liveDigest: digest, quarantine: null,
+  })
+  const conflict = planTaskPartnerRestore(shell(), live, now)
+  assert.equal(conflict.decision, 'conflict')
+  assert.equal(conflict.ok, false)
+  assert.equal(conflict.quarantine, null)
+  assert.deepEqual(live, untouched)
+  assert.equal(planTaskPartnerRestore(live, shell(), now).decision, 'disaster_recovery')
+  // Even a backup from before enrollment needs reconciliation after losing the protected store.
+  const lost = planTaskPartnerRestore(shell(), null, now)
+  assert.equal(lost.decision, 'disaster_recovery')
+  assert.equal(lost.liveDigest, null)
+  assert.throws(() => prepareTaskPartnerRestoreState(shell(), { load: () => null },
+    { TASK_PARTNER_WEB_ORIGIN: origin }, now), /offline operator authorization/)
+  assert.deepEqual(prepareTaskPartnerRestoreState(shell(), { load: () => null }, {}, now), shell())
+})
+
 test('a portable workspace cannot mint site credits, remove settled history, or change account authority around an equal ledger', () => {
   const live = issuedState(),
     attempt = structuredClone(live)
@@ -168,6 +197,16 @@ test('trusted disaster recovery freezes external dispatch while retaining each c
     },
   ])
   const data = { ...shell(), partnerWork: snapshot }
+  const before = structuredClone(data)
+  const plan = planTaskPartnerRestore(data, null, now)
+  assert.deepEqual(data, before)
+  assert.deepEqual(plan, {
+    ok: false, decision: 'disaster_recovery', snapshotDigest: partnerRestoreDigest(data), liveDigest: null,
+    quarantine: {
+      workerTokensCleared: 0, partnersSuspended: 0, domainProofsInvalidated: 0, selectionPinsCleared: 0,
+      handoffsWithdrawn: 0, commandsMarkedUncertain: 1, obligationsCreated: 1, obligationsUpdated: 0,
+    },
+  })
   const restored = prepareTaskPartnerRestoreState(data, { load: () => null }, authorized(data, null), now)
   assert.equal(data.partnerWork.commands[0][1].view.state, 'requested')
   assert.equal(restored.partnerWork.commands[0][1].view.state, 'uncertain')
@@ -175,4 +214,7 @@ test('trusted disaster recovery freezes external dispatch while retaining each c
     restored.partnerWork.obligations.map(([, o]) => [o.taskId, o.commandId, o.state]),
     [[task.taskId, commandId, 'effect_uncertain']],
   )
+  const repeated = planTaskPartnerRestore(restored, null, now)
+  assert.equal(repeated.quarantine.commandsMarkedUncertain, 0)
+  assert.equal(repeated.quarantine.obligationsCreated, 0)
 })

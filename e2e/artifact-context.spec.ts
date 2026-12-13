@@ -157,6 +157,11 @@ test('a draft captures a confirmed readable Artifact as a complete copy on its f
   for (const viewport of VIEWPORTS) {
     await page.setViewportSize(viewport)
     await assertSurfaceBounds(page, confirm, `Artifact confirmation at ${viewport.width}x${viewport.height}`)
+    const tools = page.getByRole('group', { name: 'Message tools' })
+    await expect.poll(async () => {
+      const [popup, toolbar] = await Promise.all([dialog.boundingBox(), tools.boundingBox()])
+      return !!popup && !!toolbar && popup.y + popup.height <= toolbar.y
+    }, 'confirmation stays above the composer tools while its disclosure scrolls').toBe(true)
     await assertWcag22Aa(page, `Artifact confirmation ${viewport.width}x${viewport.height}`)
     await page.screenshot({ path: testInfo.outputPath(`artifact-context-confirm-${viewport.width}x${viewport.height}.png`) })
   }

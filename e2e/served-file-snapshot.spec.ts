@@ -43,10 +43,20 @@ async function createSession(page: Page, userId = 'user-ada', tenantId = `tenant
   return (await response.json() as { id: string }).id
 }
 
-async function addServedNote(page: Page) {
-  await page.getByRole('button', { name: 'Add context', exact: true }).click()
+async function openOwnerFiles(page: Page, sessionId: string) {
+  await page.goto(`/s/${encodeURIComponent(sessionId)}`)
+  // Boot can briefly restore the previous conversation while validating this URL.
+  const pane = page.locator(`[data-conversation-pane="${sessionId}"]`)
+  await expect(pane).toBeVisible()
+  await expect(pane.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled()
+  await pane.getByRole('button', { name: 'Add context', exact: true }).click()
   const picker = page.getByRole('dialog', { name: 'Add context', exact: true })
   await picker.getByRole('button', { name: /^Files/ }).click()
+  return picker
+}
+
+async function addServedNote(page: Page, sessionId: string) {
+  const picker = await openOwnerFiles(page, sessionId)
   const note = await pickerFile(page, picker, /^notes\.md(?:\s|$)/)
   await note.click()
   await expect(page.locator('[data-attachment-input-disclosure]')).toContainText(/1 text file/i, { timeout: ms(15_000) })
@@ -150,8 +160,7 @@ async function servedSnapshotWalk(page: Page, testInfo: TestInfo, viewport: type
   })
 
   try {
-    await page.goto(`/s/${encodeURIComponent(sessionId)}`)
-    const preview = await addServedNote(page)
+    const preview = await addServedNote(page, sessionId)
     expect(intakeReads, 'the selected source is explicitly snapshotted once').toBe(1)
     await expect(savedSnapshotIn(preview)).toBeVisible()
     await expect(preview).toContainText('Prior saved copy')
@@ -225,10 +234,7 @@ test('file intake leaves the picker open for a second served file and Done at ev
   for (const viewport of VIEWPORTS) {
     await page.setViewportSize(viewport)
     const sessionId = await createSession(page, 'user-ada', tenantId)
-    await page.goto(`/s/${encodeURIComponent(sessionId)}`)
-    await page.getByRole('button', { name: 'Add context', exact: true }).click()
-    const picker = page.getByRole('dialog', { name: 'Add context', exact: true })
-    await picker.getByRole('button', { name: /^Files/ }).click()
+    const picker = await openOwnerFiles(page, sessionId)
     const first = await pickerFile(page, picker, /^notes\.md(?:\s|$)/)
     const second = await pickerFile(page, picker, /^q3-roadmap\.md(?:\s|$)/)
     await first.click()
@@ -273,10 +279,7 @@ test('failed served-file intake stays unattached and Retry repeats the exact sou
       }
       await page.route(`**${SOURCE_PATH}`, failFirstSnapshot)
       try {
-        await page.goto(`/s/${encodeURIComponent(sessionId)}`)
-        await page.getByRole('button', { name: 'Add context', exact: true }).click()
-        const picker = page.getByRole('dialog', { name: 'Add context', exact: true })
-        await picker.getByRole('button', { name: /^Files/ }).click()
+        const picker = await openOwnerFiles(page, sessionId)
         const note = await pickerFile(page, picker, /^notes\.md(?:\s|$)/)
         const intakeRequest = page.waitForRequest((request) => request.url().includes(SOURCE_PATH), { timeout: ms(10_000) })
         await note.click()
@@ -325,10 +328,7 @@ test('blocked attachment preview chunk announces loading and failure at each tie
     await route.continue()
   })
   try {
-    await page.goto(`/s/${encodeURIComponent(sessionId)}`)
-    await page.getByRole('button', { name: 'Add context', exact: true }).click()
-    const picker = page.getByRole('dialog', { name: 'Add context', exact: true })
-    await picker.getByRole('button', { name: /^Files/ }).click()
+    const picker = await openOwnerFiles(page, sessionId)
     const note = picker.getByRole('button', { name: /^notes\.md(?:\s|$)/ }).first()
     await expect(note).toBeVisible({ timeout: ms(15_000) })
     const panelChunk = page.waitForRequest((request) => /\/src\/components\/AttachmentPanel\.tsx/.test(request.url()), { timeout: ms(10_000) })
@@ -417,8 +417,7 @@ test('lost Refresh acknowledgement retries the same durable request; send and re
       await route.continue()
     })
 
-    await page.goto(`/s/${encodeURIComponent(sessionId)}`)
-    const preview = await addServedNote(page)
+    const preview = await addServedNote(page, sessionId)
     await expect(preview).toContainText(priorText)
     await preview.getByRole('button', { name: 'Refresh saved copy', exact: true }).click()
     const failure = visibleMutationNotice(page, 'alert', 'Couldn’t confirm the context update.')
@@ -523,8 +522,7 @@ test('a pre-Refresh session read cannot overwrite the newer saved snapshot', asy
   page.on('close', onSessionReadFailure)
   page.on('request', onRequest)
   try {
-    await page.goto(`/s/${encodeURIComponent(sessionId)}`)
-    const preview = await addServedNote(page)
+    const preview = await addServedNote(page, sessionId)
     expect(intakeReads).toBe(1)
     await expect(preview).toContainText(priorText)
 
@@ -603,8 +601,7 @@ test('Use saved state releases a failed Refresh without replacing the acknowledg
     await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'Refresh is unavailable.' } }) })
   })
   try {
-    await page.goto(`/s/${encodeURIComponent(sessionId)}`)
-    const preview = await addServedNote(page)
+    const preview = await addServedNote(page, sessionId)
     await expect(preview).toContainText('Last confirmed copy remains visible.')
     const refresh = preview.getByRole('button', { name: 'Refresh saved copy', exact: true })
     await refresh.click()
@@ -739,8 +736,7 @@ test('saved served previews are readable to a viewer but only the owner can Refr
   await reader.route('**/api/v1/sessions/*/attachments/*/refresh', async (route) => { readerRefreshes += 1; await route.continue() })
   try {
     const sessionId = await createSession(owner)
-    await owner.goto(`/s/${encodeURIComponent(sessionId)}`)
-    const ownerPreview = await addServedNote(owner)
+    const ownerPreview = await addServedNote(owner, sessionId)
     await expect(ownerPreview).toContainText('Shared saved note text.')
     const grantResponse = await owner.request.post('/api/v1/grants', {
       data: { subject: { kind: 'session', id: sessionId }, audience: { kind: 'org', orgId: 'tenant-beta' }, tier: 'view' },

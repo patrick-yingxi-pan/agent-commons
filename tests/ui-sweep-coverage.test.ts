@@ -460,6 +460,10 @@ test('chip confirmation is a real covered surface, not a swallowed click or empt
   const end = SWEEP.indexOf('// ── cell: the rail / drawer', start)
   assert.ok(start >= 0 && end > start, 'the chip-confirm source slice remains nonempty')
   const chip = SWEEP.slice(start, end)
+  assert.ok(chip.includes('[data-conversation-pane="${ids.chipSessionId}"]'), 'only the addressed conversation can supply the chip')
+  assert.match(chip, /await chipX\.waitFor\(\{ state: 'visible', timeout: 8000 \}\)[\s\S]*dismissOverlayPanel\(page\)/,
+    'wait for the owned session control before dismissing its overlay')
+  assert.doesNotMatch(chip, /chipX\.count\(/, 'the resource frame can mount before context and ownership are known')
   assert.doesNotMatch(chip, /chipX\.click\([\s\S]{0,160}\.catch\(\(\) => \{\}\)/, 'chip clicks cannot be swallowed')
   assert.match(chip, /dismissOverlayPanel\(page\)/, 'covering context docks are dismissed first')
   assert.match(chip, /getAttribute\('aria-label'\)/, 'the expected question is derived from the clicked control')

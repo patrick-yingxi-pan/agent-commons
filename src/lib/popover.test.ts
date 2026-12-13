@@ -115,6 +115,15 @@ const PORTALED = [
   'src/lib/useMentionPicker.tsx',
 ]
 
+test('upward composer pickers can reserve their trigger row while a long confirmation scrolls', () => {
+  const hook = stripComments(read(join(ROOT, 'src/lib/usePopoverShift.ts')))
+  const add = stripComments(read(join(ROOT, 'src/components/AddContextButton.tsx')))
+  const picker = stripComments(read(join(ROOT, 'src/components/ArtifactContextPicker.tsx')))
+  assert.match(add, /data-popover-above=\{variant === 'icon'/)
+  assert.match(hook, /data-popover-above[\s\S]*--popover-height-above/)
+  assert.match(picker, /--popover-height-above[\s\S]*data-artifact-context-confirm[\s\S]*overflow-y-auto[\s\S]*shrink-0/)
+})
+
 /** The enumeration is DERIVED, not hand-listed: every file that wears the surface
  *  must be accounted for. A hand-maintained list only locks the consumers someone
  *  remembered to add — which is exactly how `SessionShareButton` shipped wearing

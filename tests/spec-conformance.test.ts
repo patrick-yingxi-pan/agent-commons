@@ -60,7 +60,8 @@ function requirementRows(markdown) {
   for (const line of markdown.split('\n')) {
     if (!line.trimStart().startsWith('|')) continue
     const cells = line.split('|').slice(1, -1).map((c) => c.trim())
-    if (cells.length < 2) continue
+    // A line break in a requirement can leave only the ID on this line.
+    // Keep it visible so the missing-status check catches the broken row.
     if (/^[A-Z][A-Z-]*-\w+$/.test(cells[0])) rows.push({ id: cells[0], cells, text: cells.join(' ') })
   }
   return rows

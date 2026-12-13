@@ -42,6 +42,13 @@ export interface PartnerRegistrySnapshot {
 const dns = new Resolver({ timeout: 3_000, tries: 2 })
 const dnsPurposes = ['website', 'handoff'] as const
 const domainUntil = (d: DomainRecord) => Math.min((d.verifiedAt ?? 0) + 30 * day, (d.observedAt ?? 0) + day)
+/** Use the same trust window for live decisions and offline operator reports. */
+export function currentDomainUntil(d: DomainRecord | undefined, now: number) {
+  if (!d || d.contradicted || d.verifiedAt === undefined || d.observedAt === undefined ||
+      d.observedAt > now || d.verifiedAt > now) return undefined
+  const until = domainUntil(d)
+  return until > now ? until : undefined
+}
 const missing = (): never => fail(404, 'not_found', 'Task partner record unavailable.')
 const conflict = (message: string): never => fail(409, 'conflict', message)
 const inactive = (): never => fail(409, 'identity_inactive', 'Current partner authority is unavailable.')
@@ -145,9 +152,7 @@ export class PartnerRegistry {
     return row.domains.find(d => d.challenge.challengeId === row.bindings[purpose])
   }
   private domainCurrent(d: DomainRecord | undefined): boolean {
-    const now=this.now()
-    return !!d && !d.contradicted && d.verifiedAt!==undefined && d.observedAt!==undefined &&
-      d.observedAt<=now && d.verifiedAt<=now && domainUntil(d)>now
+    return currentDomainUntil(d, this.now()) !== undefined
   }
   private provenKey(row: PartnerEnrollmentRow) {
     return row.app.keys.find(k => k.state === 'active' && this.key(row,k.kid))

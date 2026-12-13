@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { test, expect, type Locator, type Page, type TestInfo } from '@playwright/test'
-import { assertWcag22Aa, settledAttachmentPreview } from './accessibility-helpers.ts'
+import { assertWcag22Aa, settledAttachmentPreview, settledOpaquePaint } from './accessibility-helpers.ts'
 import { ms } from './budget.ts'
 import { newUser } from './social-helpers.ts'
 import { startMessagesFixture } from './attachment-endpoint.ts'
@@ -163,9 +163,11 @@ test('recursive cloud folder selection saves distinct nested paths for reload an
 
     const composer = page.getByRole('textbox', { name: 'Message', exact: true })
     await expect(composer).toBeEnabled()
-    await composer.fill('Compare the two saved readme files.')
+    const prompt = 'Compare the two saved readme files.'
+    await composer.fill(prompt)
     await composer.press('Enter')
-    await expect(page.locator('[data-turn]').filter({ hasText: 'Read supplied attachment:' })).toBeVisible()
+    const reply = page.locator('[data-turn]').filter({ hasText: 'Read supplied attachment:' })
+    await expect(reply).toBeVisible()
     const sent = endpoint.documents.at(-1)?.attached_files ?? []
     expect(sent).toContainEqual({ name: 'insights-dashboard/docs/readme.md', status: 'ready', text: FILES[0].text })
     expect(sent).toContainEqual({ name: 'insights-dashboard/src/readme.md', status: 'ready', text: FILES[1].text })
@@ -173,6 +175,10 @@ test('recursive cloud folder selection saves distinct nested paths for reload an
     expect(requestedScopes).toEqual(['recursive'])
     await group.getByRole('button').filter({ hasText: 'docs/readme.md' }).click()
     await expect(preview).toContainText(FILES[0].text)
+    // The full-page contrast audit also sees the new transcript. Both rows
+    // can still be fading in after the model fixture has answered.
+    await settledOpaquePaint(page.locator('[data-turn]').filter({ hasText: prompt }))
+    await settledOpaquePaint(reply)
     await capture(page, info, 'model-used-saved-recursive', VIEWPORTS[4], preview)
 
     const refreshPath = `/api/v1/sessions/${sessionId}/folders/${encodeURIComponent(FOLDER_ID)}/refresh`

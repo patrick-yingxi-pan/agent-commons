@@ -32,12 +32,47 @@ function hasRecords(state: PersistedState | null): boolean {
   return Object.values(state?.partnerWork ?? {}).some((value) => Array.isArray(value) && value.length > 0)
 }
 
+function fingerprints(incoming: PersistedState, live: PersistedState | null) {
+  return { snapshotDigest: partnerRestoreDigest(incoming), liveDigest: live ? partnerRestoreDigest(live) : null }
+}
+
+/** Always check the journal before considering a signed change to the surrounding
+ * workspace. An ordinary, unprotected restore can skip hashing both large stores. */
+function restoreDecision(incoming: PersistedState, live: PersistedState | null, protectedDeployment: boolean) {
+  if (!live || !hasRecords(live)) {
+    if (!hasRecords(incoming) && (live || !protectedDeployment)) return { decision: 'ordinary' } as const
+    return { decision: 'disaster_recovery', ...fingerprints(incoming, live) } as const
+  }
+  if (!isDeepStrictEqual(incoming.partnerWork, live.partnerWork) ||
+      !isDeepStrictEqual(incoming.taskPartners, live.taskPartners)) return { decision: 'conflict' } as const
+  const digests = fingerprints(incoming, live)
+  return {
+    decision: digests.snapshotDigest === digests.liveDigest ? 'identical' : 'authorization_required',
+    ...digests,
+  } as const
+}
+
+/** Compare validated portable exports offline. A null current export represents
+ * the explicit loss of a partner deployment, even on an offline machine with
+ * no deployment settings. No approval is loaded, issued or consumed here. */
+export function planTaskPartnerRestore(incoming: PersistedState, live: PersistedState | null, now = Date.now()) {
+  const result = restoreDecision(incoming, live, true)
+  const { decision } = result
+  const { snapshotDigest, liveDigest } = 'snapshotDigest' in result ? result : fingerprints(incoming, live)
+  return {
+    ok: decision === 'ordinary' || decision === 'identical',
+    decision,
+    snapshotDigest,
+    liveDigest,
+    quarantine: decision === 'disaster_recovery' ? quarantineDisasterRestore(incoming, now).impact : null,
+  }
+}
+
 /** A portable file has no authority to select the recovery key or reset a
  * financial journal. The side-channel authorization is provisioned by the
  * operator managing this installation and binds both complete snapshots. */
 function verifyAuthorization(
-  incoming: PersistedState,
-  live: PersistedState | null,
+  digests: ReturnType<typeof fingerprints>,
   env: Record<string, string | undefined>,
   now: number,
 ) {
@@ -63,8 +98,8 @@ function verifyAuthorization(
     !Number.isSafeInteger(claims.exp) ||
     claims.exp <= seconds ||
     claims.exp - claims.iat > 300 ||
-    claims.snapshotDigest !== partnerRestoreDigest(incoming) ||
-    claims.liveDigest !== (live ? partnerRestoreDigest(live) : null) ||
+    claims.snapshotDigest !== digests.snapshotDigest ||
+    claims.liveDigest !== digests.liveDigest ||
     typeof claims.reconciliationRef !== 'string' ||
     !claims.reconciliationRef.trim() ||
     claims.reconciliationRef.length > 200
@@ -87,36 +122,47 @@ export function prepareTaskPartnerRestoreState(
   let live: PersistedState | null
   try {
     live = backend.load()
-  } catch (error) {
-    if (!env.TASK_PARTNER_WEB_ORIGIN && !hasRecords(incoming)) return incoming
+  } catch {
     live = null
   }
-  const incomingActivity = hasRecords(incoming),
-    liveActivity = hasRecords(live)
-  if (!incomingActivity && !liveActivity && (live || !env.TASK_PARTNER_WEB_ORIGIN)) return incoming
-  if (liveActivity && live) {
-    if (
-      !isDeepStrictEqual(incoming.partnerWork, live.partnerWork) ||
-      !isDeepStrictEqual(incoming.taskPartners, live.taskPartners)
-    )
+  const result = restoreDecision(incoming, live, !!env.TASK_PARTNER_WEB_ORIGIN)
+  switch (result.decision) {
+    case 'ordinary':
+    case 'identical':
+      return incoming
+    case 'conflict':
       throw new Error(
         'Partner restore refused a conflicting journal. Preserve the current partner identities, funds and outstanding effects.',
       )
-    if (partnerRestoreDigest(incoming) === partnerRestoreDigest(live)) return incoming
+    case 'authorization_required':
+    case 'disaster_recovery':
+      verifyAuthorization(result, env, now)
+      return result.decision === 'disaster_recovery' ? quarantineDisasterRestore(incoming, now).state : incoming
   }
-  verifyAuthorization(incoming, live, env, now)
-  if (liveActivity) return incoming
-  return quarantineDisasterRestore(incoming, now)
 }
 
-function quarantineDisasterRestore(incoming: PersistedState, now: number): PersistedState {
+function quarantineDisasterRestore(incoming: PersistedState, now: number) {
   const state = structuredClone(incoming)
   const registry = state.taskPartners
+  const impact = {
+    workerTokensCleared: registry?.workers.tokens.length ?? 0,
+    partnersSuspended: 0,
+    domainProofsInvalidated: 0,
+    selectionPinsCleared: state.partnerWork?.pins.length ?? 0,
+    handoffsWithdrawn: 0,
+    commandsMarkedUncertain: 0,
+    obligationsCreated: 0,
+    obligationsUpdated: 0,
+  }
   if (registry) {
     registry.workers.tokens = []
     for (const row of registry.rows) {
-      for (const entry of row.domains) entry.contradicted = true
+      for (const entry of row.domains) {
+        if (!entry.contradicted && entry.verifiedAt !== undefined) impact.domainProofsInvalidated++
+        entry.contradicted = true
+      }
       if (row.app.state === 'active') {
+        impact.partnersSuspended++
         row.app.state = 'suspended'
         row.app.decisionReason = 'Restored from an offline checkpoint. Review new work after reconciliation.'
         row.app.revision++
@@ -132,10 +178,11 @@ function quarantineDisasterRestore(incoming: PersistedState, now: number): Persi
     }
   }
   const work = state.partnerWork
-  if (!work) return state
+  if (!work) return { state, impact }
   work.pins = []
   for (const [, handoff] of work.handoffs) {
     if (['started', 'exchanged', 'attested', 'confirmed'].includes(handoff.view.state)) {
+      impact.handoffsWithdrawn++
       handoff.view.state = 'withdrawn'
       handoff.startCodeHash = ''
     }
@@ -147,11 +194,14 @@ function quarantineDisasterRestore(incoming: PersistedState, now: number): Persi
     if (c.state !== 'requested') continue
     const task = tasks.get(c.taskId)
     if (!task) throw new Error('Partner recovery found an orphan command.')
+    impact.commandsMarkedUncertain++
     c.state = 'uncertain'
     const payment = c.action.kind === 'release' || c.action.kind === 'return' || c.action.kind === 'reserve'
     const key = payment ? (task.obligationId ?? c.commandId) : c.commandId
     const existing = obligations.get(key)
     if (existing?.state === 'in_recovery') continue
+    if (existing) impact.obligationsUpdated++
+    else impact.obligationsCreated++
     if (payment) {
       task.funding = 'uncertain'
       task.obligationId = key
@@ -171,5 +221,5 @@ function quarantineDisasterRestore(incoming: PersistedState, now: number): Persi
     })
   }
   work.obligations = [...obligations]
-  return state
+  return { state, impact }
 }

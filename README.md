@@ -17,6 +17,8 @@ fail closed where a real adapter is not configured.
 
 The current milestone order and remaining release gates are recorded in the
 [desktop preview plan](docs/production-plan.md).
+The [December readiness review](docs/readiness-2026-12-13.md) assesses the
+current workspace, task partner integrations and outstanding release evidence.
 
 ## License and contributions
 
@@ -598,6 +600,11 @@ forward-migrated, and checked before mutation, then read back from the selected
 backend; a restore that cannot be proven fails loudly. An export contains the full
 application state (including credential hashes and private content), so keep it in
 access-controlled storage.
+
+For deployments with task partners, use the [offline operator checks](docs/task-partner-operations.md)
+to validate configuration and inspect outstanding work. The [restore preview](docs/task-partner-recovery.md)
+compares two managed exports without opening the live database. Run
+`npm run partners:ops -- --help` for usage.
 
 A live write failure is also loud: the mutation returns `503 storage_unavailable`,
 `/readyz` fails, and the process refuses further product traffic until restart. It

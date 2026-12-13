@@ -19,6 +19,28 @@ Install the locked dependencies on Node 26 or later with `npm ci`, build the UI 
 
 Terminate TLS for all three hostnames and preserve the original HTTP `Host`, method, raw request path, body bytes and `Content-Digest` at the proxy. Restrict direct access to the listener. Preserve the browser's `Origin` and strip incoming identity overrides. Scope login cookies to the web host. At the badge host, discard cookies and authorization headers and preserve the service's `Cache-Control: no-store`, content security policy and referrer policy. Bypass shared caching for partner endpoints. Check that `/readyz` returns a success before routing traffic to the writer.
 
+## Check a deployment and inspect saved work
+
+Run the commands with Node 26 or newer. Each prints one JSON document. Exit code `0` means no findings for the requested check, `1` means review the findings, and `2` means the command or input could not be inspected. Use `npm run --silent partners:ops -- --help` for the argument list.
+
+```bash
+npm run --silent partners:ops -- preflight
+npm run --silent partners:ops -- health current-export
+```
+
+**Preflight** reads the operator environment. Run it with the same settings as the deployment. It checks all three HTTPS origins and CORS, maintainer IDs, disjoint recovery roles, the site restore public key, partner recovery keys and positive and negative verifier samples. It reports `pass`, `fail` or `unconfigured` per check. The target is a full deployment. A site intentionally omitting a capability will see its missing settings. Independently check account membership, reviewer independence, key custody, live DNS and coverage of each partner's catalog.
+
+**Health** reads an existing managed portable export named `current-export` from the configured snapshots directory. Supply a name without the JSON extension. To examine current work, use a fresh protected export, for example one created separately with `npm run snapshot:save -- current-export`. Choose an unused name because save can replace an older file. On a separate operator machine point `SNAPSHOT_DIR` at the protected copies. The inspection never opens the live store or contacts a partner. Restrict access to both exports and reports.
+
+- `checkedAt` is the inspection time. An old export may omit later receipts or renewals. `initialWorld` identifies clean or demo data. `dns.activeDemoPartners` counts simulated organizations within active production enrollments.
+- Review stale website and handoff proofs and those due within 12 hours, the registry recheck interval. Use the partner ID and purpose in `dns.issues` to renew the correct binding.
+- `commands.oldestRequestedAgeMs` is null when no request is pending. Check overdue or uncertain commands against their original references. The obligation totals exclude closed cases. Uncertain outcomes and recovery cases require investigation.
+- `rewards.assets` groups each task's reward once by custodian, asset ID and unit. Quantities are exact decimal strings. Pending amounts include ongoing reservation, delivery or return attempts. Never assume a pending reservation is funded.
+- `unclaimed` counts unexpired external awards with a confirmed hold and no payout command. Recovery or partner suspension can still prevent the winner from selecting a destination. Review eligibility with the winner before the deadline. `expiringUnclaimed` counts the subset due within 12 hours. `expiredUnclaimed` counts missed deadlines separately.
+- Escalate expired holds and failed releases or returns to the custodian. The check issues no messages or instructions to transfer funds. An awarded external hold without a destination after expiry still lacks an automatic disposition.
+
+Use the [restore preview](task-partner-recovery.md) before planning a replacement.
+
 ## Enroll an organization
 
 1. An organization owner or administrator creates a sandbox application with its website, exact handoff URL, operational and recovery contacts, proposed catalog and public Ed25519 key. Generate the private key in the partner's own signing service. Sign the issued nonce with its supplied audience, environment, application and key ID. The proof expires after five minutes.
