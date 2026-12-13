@@ -50,6 +50,7 @@
     "snapshot:restore": "node scripts/snapshot.ts restore",
     "snapshot:list": "node scripts/snapshot.ts list",
     "snapshot:build": "node scripts/snapshot.ts build",
+    "partners:ops": "node scripts/partnerOperations.ts",
     "verify": "node scripts/verify.mjs"
   },
   "dependencies": {

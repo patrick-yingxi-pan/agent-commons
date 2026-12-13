@@ -74,7 +74,8 @@ async function navigateToTrash(page: Page) {
 test('permanent deletion names its full scope, focuses Cancel, and removes only after explicit confirmation', async ({ page }, testInfo) => {
   test.setTimeout(ms(90_000))
   await page.context().setExtraHTTPHeaders({ 'x-user-id': 'user-ada', 'x-tenant-id': `tenant-delete-${crypto.randomUUID()}` })
-  const name = `Delete-${'x'.repeat(230)}.md`
+  // Wide glyphs force the reviewed name to wrap even with the narrower macOS font.
+  const name = `Delete-${'W'.repeat(230)}.md`
   const artifact = await fixture(page, name)
   let deletes = 0
   page.on('request', request => {
@@ -105,7 +106,11 @@ test('permanent deletion names its full scope, focuses Cancel, and removes only 
   await page.keyboard.press('Shift+Tab')
   await expect(details).toBeFocused()
   await details.press('End')
-  await expect.poll(() => details.evaluate(element => element.scrollTop)).toBeGreaterThan(0)
+  // A positive offset can be the first frame of the browser's End scroll.
+  // Reach the last line before reversing direction with Home.
+  await expect.poll(() => details.evaluate(element =>
+    element.scrollTop > 0 && element.scrollTop + element.clientHeight >= element.scrollHeight - 1,
+  )).toBe(true)
   await expect(cancel).toBeInViewport()
   await expect(dialog.getByRole('button', { name: 'Delete permanently', exact: true })).toBeInViewport()
   await details.press('Home')

@@ -4,8 +4,9 @@ import { generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createInterface } from 'node:readline'
 import { test, expect, type BrowserContext } from '@playwright/test'
-import { findAvailableLoopbackPort } from '../desktop/runtime.mjs'
+import { backendListenMarker, findAvailableLoopbackPort } from '../desktop/runtime.mjs'
 import { isTaskPartnerContinuation } from '../desktop/taskPartnerContinuation.mjs'
 import { ms } from './budget.ts'
 
@@ -28,7 +29,14 @@ test('a separate browser signs in to the desktop sidecar and the task owner conf
   })
   let errors = ''
   child.stderr!.on('data', chunk => { errors = (errors + chunk).slice(-3000) })
-  child.stdout!.resume()
+  // Installing the fixture registry can finish before server.listen binds.
+  // Require the same process-owned listen marker as the desktop shell.
+  const listening = new Promise<void>(resolve => {
+    const marker = backendListenMarker(origin)
+    createInterface({ input: child.stdout! }).on('line', line => {
+      if (line.includes(marker)) resolve()
+    })
+  })
   const exited = once(child, 'exit')
   const initialized = new Promise<void>(resolve => {
     child.on('message', message => {
@@ -51,7 +59,7 @@ test('a separate browser signs in to the desktop sidecar and the task owner conf
   }
   const email = 'fixture@orchard.example.com', password = 'local-handoff-fixture-46'
   try {
-    await Promise.race([initialized, exited.then(() => { throw Error('Desktop sidecar stopped. ' + errors) })])
+    await Promise.race([Promise.all([initialized, listening]), exited.then(() => { throw Error('Desktop sidecar stopped. ' + errors) })])
     await Promise.all([serveUi(app), serveUi(external)])
     const create = async (path: string, body: unknown) => {
       const response = await app.request.post(origin + '/api/v1' + path, {

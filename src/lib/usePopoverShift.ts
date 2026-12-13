@@ -45,6 +45,14 @@ export function usePopoverShift<T extends HTMLElement = HTMLDivElement>(
       // on a clear-measure-reset cycle; when content fits, auto ≡ no scrollbar.
       el.style.maxHeight = `${Math.max(0, height - 2 * POPOVER_MARGIN)}px`
       el.style.setProperty('--popover-available-height', el.style.maxHeight)
+      // A bottom-full menu can give its scrollable body less than the full
+      // viewport so fixed actions stay clear of the row that opened it.
+      const anchor = el.hasAttribute('data-popover-above') && el.offsetParent
+      if (anchor) {
+        const gap = parseFloat(getComputedStyle(el).marginBottom)
+        const above = anchor.getBoundingClientRect().top - gap - top - POPOVER_MARGIN
+        el.style.setProperty('--popover-height-above', `${Math.max(0, above)}px`)
+      }
       el.style.overflowY = 'auto'
       // Measure the natural anchored position, without a previous shift.
       el.style.transform = ''

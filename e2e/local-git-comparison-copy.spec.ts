@@ -391,11 +391,11 @@ test('Git comparison copies refuse oversized JSON and retry one failed attachmen
   expect(created.ok(), await created.text()).toBeTruthy()
   const session = await created.json() as { id: string }
   let writes = 0
-  const requestAttachments: Array<unknown> = []
+  const requestAttachments: Array<{ id: string }[] | undefined> = []
   await page.route(`**${API}/sessions/${encodeURIComponent(session.id)}/context-state`, async route => {
     if (route.request().method() !== 'PATCH') return route.continue()
     writes++
-    const body = route.request().postDataJSON() as { workspace?: { attachments?: unknown[] } }
+    const body = route.request().postDataJSON() as { workspace?: { attachments?: { id: string }[] } }
     requestAttachments.push(body.workspace?.attachments)
     if (writes === 1) return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'fixture refusal' }) })
     return route.continue()
@@ -447,6 +447,9 @@ test('Git comparison copies refuse oversized JSON and retry one failed attachmen
   await contextFailure.getByRole('button', { name: 'Retry', exact: true }).click()
   await expect.poll(() => writes).toBe(2)
   await expect(contextFailure).toHaveCount(0)
+  // The alert clears on dispatch. Wait for the saved copy to finish opening
+  // its preview before clicking the composer in its new position.
+  await settleVisibleComparisonAttachment(page, requestAttachments[0]![0]!.id)
   await page.getByRole('button', { name: 'Add context', exact: true }).click()
   await reopened.getByRole('button', { name: /^Repository/ }).click()
   await reopenedPicker.getByRole('button', { name: `Review changes in ${NAME}`, exact: true }).click()

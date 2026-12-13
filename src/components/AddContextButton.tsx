@@ -152,6 +152,7 @@ export function AddContextButton({
           ref={popRef}
           role="dialog"
           aria-label="Add context"
+          data-popover-above={variant === 'icon' ? true : undefined}
           // Section actions share a 24px column. Leave it available beside this
           // nonmodal picker, including the reading pane’s two 16px phone gutters.
           className={`absolute z-20 overflow-hidden ${

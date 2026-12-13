@@ -68,7 +68,8 @@ if (process.argv[2] === '--test') {
 }
 
 export async function createVerifyInterruptionFixture() {
-  const root = await mkdtemp(join(tmpdir(), 'verify-interruption-'))
+  // The verifier resolves its cache from the child cwd, which follows aliases such as macOS /var.
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'verify-interruption-'))
   const scripts = join(root, 'scripts')
   const state = join(root, 'state')
   const bin = join(root, 'bin')

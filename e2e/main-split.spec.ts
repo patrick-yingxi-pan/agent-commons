@@ -550,10 +550,17 @@ test('LIVE PRUNE: deleting a session evicts EVERY pane it hosts — the layout c
 
   await page.goto(sessionPath)
   await expect(page).toHaveURL(new RegExp(`${sessionPath}$`))
+  // The URL changes before boot replaces the restored draft. Splitting that
+  // draft would supersede the navigation and delete a session in neither pane.
+  const forkPane = page.locator(`[data-conversation-pane="${sessionId}"]`)
+  await expect(forkPane.locator('[data-turn]').first()).toBeVisible()
+  await expect(forkPane.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled()
+  await clearAutoPanel(page)
 
   // Split: two panes on the SAME session (the duplicate keeps the id).
   await splitPane(page, 'right')
   await expect(page.locator('[data-main-pane]')).toHaveCount(2)
+  await expect(forkPane).toHaveCount(2)
 
   // The fork is already a completed persisted exchange; verify the exact
   // delete precondition without waiting on a model or a live turn.

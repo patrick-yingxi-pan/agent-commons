@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { writeFileSync } from 'node:fs'
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -111,7 +111,8 @@ test('owned dev stack responds locally and remains held for the lifecycle check'
 }
 
 export async function createPlaywrightStackLifecycleFixture() {
-  const root = await mkdtemp(join(tmpdir(), 'playwright-stack-lifecycle-'))
+  // Playwright's testDir must match the verifier's exact paths resolved from the child cwd.
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'playwright-stack-lifecycle-'))
   const state = join(root, 'state')
   const bin = join(root, 'bin')
   const specs = join(root, 'e2e')

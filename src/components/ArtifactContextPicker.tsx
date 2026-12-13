@@ -39,8 +39,9 @@ export function ArtifactContextPicker({
   if (selected) {
     const title = selected.name
     return (
-      // Reserve the Add context header, border and padding above this step.
-      <div className="flex max-h-[calc(var(--popover-available-height,100dvh)-3rem)] flex-col gap-2 px-1 pb-1" data-artifact-context-confirm>
+      // Reserve 3rem for picker chrome. In a very short pane keep enough room
+      // for the controls and a few lines of text, within the viewport clamp.
+      <div className="flex max-h-[calc(min(var(--popover-available-height,100dvh),max(10rem,var(--popover-height-above,100dvh)))-3rem)] flex-col gap-2 px-1 pb-1" data-artifact-context-confirm>
         <div {...dialogReadRegionProps('Artifact copy details')} className="min-h-0 space-y-2 overflow-y-auto">
           <p className={`${WRAPPING_PROSE_CLASS} text-[13px] font-medium text-ink`}>{title}</p>
           <div className="rounded-lg border border-line bg-panel-2 px-2.5 py-2 text-[12px] leading-relaxed text-ink-soft">
