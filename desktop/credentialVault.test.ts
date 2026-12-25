@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import {
@@ -84,10 +84,24 @@ test('the vault fails closed on corrupt structure, invalid secrets, and a full e
   const directory = await mkdtemp(join(tmpdir(), 'agent-commons-vault-corrupt-'))
   const filePath = join(directory, CREDENTIAL_VAULT_FILE)
   try {
-    await writeFile(filePath, '{"version":1,"entries":{"ANTHROPIC_API_KEY":{}}}')
+    await writeFile(filePath, '{"version":1,"entries":{"ANTHROPIC_API_KEY":{}}}', { mode: 0o600 })
+    await chmod(filePath, 0o600)
     await assert.rejects(() => openCredentialVault({ filePath, encrypt: mask, decrypt: unmask }), /invalid entry/)
 
-    await writeFile(filePath, JSON.stringify({ version: 1, entries: {} }))
+    await writeFile(filePath, JSON.stringify({ version: 1, entries: {} }), { mode: 0o600 })
+    await chmod(filePath, 0o644)
+    await assert.rejects(() => openCredentialVault({ filePath, encrypt: mask, decrypt: unmask }), /private regular file/)
+    await chmod(filePath, 0o600)
+
+    const target = join(directory, 'symlink-target.json')
+    await writeFile(target, JSON.stringify({ version: 1, entries: {} }), { mode: 0o600 })
+    await rm(filePath)
+    await symlink(target, filePath)
+    await assert.rejects(() => openCredentialVault({ filePath, encrypt: mask, decrypt: unmask }), /private regular file/)
+    await rm(filePath)
+
+    await writeFile(filePath, JSON.stringify({ version: 1, entries: {} }), { mode: 0o600 })
+    await chmod(filePath, 0o600)
     let sequence = 0
     const vault = await openCredentialVault({ filePath, encrypt: mask, decrypt: unmask, random: (size: number) => {
       const value = Buffer.alloc(size)

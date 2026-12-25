@@ -266,7 +266,7 @@ import {
   type StepTool,
   type StepToolTone,
   type WorkflowStep,
-} from '../data/cowork'
+} from '../../contract/cowork.ts'
 import {
   useAgentProposals,
   useMe,
@@ -320,7 +320,7 @@ import {
   useNotifications,
 } from '../api/hooks.ts'
 import { API_BASE } from '../api/client.ts'
-import { a2aAgentCardUrl, reactToDiscussionPost, recordView, reportDiscussionPost } from '../api/commands.ts'
+import { a2aAgentCardUrl, loadA2aAgentCard, loadImportedAgentCard, reactToDiscussionPost, recordView, reportDiscussionPost } from '../api/commands.ts'
 import { type ResourceUnavailableState, resolveResourceUnavailable, retryResourceQueries } from '../api/resourceRead.ts'
 import { invalidate } from '../api/cache.ts'
 import { keys } from '../api/keys.ts'
@@ -9436,11 +9436,13 @@ function CapabilityFact({ label, on }: { label: string; on: boolean }) {
 
 function A2aCardDialog({
   url,
+  load,
   title = 'A2A Agent Card',
   onClose,
 }: {
   /** The absolute card endpoint (ours: a2aAgentCardUrl(id); a peer's: importedFrom.url). */
   url: string
+  load: (signal: AbortSignal) => Promise<unknown>
   title?: string
   onClose: () => void
 }) {
@@ -9450,11 +9452,11 @@ function A2aCardDialog({
   useFocusTrap(dialogRef, onClose)
 
   useEffect(() => {
+    const controller = new AbortController()
     let live = true
     setState('loading')
     setCard(null)
-    fetch(url, { headers: { accept: 'application/json' } })
-      .then((r) => (r.ok ? (r.json() as Promise<unknown>) : Promise.reject(new Error(`HTTP ${r.status}`))))
+    load(controller.signal)
       .then((data) => {
         if (!live) return
         // The card may come from an untrusted foreign instance — a non-object, an
@@ -9469,8 +9471,9 @@ function A2aCardDialog({
       })
     return () => {
       live = false
+      controller.abort()
     }
-  }, [url])
+  }, [load, url])
 
   const rawJson = card ? JSON.stringify(card, null, 2) : ''
   // A foreign card's `skills` array may hold non-objects (`[null]`, strings) — the
@@ -10810,7 +10813,7 @@ function AgentPublicPage({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [proposing, setProposing] = useState(false)
-  const [cardModal, setCardModal] = useState<{ url: string; title: string } | null>(null)
+  const [cardModal, setCardModal] = useState<{ url: string; load: (signal: AbortSignal) => Promise<unknown>; title: string } | null>(null)
   const [editing, setEditing] = useState(false)
   // R5b — a proposal bell landed here: focus that proposal in "Your proposals".
   const [proposalFocus, setProposalFocus] = useState<string | null>(null)
@@ -10926,7 +10929,11 @@ function AgentPublicPage({
                 <SectionAction
                   label="Open A2A card"
                   icon={<ExternalLink size={14} />}
-                  onClick={() => setCardModal({ url: a2aAgentCardUrl(entry.id), title: `A2A card — ${entry.label}` })}
+                  onClick={() => setCardModal({
+                    url: a2aAgentCardUrl(entry.id),
+                    load: (signal) => loadA2aAgentCard(entry.id, signal),
+                    title: `A2A card — ${entry.label}`,
+                  })}
                 />
               )}
               {!own && !builtIn && (
@@ -10997,6 +11004,7 @@ function AgentPublicPage({
                     value={`Imported from ${registryAgent.importedFrom.name} (A2A card)`}
                     onOpen={() => setCardModal({
                       url: registryAgent.importedFrom!.url,
+                      load: (signal) => loadImportedAgentCard(registryAgent.id, signal),
                       title: `Imported card — ${registryAgent.importedFrom!.name}`,
                     })}
                   />
@@ -11053,6 +11061,7 @@ function AgentPublicPage({
       {cardModal && (
         <A2aCardDialog
           url={cardModal.url}
+          load={cardModal.load}
           title={cardModal.title}
           onClose={() => setCardModal(null)}
         />
@@ -13233,6 +13242,14 @@ function StepToolPicker({
   // listeners should be live for its whole lifetime — pass open=true.
   const ref = useDismissable<HTMLDivElement>(true, onClose)
   const popRef = usePopoverShift<HTMLDivElement>(true)
+  const savedContexts = useSavedContexts().data?.contexts ?? []
+  const expiredConnector = (tool: StepTool) => {
+    if (tool.tone !== 'connector') return false
+    const match = savedContexts.find(
+      (c) => c.kind === 'connector' && (c.id === tool.id || c.label.toLowerCase() === tool.label.toLowerCase()),
+    )
+    return match?.status === 'needs-auth'
+  }
 
   return (
     <div
@@ -13249,17 +13266,20 @@ function StepToolPicker({
       {tools.length === 0 && (
         <div className="px-2 py-3 text-center text-[12px] text-ink-faint">Every tool is already here.</div>
       )}
-      {tools.map((t) => (
-        <button
-          key={t.id}
-          onClick={() => onPick(t)}
-          className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1.5 text-left transition hover:bg-panel-2"
-        >
-          <ToolGlyph tool={t} size={14} />
-          <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink">{t.label}</span>
-          {t.needsAuth && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn" title="Needs auth" />}
-        </button>
-      ))}
+      {tools.map((t) => {
+        const needsAuth = expiredConnector(t)
+        return (
+          <button
+            key={t.id}
+            onClick={() => onPick(needsAuth ? { ...t, needsAuth: true } : t)}
+            className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1.5 text-left transition hover:bg-panel-2"
+          >
+            <ToolGlyph tool={t} size={14} />
+            <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink">{t.label}</span>
+            {needsAuth && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn" title="Needs auth" />}
+          </button>
+        )
+      })}
     </div>
   )
 }
@@ -13957,17 +13977,6 @@ function CustomizeView() {
       <DesktopDataBoundary><Suspense fallback={<p role="status" className="text-[12px] text-ink-faint">Loading backup controls…</p>}>
         <DeferredDesktopDataCard />
       </Suspense></DesktopDataBoundary>
-      <ToggleCard
-        title="Weekly digest"
-        desc="A Monday summary of everything you shipped."
-        defaultOn
-        storageKey="claude-ui.customize.weeklyDigest"
-      />
-      <ToggleCard
-        title="Suggest scheduled tasks"
-        desc="Spot repeat work and offer to automate it."
-        storageKey="claude-ui.customize.suggestScheduled"
-      />
     </div>
   )
 }
@@ -14246,14 +14255,8 @@ function DefaultModelCard() {
   )
 }
 
-const SYSTEM_PROMPT_PREF_KEY = 'claude-ui.customize.systemPromptId'
-
-/** The "Agent system prompt" setting (docs/agent-commons.md, D10) — pick a reusable,
- *  target-family-tagged prompt from the library for new Agents. The picker is where
- *  D10's compatibility check lives: when the chosen prompt's authored-for family
- *  differs from the account's provider model family, it shows a non-blocking downgrade
- *  warning at selection time (`promptFitWarning`) rather than silently applying a
- *  Claude-tuned prompt to an open model. Persists the choice like the default model. */
+/** The "Agent system prompt" setting (docs/agent-commons.md, D10) — displays and
+ *  updates the server-owned default library prompt that New Agent starts from. */
 function SystemPromptCard() {
   const prompts = useSystemPrompts().data ?? []
   const providers = useProviders().data ?? []
@@ -14261,45 +14264,48 @@ function SystemPromptCard() {
   // first provider, the same entry the New-agent picker pre-selects.
   const provider = defaultEntry(providers)
   const providerFamily = provider?.modelFamily ?? 'claude'
+  const selected = defaultEntry(prompts)
+  const selectedId = selected?.id ?? ''
 
-  const [selectedId, setSelectedId] = useState<string>(() => {
-    try {
-      return localStorage.getItem(SYSTEM_PROMPT_PREF_KEY) ?? 'sp-default'
-    } catch {
-      return 'sp-default'
-    }
-  })
   const [open, setOpen] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const ref = useDismissable<HTMLDivElement>(open, () => setOpen(false))
   const popRef = usePopoverShift<HTMLDivElement>(open)
 
-  const pick = (id: string) => {
-    setSelectedId(id)
-    try {
-      localStorage.setItem(SYSTEM_PROMPT_PREF_KEY, id)
-    } catch {
-      /* ignore quota / privacy-mode errors */
-    }
+  const pick = async (id: string) => {
     setOpen(false)
+    if (id === selectedId) return
+    setSaving(true)
+    setError(null)
+    try {
+      const outcome = await updateSystemPromptDefinition(id, { isDefault: true })
+      if (outcome !== 'applied') {
+        setError('Could not update the default prompt for this account.')
+      }
+    } finally {
+      setSaving(false)
+    }
   }
 
-  const selected = prompts.find((p) => p.id === selectedId)
   const selectedWarning = selected ? promptFitWarning(selected, providerFamily) : null
 
   return (
     <Card title="Agent system prompt" desc="The library prompt new Agents start from.">
-      <div ref={ref} className="relative">
+      <div ref={ref} className="relative flex flex-col items-end gap-1">
         <button
           onClick={() => setOpen((o) => !o)}
+          disabled={saving || prompts.length === 0}
           aria-haspopup="dialog"
           aria-expanded={open}
           title={selectedWarning ?? undefined}
-          className="group inline-flex items-center gap-1.5 rounded-lg bg-panel-2 px-3 py-1 text-[12px] font-medium text-ink ring-1 ring-transparent transition hover:ring-line-strong"
+          className="group inline-flex items-center gap-1.5 rounded-lg bg-panel-2 px-3 py-1 text-[12px] font-medium text-ink ring-1 ring-transparent transition hover:ring-line-strong disabled:opacity-60"
         >
           {selectedWarning && <AlertCircle size={13} className="text-warn-strong" />}
-          <span>{selected?.label ?? 'Choose a prompt'}</span>
+          <span>{saving ? 'Saving…' : selected?.label ?? 'Choose a prompt'}</span>
           <ChevronDown size={12} className="text-ink-faint transition group-hover:text-ink-soft" />
         </button>
+        {error && <p role="alert" className="text-[11px] text-danger-text">{error}</p>}
         {open && (
           <div
             ref={popRef}
@@ -14316,7 +14322,7 @@ function SystemPromptCard() {
               return (
                 <button
                   key={p.id}
-                  onClick={() => pick(p.id)}
+                  onClick={() => void pick(p.id)}
                   className={`flex w-full items-start gap-2.5 rounded-lg px-1.5 py-1.5 text-left transition ${
                     on ? 'bg-panel-2' : 'hover:bg-panel-2/60'
                   }`}
@@ -14475,47 +14481,5 @@ function Card({ title, desc, children }: { title: string; desc: string; children
         <div className="shrink-0">{children}</div>
       </div>
     </FoldSection>
-  )
-}
-
-/** A labeled card with a Toggle. When `storageKey` is given the setting persists to
- *  localStorage (a sticky client preference, like the model default) instead of
- *  resetting each visit. */
-function ToggleCard({
-  title,
-  desc,
-  defaultOn = false,
-  storageKey,
-}: {
-  title: string
-  desc: string
-  defaultOn?: boolean
-  storageKey?: string
-}) {
-  const [on, setOn] = useState(() => {
-    if (!storageKey) return defaultOn
-    try {
-      const v = localStorage.getItem(storageKey)
-      return v == null ? defaultOn : v === '1'
-    } catch {
-      return defaultOn
-    }
-  })
-  const toggle = () =>
-    setOn((v) => {
-      const next = !v
-      if (storageKey) {
-        try {
-          localStorage.setItem(storageKey, next ? '1' : '0')
-        } catch {
-          /* ignore quota / privacy-mode errors */
-        }
-      }
-      return next
-    })
-  return (
-    <Card title={title} desc={desc}>
-      <Toggle on={on} onToggle={toggle} ariaLabel={title} />
-    </Card>
   )
 }

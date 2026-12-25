@@ -292,3 +292,36 @@ test('invalid and symlinked vault files fail closed, while concurrent provisioni
     await close(invalidDirectory)
   }
 })
+
+test('win32 platform skips POSIX mode bits and directory fsync without self-poisoning', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'agent-commons-mcp-vault-win32-'))
+  const filePath = join(directory, MCP_CREDENTIAL_FILE)
+  try {
+    let dirSyncCalls = 0
+    let chmodCalls = 0
+    const winFs = {
+      async chmod() { chmodCalls += 1 },
+      async syncDirectory() { dirSyncCalls += 1; throw Object.assign(new Error('EISDIR'), { code: 'EISDIR' }) },
+      async open(path: string, flags: number) {
+        const handle = await import('node:fs/promises').then((m) => m.open(path, flags))
+        return {
+          stat: async () => {
+            const info = await handle.stat()
+            // Simulate Windows stat mode (0o100666) which would fail POSIX 0o077 checks.
+            return Object.assign(Object.create(Object.getPrototypeOf(info)), info, { mode: 0o100666 })
+          },
+          read: handle.read.bind(handle),
+          close: handle.close.bind(handle),
+        }
+      },
+    }
+    const vault = await openMcpCredentialVault({ filePath, encrypt, decrypt, platform: 'win32', fsApi: winFs })
+    const ref = await vault.provision(binding('win-conn'), 'win-secret')
+    assert.equal(dirSyncCalls, 0, 'win32 must not call directory fsync')
+    assert.equal(chmodCalls, 0, 'win32 must not enforce POSIX chmod')
+    const reopened = await openMcpCredentialVault({ filePath, encrypt, decrypt, platform: 'win32', fsApi: winFs })
+    assert.equal(await reopened.read(ref, binding('win-conn')), 'win-secret')
+  } finally {
+    await close(directory)
+  }
+})

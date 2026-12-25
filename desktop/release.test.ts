@@ -132,6 +132,10 @@ test('direct download release pins signing, Keychain notarization, and architect
   assert.equal(ignored(nativeFileHelper), false, 'the descriptor-relative reader must still be signed')
   assert.equal(plan.packagerOptions.osxSign.optionsForFile(nativeFileHelper).entitlements,
     '/repo/desktop/entitlements.git.plist')
+  assert.equal(plan.packagerOptions.osxSign.optionsForFile(`${plan.appPath}/Contents/Resources/profile-acl`).entitlements,
+    '/repo/desktop/entitlements.git.plist', 'profile-acl must not inherit Electron JIT entitlements')
+  assert.equal(plan.packagerOptions.osxSign.optionsForFile(`${plan.appPath}/Contents/Resources/agent-commons-image-ocr`).entitlements,
+    '/repo/desktop/entitlements.git.plist', 'image-ocr must not inherit Electron JIT entitlements')
   const pdfOcrBundle = `${plan.appPath}/Contents/Helpers/Agent Commons PDF OCR.app`
   const pdfOcrService = `${pdfOcrBundle}/Contents/XPCServices/com.agentcommons.desktop.pdf-ocr.service.xpc`
   assert.equal(plan.packagerOptions.osxSign.optionsForFile(pdfOcrBundle).entitlements,

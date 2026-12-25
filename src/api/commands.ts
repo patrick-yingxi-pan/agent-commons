@@ -821,6 +821,14 @@ export function a2aAgentCardUrl(id: string): string {
   return new URL(`${API_BASE}${paths.a2aAgentCard(id)}`, window.location.origin).toString()
 }
 
+export function loadA2aAgentCard(id: string, signal?: AbortSignal): Promise<unknown> {
+  return apiGet<unknown>(paths.a2aAgentCard(id), { signal })
+}
+
+export function loadImportedAgentCard(id: string, signal?: AbortSignal): Promise<unknown> {
+  return apiGet<unknown>(paths.importedAgentCard(id), { signal })
+}
+
 /** Redeem a share-link token (S6): the signed-in caller becomes audience at
  *  the grant's tier; returns the subject so the caller can land on its page.
  *  An unknown/rotated token throws (the 404). */

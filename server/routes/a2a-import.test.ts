@@ -212,3 +212,32 @@ test('the imported stub forks/edits like any local agent (it IS one — the defi
     await remote.close()
   }
 })
+
+test('GET /agents/:id/imported-card proxies the remote card same-origin, enforces tenant visibility, and blocks metadata SSRF', async () => {
+  const remote = await serve(CARD)
+  try {
+    const imported = await call('POST', '/agents/import-card', { url: `${remote.url}/card` }, { 'x-tenant-id': A })
+    assert.equal(imported.status, 200)
+
+    const ownerRead = await call('GET', `/agents/${imported.json.id}/imported-card`, undefined, { 'x-tenant-id': A })
+    assert.equal(ownerRead.status, 200)
+    assert.equal(ownerRead.json.name, 'Remote Researcher')
+    assert.equal(remote.hits(), 2)
+
+    // Tenant isolation: another tenant gets 404 (not_found), never triggering an upstream fetch.
+    const strangerRead = await call('GET', `/agents/${imported.json.id}/imported-card`, undefined, { 'x-tenant-id': B })
+    assert.equal(strangerRead.status, 404)
+    assert.equal(remote.hits(), 2)
+
+    // Local non-imported agent has no imported card -> 404.
+    const local = store.createAgent({ label: 'Local Only', systemPrompt: 'x', tools: [], instructions: '' }, A)
+    const localRead = await call('GET', `/agents/${local.id}/imported-card`, undefined, { 'x-tenant-id': A })
+    assert.equal(localRead.status, 404)
+
+    // Cloud link-local metadata address is refused before any outbound fetch.
+    const metadata = await call('POST', '/agents/import-card', { url: 'http://169.254.169.254/latest/meta-data/' }, { 'x-tenant-id': A })
+    assert.equal(metadata.status, 400)
+  } finally {
+    await remote.close()
+  }
+})

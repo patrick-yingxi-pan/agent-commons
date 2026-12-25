@@ -850,3 +850,14 @@ test('every *Request DTO in the contract is referenced by a route or command (no
   const unused = names.filter((name) => !usage.includes(name))
   assert.deepEqual(unused, [], `request DTOs declared but used by neither end (drift from the inline body types): ${unused.join(', ')}`)
 })
+
+test('the React frontend never imports backend fixtures from server/data/', () => {
+  const offenders: string[] = []
+  for (const file of filesUnder('src', ['.ts', '.tsx'])) {
+    const text = stripComments(read(file))
+    if (/from\s+['"][^'"]*server\/data\//.test(text)) {
+      offenders.push(file.slice(ROOT.length + 1))
+    }
+  }
+  assert.deepEqual(offenders, [], `frontend files must not import server/data fixtures:\n${offenders.join('\n')}`)
+})

@@ -28,6 +28,8 @@ import { sessionMarkdownExport } from '../sessionExport.ts'
 import { registerMcpConnectionRoutes, mcpConnectionRoute } from './mcpConnections.ts'
 import { registerRoutineMcpRoutes } from './routineMcp.ts'
 import { registerCommissionMcpRoutes } from './commissionMcp.ts'
+import { assertModelEndpointEgress } from '../model/endpointOutbound.ts'
+import { OutboundAddressError } from '../outboundAddressCore.mjs'
 import { registerMcpInputRoutes } from './mcpInput.ts'
 import { registerAgentRequestRoutes } from './agentRequests.ts'
 import { eventAudience } from '../eventAudience.ts'
@@ -3864,10 +3866,35 @@ export function buildRouter(): Router {
   // A published Agent's card, built from its DIRECTORY ENTRY — the same redaction
   // function the D17 directory read uses, so a card can never expose a field the
   // directory withholds. Unpublished or unknown ⇒ the identical 404.
-  r.formGet('/a2a/agents/:id/card', 'public Agent-to-Agent agent card — machine discovery transport', ({ req, res, params, url }) => {
+  r.uiFormGet('/a2a/agents/:id/card', 'public Agent-to-Agent agent card presented by the UI card viewer and machine discovery', ({ req, res, params, url }) => {
     const entry = store.agentDirectory(store.identity(req.headers).tenant.id).find((e) => e.id === params.id)
     if (!entry) return sendError(res, 'not_found', `No agent '${params.id}'`)
     sendJson(res, agentCard(entry, url.origin))
+  })
+  r.uiFormGet('/agents/:id/imported-card', 'UI preview of an imported external A2A agent card without browser cross-origin CSP bypass', async ({ req, res, params }) => {
+    const tenantId = store.identity(req.headers).tenant.id
+    const agent = store.listAgents(tenantId).find((candidate) => candidate.id === params.id)
+    const cardUrl = agent?.importedFrom?.url?.trim()
+    if (!cardUrl) return sendError(res, 'not_found', `No imported Agent Card for '${params.id}'`)
+    try {
+      await assertModelEndpointEgress(cardUrl)
+      const resp = await fetch(cardUrl, {
+        headers: { accept: 'application/json' },
+        signal: AbortSignal.timeout(5_000),
+        redirect: 'error',
+      })
+      if (!resp.ok) return sendError(res, 'upstream_unavailable', `The Agent Card host returned HTTP ${resp.status}`)
+      const text = await readCapped(resp.body, MAX_CARD_BYTES)
+      if (text === undefined) return sendError(res, 'upstream_unavailable', 'The Agent Card response was too large')
+      const card = JSON.parse(text) as unknown
+      if (!card || typeof card !== 'object' || Array.isArray(card)) {
+        return sendError(res, 'upstream_unavailable', 'The remote response is not a valid Agent Card')
+      }
+      sendJson(res, card)
+    } catch (error) {
+      if (error instanceof OutboundAddressError) return sendError(res, 'bad_request', error.message)
+      return sendError(res, 'upstream_unavailable', 'Could not fetch a valid Agent Card from that host')
+    }
   })
   // Parse a JSON-RPC envelope; on failure the JSON-RPC error is already sent.
   const readRpc = async (ctx: Ctx): Promise<A2aRpcRequest | undefined> => {
@@ -4062,6 +4089,7 @@ export function buildRouter(): Router {
     }
     let card: unknown
     try {
+      await assertModelEndpointEgress(cardUrl)
       // `redirect: 'error'`: a redirect could hop the vetted URL to another
       // host/port — refuse it rather than widen the recorded SSRF-shaped surface.
       const resp = await fetch(cardUrl, { signal: AbortSignal.timeout(5_000), redirect: 'error' })
@@ -4069,7 +4097,8 @@ export function buildRouter(): Router {
       const text = await readCapped(resp.body, MAX_CARD_BYTES)
       if (text === undefined) return sendError(res, 'upstream_unavailable', 'The Agent Card response was too large')
       card = JSON.parse(text)
-    } catch {
+    } catch (error) {
+      if (error instanceof OutboundAddressError) return sendError(res, 'bad_request', error.message)
       return sendError(res, 'upstream_unavailable', 'Could not fetch a valid Agent Card from that host')
     }
     const name = (card as { name?: unknown } | null)?.name

@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { FileText, Plus } from 'lucide-react'
-import type { Project } from '../data/cowork'
+import type { Project } from '../../contract/cowork'
 import {
   MAX_AUTHORED_DOCUMENT_SOURCE_CHARS,
   authoredArtifact,

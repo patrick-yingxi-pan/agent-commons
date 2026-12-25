@@ -13,7 +13,7 @@ import {
   type ProjectEffectType,
   type ProposeEnvelopeRequest,
 } from '../../contract/index.ts'
-import type { Project } from '../data/cowork.ts'
+import type { Project } from '../../contract/cowork.ts'
 import type {
   enqueueContributionEffectExecution,
   heldContributionEffectExecutionIntent,

@@ -1,6 +1,6 @@
 import { Suspense, lazy, useState } from 'react'
 import type { ArtifactKind } from '../types'
-import type { ArtifactItem } from '../data/cowork'
+import type { ArtifactItem } from '../../contract/cowork'
 import type { MainPageSectionComponent } from './ProposalsPanel'
 import { SECONDARY_BUTTON_CLASS } from '../lib/button'
 import type { ArtifactSearchTarget } from '../../contract/artifactSearch.ts'

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Plus, Sparkles } from 'lucide-react'
 import type { SocialEntityRef } from '../../contract/index.ts'
-import type { Project } from '../data/cowork.ts'
+import type { Project } from '../../contract/cowork.ts'
 import { useContributions, useMe, useSocialCapability, useSocialProposals } from '../api/hooks.ts'
 import {
   enqueueSocialProposalCreation,

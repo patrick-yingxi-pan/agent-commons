@@ -335,6 +335,7 @@ export const paths = {
    *  fetch-a-remote-card mint. */
   a2aAgentCard: (id: string) => `/a2a/agents/${encodePathSegment(id)}/card`,
   agentImportCard: '/agents/import-card',
+  importedAgentCard: (id: string) => `/agents/${encodePathSegment(id)}/imported-card`,
   // The native-only endpoints (`/fs/pick`, `/fs/folders/:id`, `/git/repos/:id/diff`)
   // are intentionally absent here — no live UI flow calls them. They exist behind the
   // capability gate and are exercised by the contract via tests + `BACKEND=remote`
