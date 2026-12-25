@@ -91,7 +91,10 @@ test('contextsToConnectors recovers catalog ids so the picker pre-ticks already-
     { kind: 'repo', label: 'acme/web', meta: 'github · main' }, // not a connector → ignored
     { kind: 'folder', label: '~/x', meta: '3 files' }, // ignored
   ]
-  const out = contextsToConnectors(scoped)
+  const out = contextsToConnectors(scoped, {
+    connectors: CONNECTOR_OPTIONS,
+    mcp: MCP_OPTIONS,
+  })
   assert.equal(out.length, 2, 'only connector-kind contexts map to connectors')
 
   const connector = out.find((c) => c.kind !== 'mcp')

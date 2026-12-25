@@ -1526,6 +1526,9 @@ function ProjectDetail({
   // ungated call fires a request every visitor page load that is refused by
   // design, which is not a bug you would ever see and not one you should ship.
   const grants = useGrants('project', project.id, own).data ?? []
+  const projectContextCatalog = useContextCatalog(
+    own && contexts.some((c) => c.kind === 'connector'),
+  ).data
 
   // The About editor's disclosure. It lives up here because its VERB does — the
   // description is what the project is, so editing it is a project-level act,
@@ -1753,7 +1756,7 @@ function ProjectDetail({
                 variant="section"
                 onAttach={attachToProject}
                 referenceCopiesEnabled={false}
-                connectors={contextsToConnectors(contexts)}
+                connectors={contextsToConnectors(contexts, projectContextCatalog)}
                 repos={[]}
                 attachments={[]}
                 workspaces={[]}
