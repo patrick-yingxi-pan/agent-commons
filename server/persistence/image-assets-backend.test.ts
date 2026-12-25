@@ -138,7 +138,7 @@ test('SQLite migration 3 preserves legacy image rows from a real version 2 datab
   }
   const inspected = new (require('node:sqlite').DatabaseSync)(file)
   try {
-    assert.deepEqual(inspected.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map((row: { version: unknown }) => Number(row.version)), [1, 2, 3])
+    assert.deepEqual(inspected.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map((row: { version: unknown }) => Number(row.version)), [1, 2, 3, 4])
     assert.equal(inspected.prepare('SELECT original_json FROM image_assets WHERE id = ?').get(legacy.id)?.original_json, null,
       'migration adds nullable original storage without fabricating originals for legacy rows')
   } finally {

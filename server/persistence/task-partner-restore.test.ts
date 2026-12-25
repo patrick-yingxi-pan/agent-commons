@@ -1,9 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, sign } from 'node:crypto'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { PartnerWorkService } from '../taskPartners/taskWork.ts'
 import { STORE_VERSION, type PersistedState } from './format.ts'
 import { restoreBackendState } from './portable.ts'
+import { SqliteBackend } from './sqlite.ts'
 import { partnerRestoreDigest, planTaskPartnerRestore, prepareTaskPartnerRestoreState } from './taskPartnerRestore.ts'
 
 const alice = { userId: 'alice', tenantId: 'alpha', operator: true },
@@ -217,4 +222,105 @@ test('trusted disaster recovery freezes external dispatch while retaining each c
   const repeated = planTaskPartnerRestore(restored, null, now)
   assert.equal(repeated.quarantine.commandsMarkedUncertain, 0)
   assert.equal(repeated.quarantine.obligationsCreated, 0)
+})
+
+test('SQLite migration v4 offloads Task Partner artifacts into a diff-synced table and migrates inline v3 snapshots', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'agent-commons-partner-artifacts-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const require = createRequire(import.meta.url)
+  const { DatabaseSync } = require('node:sqlite')
+
+  const service = new PartnerWorkService({
+    directory: {} as never,
+    audience: origin,
+    now: () => now,
+    canAccessProject: () => true,
+  })
+  service.createDraft(alice, 'project-1', { description: 'Large partner task prompt' })
+  const partnerWork = JSON.parse(JSON.stringify(service.snapshot())) as ReturnType<PartnerWorkService['snapshot']>
+  assert.equal(partnerWork.artifacts.length, 1)
+  const [artifactId, artifactRow] = partnerWork.artifacts[0]
+  const state: PersistedState = { ...shell(), partnerWork }
+
+  // 1. Fresh v4 SQLite store keeps artifacts in partner_artifacts and strips them from kv['partnerWork'].
+  const v4File = join(dir, 'v4.db')
+  const db = new SqliteBackend(v4File)
+  let raw: { exec(sql: string): void; prepare(sql: string): { all(): Record<string, unknown>[]; get(...args: unknown[]): Record<string, unknown> | undefined }; close(): void } | undefined
+  try {
+    db.save(state)
+    assert.deepEqual(db.load()?.partnerWork, partnerWork)
+    raw = new DatabaseSync(v4File)
+    const kvWork = JSON.parse(String(raw!.prepare('SELECT json FROM kv WHERE key = ?').get('partnerWork')?.json))
+    assert.deepEqual(kvWork.artifacts, [], 'kv partnerWork row strips offloaded artifacts')
+    assert.equal(raw!.prepare('SELECT id FROM partner_artifacts').all().length, 1)
+
+    // Unchanged partner artifacts are neither rewritten nor re-serialized on ordinary saves.
+    raw!.exec(
+      "CREATE TABLE pa_events (kind TEXT); CREATE TRIGGER pa_upd AFTER UPDATE ON partner_artifacts BEGIN INSERT INTO pa_events VALUES ('u'); END; CREATE TRIGGER pa_del AFTER DELETE ON partner_artifacts BEGIN INSERT INTO pa_events VALUES ('d'); END; CREATE TRIGGER pa_ins AFTER INSERT ON partner_artifacts BEGIN INSERT INTO pa_events VALUES ('i'); END;",
+    )
+    const stringify = JSON.stringify
+    JSON.stringify = function (value: unknown, replacer?: ((this: unknown, key: string, value: unknown) => unknown) | (number | string)[] | null, space?: string | number): string {
+      if (value && typeof value === 'object' && 'bytes' in value && value.bytes === artifactRow.bytes) {
+        throw new Error('unchanged partner artifact bytes were re-serialized during ordinary save')
+      }
+      return stringify.call(JSON, value, replacer as never, space)
+    }
+    try {
+      db.save({ ...state, seq: { ...state.seq, session: 9 } })
+    } finally {
+      JSON.stringify = stringify
+    }
+    assert.deepEqual(raw!.prepare('SELECT kind FROM pa_events').all(), [], 'ordinary save skips rewriting unchanged partner artifacts')
+
+    // Clearing partnerWork removes orphaned rows from partner_artifacts.
+    db.save(shell())
+    assert.equal(raw!.prepare('SELECT id FROM partner_artifacts').all().length, 0)
+    assert.equal(db.load()?.partnerWork, undefined)
+  } finally {
+    raw?.close()
+    db.close()
+  }
+
+  // 2. Real v3 SQLite store with inline kv['partnerWork'].artifacts upgrades transparently to v4.
+  const v3File = join(dir, 'v3.db')
+  const legacyRaw = new DatabaseSync(v3File)
+  try {
+    legacyRaw.exec(`
+      CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
+      INSERT INTO schema_migrations VALUES (1, 'v1'), (2, 'v2'), (3, 'v3');
+      CREATE TABLE kv (key TEXT PRIMARY KEY, json TEXT NOT NULL);
+      CREATE TABLE entities (slice TEXT NOT NULL, idx INTEGER NOT NULL, entity_id TEXT, json TEXT NOT NULL, PRIMARY KEY (slice, idx));
+      CREATE INDEX entities_by_id ON entities (slice, entity_id);
+      CREATE TABLE map_entries (slice TEXT NOT NULL, key TEXT NOT NULL, ord INTEGER NOT NULL, json TEXT NOT NULL, PRIMARY KEY (slice, key));
+      CREATE TABLE image_assets (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, image_json TEXT NOT NULL, created_at INTEGER NOT NULL, ord INTEGER NOT NULL, original_json TEXT);
+      CREATE INDEX image_assets_by_tenant ON image_assets (tenant_id);
+    `)
+    const manifest = ['version', 'sessions', 'bindings', 'workspaces', 'schedules', 'recents', 'graph', 'seq', 'partnerWork']
+    const putKv = legacyRaw.prepare('INSERT INTO kv (key, json) VALUES (?, ?)')
+    putKv.run('__slices__', JSON.stringify(manifest))
+    for (const key of ['version', 'recents', 'graph', 'seq', 'partnerWork'] as const) putKv.run(key, JSON.stringify(state[key]))
+  } finally {
+    legacyRaw.close()
+  }
+
+  const migrated = new SqliteBackend(v3File)
+  try {
+    const loaded = migrated.load()
+    assert.deepEqual(loaded?.partnerWork, partnerWork, 'v3 inline artifacts load intact before first v4 save')
+    migrated.save(loaded!)
+    assert.deepEqual(migrated.load()?.partnerWork, partnerWork, 'post-save reload reconstructs offloaded artifacts')
+  } finally {
+    migrated.close()
+  }
+  const verifyRaw = new DatabaseSync(v3File)
+  try {
+    assert.deepEqual(
+      verifyRaw.prepare('SELECT id FROM partner_artifacts').all().map((r: { id: unknown }) => String(r.id)),
+      [artifactId],
+    )
+    const kvAfter = JSON.parse(String(verifyRaw.prepare('SELECT json FROM kv WHERE key = ?').get('partnerWork')?.json))
+    assert.deepEqual(kvAfter.artifacts, [])
+  } finally {
+    verifyRaw.close()
+  }
 })

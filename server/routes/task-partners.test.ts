@@ -135,3 +135,74 @@ test('a signed-in organization can resume onboarding via MCP while private appli
     {...headers,'idempotency-key':randomUUID()})
   assert.equal(decision.status,404)
 })
+
+test('an independent site operator can revoke a partner signing key over HTTP but cannot register new keys', async t => {
+  const prevOrigin = process.env.TASK_PARTNER_SANDBOX_ORIGIN
+  const prevMaintainers = process.env.MAINTAINERS
+  process.env.TASK_PARTNER_SANDBOX_ORIGIN = 'https://sandbox.commons.example'
+  process.env.MAINTAINERS = 'user-grace'
+  t.after(() => {
+    if (prevOrigin === undefined) delete process.env.TASK_PARTNER_SANDBOX_ORIGIN
+    else process.env.TASK_PARTNER_SANDBOX_ORIGIN = prevOrigin
+    if (prevMaintainers === undefined) delete process.env.MAINTAINERS
+    else process.env.MAINTAINERS = prevMaintainers
+  })
+
+  const adaHeaders = await login()
+  const graceLogin = await call('POST', '/auth/login', {
+    email: 'grace@acme.example',
+    password: 'grace-demo-password',
+    transport: 'bearer',
+  })
+  assert.equal(graceLogin.status, 200)
+  const operatorHeaders = { authorization: 'Bearer ' + graceLogin.json.token }
+
+  const key1 = generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' })
+  const key2 = generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' })
+  const created = await call(
+    'POST',
+    '/task-partners/sandbox/applications',
+    {
+      displayName: 'Cedar Services',
+      organization: 'Cedar',
+      organizationUrl: 'https://cedar.example.com',
+      handoffUrl: 'https://cedar.example.com/authorize',
+      contact: 'ops@cedar.example.com',
+      recoveryContact: 'recover@cedar.example.com',
+      capabilities: ['custodian'],
+      catalog: { models: [], rules: [], assets: [{ assetId: 'voucher', unit: 'each' }] },
+      publicKey: { kid: 'cedar-k1', kty: key1.kty, crv: key1.crv, x: key1.x },
+    },
+    { ...adaHeaders, 'idempotency-key': randomUUID() },
+  )
+  assert.equal(created.status, 201, JSON.stringify(created.json))
+  const keysPath = '/task-partners/sandbox/applications/' + created.json.applicationId + '/keys'
+
+  // Operator cannot register keys on another organization's application.
+  const registerDenied = await call(
+    'POST',
+    keysPath,
+    {
+      action: 'register',
+      expectedRevision: created.json.revision,
+      publicKey: { kid: 'cedar-k2', kty: key2.kty, crv: key2.crv, x: key2.x },
+    },
+    { ...operatorHeaders, 'idempotency-key': randomUUID() },
+  )
+  assert.equal(registerDenied.status, 403)
+
+  // Independent operator WITH fresh auth can revoke a compromised signing key.
+  const revoked = await call(
+    'POST',
+    keysPath,
+    {
+      action: 'revoke',
+      expectedRevision: created.json.revision,
+      kid: 'cedar-k1',
+      reason: 'Emergency key compromise containment.',
+    },
+    { ...operatorHeaders, 'idempotency-key': randomUUID() },
+  )
+  assert.equal(revoked.status, 200, JSON.stringify(revoked.json))
+  assert.equal(revoked.json.keys.find((k: { kid: string }) => k.kid === 'cedar-k1')?.state, 'revoked')
+})

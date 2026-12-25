@@ -39,11 +39,13 @@ export function partnerPreflight(env: Record<string, string | undefined>) {
       const incident = operatorIds(env.TASK_PARTNER_INCIDENT_OPERATORS)
       const settlement = operatorIds(env.TASK_PARTNER_SETTLEMENT_OPERATORS)
       if (!incident.length || !settlement.length || !maintainers.length) return 'unconfigured'
-      // Maintainer lookup ignores case. Recovery roles match issued account IDs exactly.
-      const allowed = new Set(maintainers.map(id => id.toLowerCase()))
+      // Recovery role checks compare issued account IDs case-sensitively, so
+      // configured recovery IDs must match MAINTAINERS entries verbatim while
+      // still remaining disjoint across incident and settlement groups.
+      const allowed = new Set(maintainers)
       if (![...incident, ...settlement].every(id => identifier.test(id) && allowed.has(id))) return 'fail'
-      const responders = new Set(incident)
-      return settlement.some(id => responders.has(id)) ? 'fail' : 'pass'
+      const responders = new Set(incident.map(id => id.toLowerCase()))
+      return settlement.some(id => responders.has(id.toLowerCase())) ? 'fail' : 'pass'
     })
 
   let restoreCoordinate: string | undefined

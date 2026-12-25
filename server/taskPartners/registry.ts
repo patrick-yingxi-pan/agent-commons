@@ -384,6 +384,11 @@ export class PartnerRegistry {
     const raw = record(input), registering = raw.action === 'register'
     const body = fields(input, registering ? ['action', 'expectedRevision', 'publicKey'] : ['action', 'expectedRevision', 'kid', 'reason'])
     const row = this.row(actor, env, appId, registering)
+    if (!registering) {
+      const canManage = actor.organizationAdmin && actor.tenantId === row.owner.tenantId
+      const canReview = actor.operator && actor.userId !== row.owner.userId && actor.tenantId !== row.owner.tenantId
+      if (!canManage && !canReview) return fail(403, 'forbidden', 'Your account cannot revoke a signing key on this application.')
+    }
     if (!actor.freshAuth) return fail(403,'fresh_auth_required','Sign in again before changing a partner signing key.')
     this.revision(row, body.expectedRevision)
     if (['revoked','rejected'].includes(row.app.state)) return inactive()

@@ -4,6 +4,7 @@ import { generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import Ajv2020 from 'ajv/dist/2020.js'
 import { PartnerWorkService } from './taskWork.ts'
+import { partnerHealth } from './health.ts'
 import { verifiedJws } from './protocol.ts'
 import { hash } from './taskTerms.ts'
 import { SITE_CUSTODIAN_ID, SITE_WORK_CREDIT } from '../../contract/taskPartnerWork.ts'
@@ -874,4 +875,113 @@ test('start-code retries keep secrets out of storage and bind reconstruction to 
   const withdrawn = s.prepareHandoff(alice, env, body)
   s.decideHandoff(alice, env, withdrawn.handoffId, { decision: 'decline', termsDigest: t.termsDigest })
   assert.throws(() => s.startResponse(alice, env, withdrawn), { status: 409 })
+})
+
+test('uncertain or expired run and verify commands unblock retries and deadline reward return while keeping obligations', () => {
+  const f = fixture(),
+    s = f.service
+  s.issueCredits({ ...carol, operator: true }, alice, {
+    reference: 'uncertain-run-credits',
+    quantity: '4',
+    reason: 'Escrow test',
+  })
+  const siteRun = s.createDraft(alice, project, {
+    ...funded,
+    reward: { ...funded.reward, partnerId: SITE_CUSTODIAN_ID, asset: { ...SITE_WORK_CREDIT, quantity: '4' } },
+    provenance: { partnerId: provider, model: 'oak', effort: 'high', maxInputTokens: 120, maxOutputTokens: 80 },
+  })
+  s.fundFromBalance(alice, project, siteRun.taskId, updated(siteRun))
+  s.publish(alice, project, siteRun.taskId, updated(siteRun))
+
+  // An unknown run receipt marks the submission failed (keeping the effect_uncertain obligation),
+  // so Bob can retry immediately instead of staying stuck in pending forever.
+  f.authorize(bob, siteRun, model, 'run')
+  const [firstRun] = s.commands(model, env)
+  s.receipt(model, env, firstRun.commandId, {
+    signedReceipt: f.signedReceipt(firstRun, { kind: 'unknown', actionKind: 'run', reasonCode: 'provider_timeout' }),
+  })
+  const afterUnknown = s.view(alice, project, siteRun.taskId).submissions[0]
+  assert.equal(afterUnknown.provenance, 'failed')
+  assert.equal(afterUnknown.verdict, 'unavailable')
+  assert.equal(afterUnknown.provenanceEvidence?.reasonCode, 'provider_timeout')
+  assert.equal(
+    s.obligations({ ...carol, operator: true }, env).find((o) => o.commandId === firstRun.commandId)?.state,
+    'effect_uncertain',
+  )
+
+  // Start a second run and let it expire at task deadline -> maintain() marks the run uncertain
+  // AND closes the task + returns Alice's held site credits in the same sweep.
+  f.authorize(bob, siteRun, model, 'run')
+  const [secondRun] = s.commands(model, env)
+  assert.notEqual(secondRun.commandId, firstRun.commandId)
+  f.clock.now = Date.parse(funded.deadline) + 1
+  assert.ok(s.maintain() >= 2)
+  const closed = s.view(alice, project, siteRun.taskId)
+  assert.equal(closed.status, 'closed')
+  assert.equal(closed.funding, 'returned')
+  assert.equal(closed.submissions[1].provenance, 'failed')
+  assert.equal(closed.submissions[1].provenanceEvidence?.reasonCode, 'command_expired')
+  assert.equal(s.balance(alice).available, '4')
+  assert.equal(s.balance(alice).held, '0')
+  assert.equal(
+    s.obligations({ ...carol, operator: true }, env).find((o) => o.commandId === secondRun.commandId)?.state,
+    'effect_uncertain',
+  )
+  s.restore(s.snapshot())
+})
+
+test('a failed release keeps failedReleases visible while letting the winner supply a new receive destination', () => {
+  const f = fixture(),
+    s = f.service
+  const t = s.createDraft(alice, project, funded)
+  const { cmd, signedReceipt } = reserve(f, t)
+  s.receipt(payer, env, cmd.commandId, { signedReceipt })
+  s.publish(alice, project, t.taskId, updated(t))
+  s.submit(bob, project, t.taskId, { ...updated(t), text: nonce() })
+
+  f.authorize(bob, t, payer, 'receive')
+  const [firstRelease] = s.commands(payer, env)
+  assert.equal(firstRelease.action.kind, 'release')
+  s.receipt(payer, env, firstRelease.commandId, {
+    signedReceipt: f.signedReceipt(firstRelease, { kind: 'failed', actionKind: 'release', reasonCode: 'account_closed' }),
+  })
+  assert.equal(s.view(bob, project, t.taskId).funding, 'held')
+  assert.equal(partnerHealth({ partnerWork: s.snapshot() }, f.clock.now).rewards.failedReleases, 1)
+
+  // Winner authorizes a fresh destination and receives the award.
+  f.authorize(bob, t, payer, 'receive')
+  const [secondRelease] = s.commands(payer, env)
+  assert.equal(secondRelease.action.kind, 'release')
+  assert.notEqual(secondRelease.commandId, firstRelease.commandId)
+  s.receipt(payer, env, secondRelease.commandId, {
+    signedReceipt: f.signedReceipt(secondRelease, { ...secondRelease.action, transferRef: 'payout-retry' }),
+  })
+  assert.equal(s.view(bob, project, t.taskId).funding, 'delivered')
+  assert.equal(partnerHealth({ partnerWork: s.snapshot() }, f.clock.now).rewards.failedReleases, 0)
+  s.restore(s.snapshot())
+})
+
+test('confirming or failing a reserve handoff supersedes competing unconsumed handoffs for the same task', () => {
+  const f = fixture(),
+    s = f.service
+  const t = s.createDraft(alice, project, funded)
+
+  // Start and attest two competing reserve handoffs, then confirm the first and the second.
+  const first = f.authorize(alice, t, payer, 'reserve')
+  const second = f.authorize(alice, t, payer, 'reserve')
+  assert.equal(s.handoff(alice, env, first.handoffId).state, 'withdrawn', 'confirming a newer reserve handoff withdraws the older confirmed one')
+  assert.equal(s.handoff(alice, env, second.handoffId).state, 'confirmed')
+
+  // Prepare an extra unconfirmed handoff before dispatching the confirmed one.
+  const extra = s.startHandoff(alice, env, { ...version(t), partnerId: custodian, purpose: 'reserve' })
+  const [reserveCmd] = s.commands(payer, env)
+  assert.equal(s.handoff(alice, env, extra.handoffId).state, 'withdrawn', 'dispatching a reserve handoff withdraws competing unconsumed handoffs')
+
+  // Even if the reserve command fails, no stale handoff remains to auto-dispatch silently.
+  s.receipt(payer, env, reserveCmd.commandId, {
+    signedReceipt: f.signedReceipt(reserveCmd, { kind: 'failed', actionKind: 'reserve', reasonCode: 'insufficient_funds' }),
+  })
+  assert.equal(s.view(alice, project, t.taskId).funding, 'awaiting')
+  assert.deepEqual(s.commands(payer, env), [])
+  s.restore(s.snapshot())
 })
