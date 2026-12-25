@@ -173,7 +173,7 @@ function createSession(formElicitation: boolean, { post = postMcpHttp, now = () 
           protocolVersion = selected
           useLegacy = true
         } else if (isModernMcpErrorCode(rpcError.code) || initial?.status === 404) throw new McpSessionError('protocol')
-        else if ([400, 405].includes(initial?.status ?? 0)) useLegacy = true
+        else if ([400, 405].includes(initial?.status ?? 0) || (initial?.status === 200 && rpcError.code === -32601)) useLegacy = true
         else throw new McpSessionError('protocol')
       }
       if (useLegacy) {

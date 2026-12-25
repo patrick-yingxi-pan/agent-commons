@@ -529,3 +529,53 @@ test('GET and DELETE without a session are refused honestly (400 absent, 404 unk
   const del = await callRaw('DELETE', '/mcp', undefined, { 'mcp-session-id': 'no-such-session' })
   assert.equal(del.status, 404, 'an unknown session id is an honest 404')
 })
+
+test('DELETE /mcp, resources/unsubscribe, and session ownership fail closed under AUTH_GATE and across tenants', async () => {
+  const prevGate = process.env.AUTH_GATE
+  const prevRate = process.env.RATE_LIMIT_PER_MIN
+  process.env.AUTH_GATE = 'require'
+  try {
+    const ada = { 'x-user-id': 'user-ada', 'x-tenant-id': 'tenant-acme' }
+    const grace = { 'x-user-id': 'user-grace', 'x-tenant-id': 'tenant-beta' }
+    const init = await rpc('initialize', { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: 't', version: '0' } }, ada)
+    const sid = init.headers['mcp-session-id'] as string
+    assert.ok(sid)
+
+    const sub = await rpc('resources/subscribe', { uri: 'workspace://sessions' }, ada)
+    assert.equal(sub.json.error?.code, -32600, 'missing Mcp-Session-Id refused')
+    const subOk = await rpc('resources/subscribe', { uri: 'workspace://sessions' }, { ...ada, 'mcp-session-id': sid })
+    assert.deepEqual(subOk.json.result, {})
+
+    // Anonymous callers are refused on DELETE /mcp and resources/unsubscribe
+    const anonDel = await callRaw('DELETE', '/mcp', undefined, { 'mcp-session-id': sid })
+    assert.equal(anonDel.status, 401)
+    const anonUnsub = await rpc('resources/unsubscribe', { uri: 'workspace://sessions' }, { 'mcp-session-id': sid })
+    assert.equal(anonUnsub.json.error?.code, -32001)
+
+    // Another signed-in tenant cannot access, unsubscribe, or delete Ada's session
+    const foreignDel = await callRaw('DELETE', '/mcp', undefined, { ...grace, 'mcp-session-id': sid })
+    assert.equal(foreignDel.status, 404)
+    const foreignGet = await callRaw('GET', '/mcp', undefined, { ...grace, 'mcp-session-id': sid })
+    assert.equal(foreignGet.status, 404)
+    const foreignUnsub = await rpc('resources/unsubscribe', { uri: 'workspace://sessions' }, { ...grace, 'mcp-session-id': sid })
+    assert.equal(foreignUnsub.json.error?.code, -32600)
+
+    // Owner can unsubscribe and delete
+    const ownUnsub = await rpc('resources/unsubscribe', { uri: 'workspace://sessions' }, { ...ada, 'mcp-session-id': sid })
+    assert.deepEqual(ownUnsub.json.result, {})
+    const ownDel = await callRaw('DELETE', '/mcp', undefined, { ...ada, 'mcp-session-id': sid })
+    assert.equal(ownDel.status, 204)
+
+    // Rate limiting applies to POST /mcp initialize
+    process.env.RATE_LIMIT_PER_MIN = '2'
+    const limitedHeaders = { 'x-user-id': 'user-maya', 'x-tenant-id': 'tenant-growthworks' }
+    assert.equal((await rpc('initialize', {}, limitedHeaders)).status, 200)
+    assert.equal((await rpc('initialize', {}, limitedHeaders)).status, 200)
+    assert.equal((await rpc('initialize', {}, limitedHeaders)).status, 429)
+  } finally {
+    if (prevGate === undefined) delete process.env.AUTH_GATE
+    else process.env.AUTH_GATE = prevGate
+    if (prevRate === undefined) delete process.env.RATE_LIMIT_PER_MIN
+    else process.env.RATE_LIMIT_PER_MIN = prevRate
+  }
+})

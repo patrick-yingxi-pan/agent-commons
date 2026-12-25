@@ -32,7 +32,8 @@ export function openMcpOAuthCallback(parameters, { signal, timeoutMs = MCP_OAUTH
         response.end(message, after)
       }
       if (finished || !attempt) return respond(410, 'Authorization is no longer pending.')
-      if (request.method !== 'GET' || request.headers.host !== host || request.headers.origin !== undefined ||
+      if (request.method !== 'GET' || request.headers.host !== host ||
+          (request.headers.origin !== undefined && request.headers.origin !== 'null') ||
           request.headers['transfer-encoding'] !== undefined ||
           (request.headers['content-length'] !== undefined && request.headers['content-length'] !== '0') ||
           typeof request.url !== 'string' || !request.url.startsWith(`${MCP_OAUTH_CALLBACK_PATH}?`)) {

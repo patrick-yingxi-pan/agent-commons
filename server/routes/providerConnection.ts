@@ -6,6 +6,7 @@ import { isEndpointProtocol, type ProviderConnectionPatch } from '../../contract
 import { isReplyOutputTokens } from '../../contract/providerReplyLimits.ts'
 import { ValidationError } from '../conflict.ts'
 import { validApiKeyEnv, type ProviderConfig } from '../data/providers.ts'
+import { assertModelEndpointUrl } from '../model/endpointOutbound.ts'
 
 const FIELD_LIMITS = {
   protocol: 64,
@@ -29,14 +30,10 @@ function cleanString(field: keyof typeof FIELD_LIMITS, value: unknown): string |
 
 function assertEndpointUrl(value: string | undefined): void {
   if (!value) return
-  let url: URL
   try {
-    url = new URL(value)
+    assertModelEndpointUrl(value)
   } catch {
-    throw new ValidationError('baseURL must be a valid HTTP or HTTPS URL.')
-  }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new ValidationError('baseURL must be a valid HTTP or HTTPS URL.')
+    throw new ValidationError('baseURL must be a valid HTTP or HTTPS URL allowed by this deployment.')
   }
 }
 
@@ -48,6 +45,7 @@ export interface ProviderConnectionUpdate {
 
 /** Validate the protocol-specific fields without probing or performing I/O. */
 export function validateProviderProtocolConfig(config: ProviderConfig): void {
+  assertEndpointUrl(config.baseURL)
   if (config.replyOutputTokens !== undefined && !isReplyOutputTokens(config.replyOutputTokens)) {
     throw new ValidationError('replyOutputTokens must be an integer from 128 to 65536.')
   }

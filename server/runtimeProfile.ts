@@ -87,5 +87,6 @@ export function resolveRuntimeProfile(
     MODEL_INLINE: '0',
     CONNECTOR_RUNTIME: 'unconfigured',
     CORS_ORIGIN: corsOrigin,
+    RATE_LIMIT_PER_MIN: env.RATE_LIMIT_PER_MIN?.trim() || '120',
   }
 }

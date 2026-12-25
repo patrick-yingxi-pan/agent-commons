@@ -5,6 +5,7 @@ import type { DiscoverProviderModelsRequest, DiscoverProviderModelsResult } from
 import { ValidationError } from './conflict.ts'
 import { validApiKeyEnv } from './data/providers.ts'
 import { fetchUnregisteredProviderModels } from './generate.ts'
+import { assertModelEndpointUrl } from './model/endpointOutbound.ts'
 
 export class ProviderModelDiscoveryError extends Error {
   constructor() {
@@ -28,6 +29,9 @@ export function providerModelDiscoveryRequest(value: unknown): DiscoverProviderM
   try { url = new URL(baseURL) } catch { throw new ValidationError('Discovery requires a valid HTTP or HTTPS endpoint URL.') }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
     throw new ValidationError('Discovery requires an HTTP or HTTPS endpoint URL without credentials, query or fragment.')
+  }
+  try { assertModelEndpointUrl(baseURL) } catch {
+    throw new ValidationError('Discovery requires an endpoint URL allowed by this deployment.')
   }
   let apiKeyEnv: string | undefined
   if (Object.hasOwn(input, 'apiKeyEnv')) {

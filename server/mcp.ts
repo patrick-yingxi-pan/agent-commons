@@ -54,6 +54,7 @@ import { dispatch } from './http/dispatch.ts'
 import { store } from './store/index.ts'
 import { eventAudience } from './eventAudience.ts'
 import { IDEMPOTENCY_KEY_MAX_LENGTH } from './idempotency.ts'
+import { RateLimiter } from './ratelimit.ts'
 
 export { toolNameFor } // re-exported for the parity test (the shared stem lives in apiSurface.ts)
 
@@ -254,6 +255,10 @@ export function mcpInstructions(authGate = store.capabilities().features.authGat
 // an initialize loop can't grow the map unboundedly — oldest evicted.
 interface McpSession {
   id: string
+  /** Authenticated principal that owns this transport session. Bound at
+   *  initialize when signed in, or latched on first authenticated session use
+   *  so another account/anonymous caller cannot hijack or terminate it. */
+  owner?: { userId: string; tenantId: string }
   subscriptions: Set<string>
   /** Close the session's open GET stream, if any (one per session — a new
    *  stream supersedes, a DELETE closes). */
@@ -262,6 +267,7 @@ interface McpSession {
 const MCP_SESSION_CAP = 512
 const MCP_SUBSCRIPTION_CAP = 64
 const mcpSessions = new Map<string, McpSession>()
+const initLimiter = new RateLimiter(60_000)
 
 /** Dispatch through the router bounded by the tool timeout — so a resource read
  *  or prompt fetch can never hang the RPC forever (a stream route is refused
@@ -287,7 +293,7 @@ function boundedDispatch(
     }),
   ]).finally(() => clearTimeout(timer))
 }
-const mintMcpSession = (): McpSession => {
+const mintMcpSession = (owner?: { userId: string; tenantId: string }): McpSession => {
   if (mcpSessions.size >= MCP_SESSION_CAP) {
     // Evict the oldest STREAMLESS session first: initialize needs no credential,
     // so a churn of bare inits must exhaust its own kind before it can terminate
@@ -306,13 +312,26 @@ const mintMcpSession = (): McpSession => {
       mcpSessions.delete(victim)
     }
   }
-  const session: McpSession = { id: randomUUID(), subscriptions: new Set() }
+  const session: McpSession = { id: randomUUID(), ...(owner ? { owner } : {}), subscriptions: new Set() }
   mcpSessions.set(session.id, session)
   return session
 }
 const mcpSessionOf = (req: IncomingMessage): McpSession | undefined => {
   const sid = headerValue(req.headers, 'mcp-session-id')
   return sid ? mcpSessions.get(sid) : undefined
+}
+const ownedMcpSession = (req: IncomingMessage): McpSession | undefined => {
+  const session = mcpSessionOf(req)
+  if (!session) return undefined
+  const identity = store.identity(req.headers)
+  if (session.owner) {
+    return identity.user.id === session.owner.userId && identity.tenant.id === session.owner.tenantId
+      ? session : undefined
+  }
+  if (identity.via !== 'default') {
+    session.owner = { userId: identity.user.id, tenantId: identity.tenant.id }
+  }
+  return session
 }
 
 // ── Resources & prompts (mirrors of the read surface, same wall) ─────────────
@@ -424,10 +443,27 @@ export function registerMcp(router: Router): void {
     const id: JsonRpcId = msg.id
 
     if (msg.method === 'initialize') {
+      // Bound session-mint churn when rate limiting is enabled (POST /mcp is
+      // exempt from outer router metering so tools/call is not double-charged).
+      const initLimit = Number(process.env.RATE_LIMIT_PER_MIN)
+      if (Number.isInteger(initLimit) && initLimit >= 1) {
+        const caller = store.identity(req.headers)
+        const remote = (req as { socket?: { remoteAddress?: string } }).socket?.remoteAddress ?? 'unknown'
+        const key = caller.via === 'default' ? `anon:${remote}` : caller.tenant.id
+        const rate = initLimiter.check(key, initLimit)
+        if (!rate.allowed) {
+          res.setHeader('Retry-After', String(Math.ceil(rate.retryAfterMs / 1000)))
+          return sendRpc(res, rpcError(id, -32001, 'Rate limit exceeded — retry shortly.'), 429)
+        }
+      }
       // Mint the session that carries subscriptions + the GET stream. POSTs
       // stay accepted without the id — leniency over ceremony; the id is only
       // REQUIRED where state genuinely lives (subscribe, the stream, DELETE).
-      const session = mintMcpSession()
+      const caller = store.identity(req.headers)
+      const owner = !gateRefusesStream(req) && caller.via !== 'default'
+        ? { userId: caller.user.id, tenantId: caller.tenant.id }
+        : undefined
+      const session = mintMcpSession(owner)
       res.setHeader('Mcp-Session-Id', session.id)
       return sendRpc(
         res,
@@ -473,14 +509,14 @@ export function registerMcp(router: Router): void {
       return sendRpc(res, rpcResult(id, { contents: [read.content] }))
     }
     if (msg.method === 'resources/subscribe' || msg.method === 'resources/unsubscribe') {
-      // A subscription is a standing read authorization for the stream — gate
-      // it exactly as the stream itself (anonymous must not arm a leak).
-      if (msg.method === 'resources/subscribe' && gateRefusesStream(req)) {
-        return sendRpc(res, rpcError(id, -32001, 'Sign in to subscribe (AUTH_GATE is on).'))
+      // Both subscribe and unsubscribe mutate a standing session's stream
+      // state — gate both identically to the stream itself and bind ownership.
+      if (gateRefusesStream(req)) {
+        return sendRpc(res, rpcError(id, -32001, 'Sign in to manage subscriptions (AUTH_GATE is on).'))
       }
-      const session = mcpSessionOf(req)
+      const session = ownedMcpSession(req)
       if (!session) {
-        return sendRpc(res, rpcError(id, -32600, 'Subscriptions need a session — initialize first and send Mcp-Session-Id.'))
+        return sendRpc(res, rpcError(id, -32600, 'Subscriptions need an owned session — initialize first and send Mcp-Session-Id.'))
       }
       const uri = msg.params?.uri
       if (typeof uri !== 'string' || !uri.startsWith(RESOURCE_SCHEME)) {
@@ -617,7 +653,7 @@ export function registerMcp(router: Router): void {
     if (gateRefusesStream(req)) return plain(res, 401, 'Sign in to open the event stream (AUTH_GATE is on).')
     const sid = headerValue(req.headers, 'mcp-session-id')
     if (!sid) return plain(res, 400, 'The stream needs a session: initialize first and send Mcp-Session-Id.')
-    const session = mcpSessions.get(sid)
+    const session = ownedMcpSession(req)
     if (!session) return plain(res, 404, 'Unknown or expired Mcp-Session-Id — initialize again.')
     session.closeStream?.() // one stream per session; a new one supersedes
     const visible = eventAudience(req.headers)
@@ -656,11 +692,12 @@ export function registerMcp(router: Router): void {
   }, formOnly('the MCP server-to-client event stream — a transport realization of live synchronization'))
 
   // End a session: subscriptions drop, its stream closes. Idempotent-ish: an
-  // unknown id is an honest 404 (initialize again), absence a 400.
+  // unknown or foreign-owned id is an honest 404, absence a 400, gated anon 401.
   router.delete('/mcp', ({ req, res }) => {
+    if (gateRefusesStream(req)) return plain(res, 401, 'Sign in to end an MCP session (AUTH_GATE is on).')
     const sid = headerValue(req.headers, 'mcp-session-id')
     if (!sid) return plain(res, 400, 'Send the Mcp-Session-Id of the session to terminate.')
-    const session = mcpSessions.get(sid)
+    const session = ownedMcpSession(req)
     if (!session) return plain(res, 404, 'Unknown or expired Mcp-Session-Id.')
     session.closeStream?.()
     mcpSessions.delete(sid)

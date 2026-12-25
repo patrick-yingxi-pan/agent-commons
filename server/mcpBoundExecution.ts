@@ -326,6 +326,9 @@ function createBoundMcpExecutionCore({
       }
       const result = { result: toolResult as McpToolResult }
       if (containsPrivateLiteral(result.result, privateLiterals)) return uncertain()
+      if (result.result.isError) {
+        return { status: 'failed', summary: 'The MCP server returned a tool error.', result: result.result }
+      }
       if (reviewedTool.outputSchema !== undefined) {
         if (result.result.structuredContent === undefined) return uncertain()
         const acceptedOutput = await validateMcpSchema(reviewedTool.outputSchema, { value: result.result.structuredContent }, {
@@ -333,9 +336,7 @@ function createBoundMcpExecutionCore({
         })
         if (!acceptedOutput.ok) return uncertain()
       }
-      return result.result.isError
-        ? { status: 'failed', summary: 'The MCP server returned a tool error.', result: result.result }
-        : { status: 'done', summary: 'The MCP tool completed.', result: result.result }
+      return { status: 'done', summary: 'The MCP tool completed.', result: result.result }
     } catch (error) {
       return resultReceived || (error instanceof McpToolCallError && error.mayHaveExecuted) ||
         (error instanceof McpStdioClientError && error.mayHaveExecuted) || hasContinuation

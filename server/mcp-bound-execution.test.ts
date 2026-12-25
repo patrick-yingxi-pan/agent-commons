@@ -370,3 +370,46 @@ test('session wrapper cannot retarget an approved call while credentials resolve
   assert.equal((await pending).status, 'failed')
   assert.equal(sent, false)
 })
+
+test('a tool error (isError: true) on an outputSchema tool settles as failed rather than uncertain', async () => {
+  const toolWithOutput = {
+    ...tool,
+    outputSchema: { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'] },
+  }
+  const outputHash = mcpToolSchemaHash(toolWithOutput)
+  const conn: PrivateMcpConnection = {
+    ...connection(),
+    inspection: {
+      protocolVersion: MCP_MODERN_VERSION,
+      cleanup: 'not-needed',
+      inspectedAt: 1,
+      tools: [toolWithOutput],
+      schemaAdmission: { version: 1, hashes: [outputHash] },
+    },
+  }
+  const store = {
+    privateMcpConnection: () => conn,
+    mcpConnection: (): McpConnectionView => ({
+      id: conn.id, label: conn.label, status: 'connected', revision: conn.revision,
+      authentication: conn.authentication, protocolVersion: MCP_MODERN_VERSION, inspectedAt: 1,
+      tools: [toolWithOutput], execution: 'approval-required', executableTools: ['search'],
+    }),
+    sessionContexts: () => [{ id: conn.id, type: 'mcp' as const, label: 'MCP', scope: '*' }],
+  }
+  const activity = {
+    id: 'call-is-error', tool: 'mcp__search__search', connector: 'Search MCP', connectorId: conn.id, kind: 'action' as const,
+    status: 'running' as const, decisionId: 'tool-activity-decision-000000000000000000000001', summary: 'Running', input: { q: 'otters' },
+    mcp: { connectionRevision: 3, toolName: 'search', schemaHash: outputHash },
+  }
+  const execute = createApprovedMcpExecutor({
+    runtimeConfiguration: () => runtime(),
+    call: async () => ({
+      result: { content: [{ type: 'text', text: 'upstream rejected query' }], isError: true },
+      cleanup: 'not-applicable',
+    }),
+  })
+  const outcome = await execute(store, 'session-a', 'tenant-a', activity)
+  assert.equal(outcome.status, 'failed')
+  assert.equal(outcome.result?.isError, true)
+  assert.equal(outcome.result?.content[0]?.type === 'text' ? outcome.result.content[0].text : '', 'upstream rejected query')
+})

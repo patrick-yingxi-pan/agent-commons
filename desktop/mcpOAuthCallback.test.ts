@@ -74,6 +74,16 @@ test('wrong host, browser-origin requests, body-bearing methods and unrelated pa
   } finally { flow.cancel() }
 })
 
+test('browser POST-to-302 redirects sending Origin: null complete authorization while non-null origins still fail', async () => {
+  const flow = await openMcpOAuthCallback(parameters())
+  try {
+    const valid = callback(flow)
+    assert.equal((await send(valid, { headers: { Origin: 'https://attacker.example' } })).status, 400)
+    assert.equal((await send(valid, { headers: { Origin: 'null' } })).status, 200)
+    assert.equal(new URLSearchParams((await flow.result).body).get('code'), 'private-code')
+  } finally { flow.cancel() }
+})
+
 test('issuer mismatch and authorization denial fail closed without reflecting remote prose', async () => {
   for (const mismatch of [true, false]) {
     const flow = await openMcpOAuthCallback(parameters())

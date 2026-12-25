@@ -222,3 +222,19 @@ test('a fulfilled legacy tool response wins a queued caller abort without cancel
   assert.equal(result.cleanup, 'unconfirmed')
   assert.deepEqual(methods, ['server/discover', 'initialize', 'notifications/initialized', 'tools/call'])
 })
+
+test('HTTP 200 JSON-RPC -32601 on server/discover falls back to legacy initialize', async () => {
+  const methods: string[] = []
+  const call = createMcpToolSession({ post: async (_endpoint, message) => {
+    methods.push(message?.method ?? 'DELETE')
+    if (message?.method === 'server/discover') {
+      return { status: 200, message: { jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'Method not found' } } }
+    }
+    const handshake = legacyHandshake(message)
+    if (handshake) return handshake
+    return { status: 200, message: { jsonrpc: '2.0', id: message.id, result: { content: [{ type: 'text', text: 'ok-via-200-fallback' }] } } }
+  } })
+  const result = await call('https://example.com/mcp', invocation, { scope: 'public' })
+  assert.equal(result.result.content[0].text, 'ok-via-200-fallback')
+  assert.deepEqual(methods, ['server/discover', 'initialize', 'notifications/initialized', 'tools/call', 'DELETE'])
+})
