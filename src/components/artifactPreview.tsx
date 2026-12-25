@@ -18,7 +18,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import type { ArtifactKind } from '../types'
-import type { ArtifactItem } from '../data/cowork'
+import type { ArtifactItem } from '../../contract/cowork'
 import type { ArtifactContent, DocBlock } from '../types'
 import type { ArtifactHistoryBody } from '../../contract/artifactHistory.ts'
 import type { EditableArtifactBody } from '../../contract/artifactEditing.ts'

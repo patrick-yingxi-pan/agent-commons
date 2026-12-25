@@ -17,19 +17,19 @@
  *
  *  See [[recents]] (MRU list) and [[known]] (Connected set). */
 import type { AddedContext } from '../types'
-import { GITHUB_REPO_OPTIONS, LOCAL_REPO_OPTIONS } from '../data/contextOptions'
+import { peekContextCatalog } from '../api/contextCatalog'
 import { pushRecent } from './recents'
 import { folderRecentId } from './folderShortcut'
 export { folderRecentId } from './folderShortcut'
 
-/** Recover a repo's catalog id from the attached context. Local repos are keyed
- *  by working-tree path, GitHub repos by remote — each unique within its origin,
- *  so the lookup is unambiguous even when a local clone and a GitHub repo share a
- *  remote. */
+/** Recover a repo's catalog id from the attached context using the live
+ *  backend-served context catalog (never a bundled backend fixture). */
 function repoCatalogId(ctx: Extract<AddedContext, { kind: 'repo' }>): string | undefined {
+  const catalog = peekContextCatalog()
+  if (!catalog) return undefined
   return ctx.origin === 'local'
-    ? LOCAL_REPO_OPTIONS.find((r) => r.path === ctx.path)?.id
-    : GITHUB_REPO_OPTIONS.find((r) => r.remote === ctx.remote)?.id
+    ? catalog.repos.find((r) => r.origin === 'local' && r.path === ctx.path)?.id
+    : catalog.repos.find((r) => r.origin === 'github' && r.remote === ctx.remote)?.id
 }
 
 /** Promote a freshly-attached context into its shortcut list. Idempotent and

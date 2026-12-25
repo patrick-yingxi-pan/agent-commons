@@ -84,6 +84,15 @@ test('web is auth-gated, remote-capability, Secure-cookie, and SQLite by default
   assert.equal(resolved.MODEL_INLINE, '0')
   assert.equal(resolved.CONNECTOR_RUNTIME, 'unconfigured')
   assert.equal(resolved.CORS_ORIGIN, 'https://app.example')
+  assert.equal(resolved.RATE_LIMIT_PER_MIN, '120')
+  assert.equal(
+    resolveRuntimeProfile(
+      'web',
+      { AUTH_SECRET: 'a-production-secret-that-is-long-enough', CORS_ORIGIN: 'https://app.example', RATE_LIMIT_PER_MIN: '300' },
+      () => generated,
+    ).RATE_LIMIT_PER_MIN,
+    '300',
+  )
 })
 
 test('the release commands enter through the profile launcher before server evaluation', () => {

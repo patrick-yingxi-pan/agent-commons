@@ -42,7 +42,18 @@ export function registerTaskPartnerRoutes(router: Router, accountMatches: (req: 
       const i = current(ctx)
       if (i.p.applicationId) {
         const { viewer } = registry.application(i.actor, i.env, i.p.applicationId)
-        if (path === app + '/decisions' ? !viewer?.canReview : !viewer?.canManage) {
+        const revokingKey =
+          path === app + '/keys' &&
+          body !== null &&
+          typeof body === 'object' &&
+          !Array.isArray(body) &&
+          (body as { action?: unknown }).action === 'revoke'
+        const allowed = path === app + '/decisions'
+          ? !!viewer?.canReview
+          : revokingKey
+            ? !!(viewer?.canManage || viewer?.canReview)
+            : !!viewer?.canManage
+        if (!allowed) {
           return fail(403, 'forbidden', 'Your account cannot perform this action on the application.')
         }
       }

@@ -14,7 +14,8 @@ type EndpointConfig = { protocol?: string; baseURL?: string; apiKeyEnv?: string;
 function loopback(url: string): boolean {
   try {
     const host = new URL(url).hostname
-    return host === '127.0.0.1' || host === 'localhost' || host === '0.0.0.0' || host === '::1'
+    const bare = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host
+    return bare === '127.0.0.1' || bare === 'localhost' || bare === '0.0.0.0' || bare === '::1'
   } catch {
     return false
   }

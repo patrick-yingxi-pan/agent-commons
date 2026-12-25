@@ -6,8 +6,9 @@
  *  can be unit-tested. */
 import type { AddedContext, Connector } from '../../contract/entities.ts'
 import type { ProjectContext } from '../../contract/cowork.ts'
+import type { ContextCatalog } from '../../contract/contexts.ts'
 import type { ChipTone } from './capabilities'
-import { CONNECTOR_OPTIONS, MCP_OPTIONS } from '../data/contextOptions.ts'
+import { peekContextCatalog } from '../api/contextCatalog.ts'
 
 /** ProjectContext.kind → the shared chip palette tone (lib/capabilities), so a
  *  project's scoped context reads with the same per-type tint as a session's. */
@@ -53,16 +54,19 @@ export function addedToProjectContexts(ctx: AddedContext): ProjectContext[] {
  *  `MCP server` meta that `addedToProjectContexts` stamps. Repos / folders / files
  *  aren't reverse-mapped; re-adding one is a harmless label-dedup no-op, so the
  *  picker just won't pre-tick them. */
-export function contextsToConnectors(contexts: ProjectContext[]): Connector[] {
+export function contextsToConnectors(
+  contexts: ProjectContext[],
+  catalog: Pick<ContextCatalog, 'connectors' | 'mcp'> | undefined = peekContextCatalog(),
+): Connector[] {
   const out: Connector[] = []
   for (const c of contexts) {
     if (c.kind !== 'connector') continue
     if (c.meta === 'MCP server') {
       const sourceId = c.source?.kind === 'mcp' ? c.source.id : undefined
-      const opt = sourceId === undefined ? MCP_OPTIONS.find((o) => o.label === c.label) : undefined
+      const opt = sourceId === undefined ? catalog?.mcp.find((o) => o.label === c.label) : undefined
       out.push({ id: sourceId ?? `mcp-${opt?.id ?? c.label}`, label: c.label, kind: 'mcp' })
     } else {
-      const opt = CONNECTOR_OPTIONS.find((o) => o.label === c.label)
+      const opt = catalog?.connectors.find((o) => o.label === c.label)
       out.push({ id: opt?.id ?? c.label, label: c.label, kind: opt?.kind ?? 'connector' })
     }
   }

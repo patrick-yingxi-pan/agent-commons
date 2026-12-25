@@ -13,12 +13,14 @@ export class EndpointHttpError extends Error {
   readonly status: number
   readonly quotaExceeded: boolean
   readonly retryWaitUnfulfilled: boolean
-  constructor(status: number, details: { quotaExceeded?: boolean; retryWaitUnfulfilled?: boolean } = {}) {
+  readonly unsupportedEncryptedInclude: boolean
+  constructor(status: number, details: { quotaExceeded?: boolean; retryWaitUnfulfilled?: boolean; unsupportedEncryptedInclude?: boolean } = {}) {
     // Never retain provider bodies, private URLs or credentials in diagnostics.
     super(`The model endpoint returned HTTP ${status}.`)
     this.status = status
     this.quotaExceeded = details.quotaExceeded === true
     this.retryWaitUnfulfilled = details.retryWaitUnfulfilled === true
+    this.unsupportedEncryptedInclude = details.unsupportedEncryptedInclude === true
   }
 }
 
@@ -113,11 +115,46 @@ async function quotaKind(response: Response, signal: AbortSignal): Promise<'quot
   }
 }
 
+/** Bounded inspection for HTTP 400 rejecting `include: ['reasoning.encrypted_content']`
+ * on non-reasoning Responses models. Never retains or logs body text. */
+async function rejectsEncryptedInclude(response: Response, signal: AbortSignal): Promise<boolean> {
+  if (!response.body) return false
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder('utf-8', { fatal: false })
+  let bytes = 0, text = ''
+  try {
+    for (;;) {
+      const { value, done } = await withinSignal(reader.read(), signal)
+      if (done) break
+      bytes += value.byteLength
+      if (bytes > MAX_ERROR_BYTES) return false
+      text += decoder.decode(value, { stream: true })
+    }
+    text += decoder.decode()
+    if (!text.trim()) return false
+    const payload: unknown = JSON.parse(text)
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false
+    const error = (payload as Record<string, unknown>).error
+    if (!error || typeof error !== 'object' || Array.isArray(error)) return false
+    const { message, param } = error as Record<string, unknown>
+    return (typeof param === 'string' && /include|encrypted_content/i.test(param)) ||
+      (typeof message === 'string' && /encrypted_content|encrypted content/i.test(message))
+  } catch {
+    if (signal.aborted) throw aborted(signal)
+    return false
+  } finally {
+    const cancelled = reader.cancel().catch(() => {})
+    try { if (!signal.aborted) await withinSignal(cancelled, signal) }
+    finally { reader.releaseLock() }
+  }
+}
+
 export async function fetchEndpointWithRetry(
   url: string,
   init: RequestInit & { signal: AbortSignal },
   fetcher: typeof fetch,
   maxRetries: number,
+  options: { inspectEncryptedInclude?: boolean } = {},
 ): Promise<Response> {
   const { signal } = init
   if (signal.aborted) throw aborted(signal)
@@ -143,13 +180,19 @@ export async function fetchEndpointWithRetry(
     const minimum = retryMinimum(response.headers)
     try {
       const kind = response.status === 429 ? await quotaKind(response, signal) : 'other'
-      if (response.status !== 429) await withinSignal(response.body?.cancel().catch(() => {}) ?? Promise.resolve(), signal)
-      const retryable = kind === 'other' && response.headers.get('x-should-retry') !== 'false'
-        && ([408, 409, 429].includes(response.status) || response.status >= 500)
+      const unsupportedEncryptedInclude = response.status === 400 && options.inspectEncryptedInclude === true
+        ? await rejectsEncryptedInclude(response, signal) : false
+      if (response.status !== 429 && !(response.status === 400 && options.inspectEncryptedInclude === true)) {
+        await withinSignal(response.body?.cancel().catch(() => {}) ?? Promise.resolve(), signal)
+      }
+      const waitApplicable = kind === 'other' && ([408, 409, 429].includes(response.status) || response.status >= 500)
+      const retryable = waitApplicable && response.headers.get('x-should-retry') !== 'false'
       const delay = retryDelay(minimum, attempt)
       if (!retryable || attempt >= retries || delay === undefined) {
         throw new EndpointHttpError(response.status, {
-          quotaExceeded: kind === 'quota', retryWaitUnfulfilled: (minimum ?? 0) > 0,
+          quotaExceeded: kind === 'quota',
+          retryWaitUnfulfilled: waitApplicable && (minimum ?? 0) > 0,
+          unsupportedEncryptedInclude,
         })
       }
       await wait(delay, signal)

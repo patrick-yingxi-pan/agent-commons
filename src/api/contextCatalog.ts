@@ -1,5 +1,5 @@
 import type { ContextCatalog } from '../../contract/contexts.ts'
-import { invalidate, useQuery } from './cache.ts'
+import { invalidate, peek, useQuery } from './cache.ts'
 import { apiGet } from './client.ts'
 import { keys, paths } from './keys.ts'
 
@@ -13,5 +13,7 @@ export function useContextCatalog(enabled = true) {
   const query = useQuery(keys.contextCatalog, readContextCatalog, enabled)
   return { ...query, data: query.status === 'success' ? query.data : undefined }
 }
+
+export const peekContextCatalog = (): ContextCatalog | undefined => peek<ContextCatalog>(keys.contextCatalog)
 
 export const retryContextCatalog = () => invalidate(keys.contextCatalog)

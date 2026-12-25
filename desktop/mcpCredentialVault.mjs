@@ -149,10 +149,10 @@ const REAL_FS_API = {
   },
 }
 
-async function loadState(filePath, fsApi) {
+async function loadState(filePath, fsApi, platform = process.platform) {
   let handle
   try {
-    handle = await fsApi.open(filePath, constants.O_RDONLY | constants.O_NOFOLLOW)
+    handle = await fsApi.open(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
   } catch (error) {
     if (error?.code === 'ENOENT') return emptyState()
     if (error?.code === 'ELOOP') fail('The MCP credential vault file is not a private regular file.')
@@ -160,7 +160,9 @@ async function loadState(filePath, fsApi) {
   }
   try {
     const info = await handle.stat()
-    if (!info.isFile() || (info.mode & 0o077) !== 0) fail('The MCP credential vault file is not a private regular file.')
+    if (!info.isFile() || (platform !== 'win32' && (info.mode & 0o077) !== 0)) {
+      fail('The MCP credential vault file is not a private regular file.')
+    }
     if (info.size > MAX_STATE_BYTES) fail('The MCP credential vault file exceeds its size limit.')
     const bytes = Buffer.alloc(info.size)
     let offset = 0
@@ -177,12 +179,12 @@ async function loadState(filePath, fsApi) {
   }
 }
 
-async function saveState(filePath, state, fsApi, beforePublish) {
+async function saveState(filePath, state, fsApi, beforePublish, platform = process.platform) {
   const directory = dirname(filePath)
   await fsApi.mkdir(directory, { recursive: true, mode: 0o700 })
   const directoryInfo = await fsApi.lstat(directory)
   if (!directoryInfo.isDirectory() || directoryInfo.isSymbolicLink()) fail('The MCP credential vault directory is invalid.')
-  await fsApi.chmod(directory, 0o700)
+  if (platform !== 'win32') await fsApi.chmod(directory, 0o700)
   const temporary = `${filePath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
   const serialized = `${JSON.stringify(state, null, 2)}\n`
   if (Buffer.byteLength(serialized, 'utf8') > MAX_STATE_BYTES) fail('The MCP credential vault file exceeds its size limit.')
@@ -193,7 +195,7 @@ async function saveState(filePath, state, fsApi, beforePublish) {
     beforePublish()
     await fsApi.rename(temporary, filePath)
     published = true
-    await fsApi.syncDirectory(directory)
+    if (platform !== 'win32') await fsApi.syncDirectory(directory)
   } catch (error) {
     await fsApi.unlink(temporary).catch(() => {})
     if (published) {
@@ -257,12 +259,12 @@ async function decryptPayload(decrypt, reference, expectedBinding, ciphertext) {
   return { binding: payloadBinding, secret: payload.secret }
 }
 
-export async function openMcpCredentialVault({ filePath, encrypt, decrypt, now = () => Date.now(), random = randomBytes, fsApi: injectedFsApi }) {
+export async function openMcpCredentialVault({ filePath, encrypt, decrypt, now = () => Date.now(), random = randomBytes, fsApi: injectedFsApi, platform = process.platform }) {
   if (typeof filePath !== 'string' || filePath.length === 0 || typeof encrypt !== 'function' || typeof decrypt !== 'function') {
     fail('MCP credential vault storage and encryption are required.')
   }
   const fsApi = { ...REAL_FS_API, ...(injectedFsApi ?? {}) }
-  let state = await loadState(filePath, fsApi)
+  let state = await loadState(filePath, fsApi, platform)
   let mutationQueue = Promise.resolve()
   let unavailable = false
 
@@ -273,7 +275,7 @@ export async function openMcpCredentialVault({ filePath, encrypt, decrypt, now =
       const result = await mutation(next)
       beforePublish()
       try {
-        await saveState(filePath, next, fsApi, beforePublish)
+        await saveState(filePath, next, fsApi, beforePublish, platform)
       } catch (error) {
         if (error?.mcpCredentialPublished) unavailable = true
         throw error

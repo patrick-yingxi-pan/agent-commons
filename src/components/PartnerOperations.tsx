@@ -10,6 +10,7 @@ import { usePartnerAction } from '../controller/usePartnerAction'
 import { SECONDARY_BUTTON_CLASS, PAGE_ACTION_BUTTON_CLASS } from '../lib/button'
 import { PartnerField, PartnerGroup, PartnerNotice, PartnerSelect, PartnerQueryStatus } from './PartnerFields'
 import { PartnerPagination } from './PartnerFields'
+import { SITE_CUSTODIAN_ID } from '../../contract/taskPartnerWork'
 import type { PartnerObligation } from '../api/taskPartners'
 
 export function PartnerCredits({ canIssue }: { canIssue: boolean }) {
@@ -99,7 +100,7 @@ function RecoveryCase({ item, canOpen }: { item: PartnerObligation; canOpen: boo
           {item.asset.quantity} {item.asset.unit}
         </p>
       )}
-      {canOpen && !item.latestRecoveryId && (
+      {canOpen && item.state !== 'closed' && item.state !== 'in_recovery' && (
         <form
           className="my-2 space-y-2"
           onSubmit={(e) => {
@@ -224,7 +225,11 @@ export function PartnerObligations({ partnerId, canOpen }: { partnerId: string; 
       <PartnerQueryStatus query={read} retry={refreshPartnerRegistry} />
       {read.data?.items.length === 0 && <p className="text-[13px]">No outstanding obligations.</p>}
       {read.data?.items.map((item) => (
-        <RecoveryCase key={item.obligationId} item={item} canOpen={canOpen} />
+        <RecoveryCase
+          key={item.obligationId}
+          item={item}
+          canOpen={canOpen && partnerId !== SITE_CUSTODIAN_ID}
+        />
       ))}
       <PartnerPagination next={read.data?.nextCursor} cursors={cursors} set={setCursors} />
     </PartnerGroup>

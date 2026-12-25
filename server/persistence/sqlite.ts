@@ -1,19 +1,21 @@
 /** ── Embedded-SQLite persistence backend ─────────────────────────────────────
- *  The production design's "embedded SQLite on desktop" (F6 PD28) made real, with
- *  **zero new dependencies**: Node ships `node:sqlite` (`DatabaseSync`) in core, so
- *  the prototype's "few runtime dependencies" rule survives even as we move off the
- *  single JSON blob onto a real relational store.
+ *  Single-process embedded SQLite storage (`node:sqlite`, `DatabaseSync`) with
+ *  zero added npm dependencies.
  *
  *  Selected with `PERSIST_BACKEND=sqlite` (the default stays JSON, so existing runs
- *  and the in-memory test suite are unchanged). Storage shape, driven entirely off
- *  the shared `SLICE_KIND` manifest so it can't drift from `PersistedState`:
+ *  and the in-memory test suite are unchanged). Storage shape, driven off the
+ *  shared `SLICE_KIND` manifest so it can't drift from `PersistedState`:
  *    • `kv(key, json)`              — singleton slices + the `__slices__` manifest row,
  *    • `entities(slice, idx, …)`    — ordered list slices, one row per entity,
- *    • `map_entries(slice, key, …)` — `Map`-as-entries slices, one row per entry.
- *  Each value is stored as a JSON column for now; columns can be *promoted* out of
- *  JSON later via a forward-only migration (PD28) without a format break — that's why
- *  the schema is migration-managed from day one. Per-entity rows (vs one blob) are
- *  the point: real updates/deletes and a place to index by id as the store grows.
+ *    • `map_entries(slice, key, …)` — `Map`-as-entries slices, one row per entry,
+ *    • `image_assets(id, …)`        — diff-synced uploaded images and private originals,
+ *    • `partner_artifacts(id, …)`   — diff-synced Task Partner artifact payloads.
+ *  Large binary/base64 payloads in `image_assets` and `partner_artifacts` are
+ *  diff-synced in place so unchanged bytes are neither re-encoded nor rewritten on
+ *  ordinary saves. Remaining metadata slices are rewritten transactionally from
+ *  the in-memory store on each commit (single-process desktop architecture; not a
+ *  concurrent multi-writer relational database). Forward-only migrations manage
+ *  on-disk schema evolution.
  *
  *  `load()` returns null only for a database created by this backend on first boot;
  *  existing unreadable/incompatible state throws so it cannot be silently replaced.
@@ -32,9 +34,27 @@ import {
 import { migrateState } from './migrate.ts'
 import type { ImageSnapshot } from '../../contract/imageInput.ts'
 import type { ImageOriginal } from '../../contract/imageOriginal.ts'
+import type { PartnerWorkSnapshot } from '../taskPartners/taskStorage.ts'
+import type { StoredArtifact } from '../taskPartners/taskTerms.ts'
 type ImageContent = { image: ImageSnapshot; original?: ImageOriginal }
 const copyContent = (row: ImageContent): ImageContent => ({ image: { ...row.image }, ...(row.original ? { original: { ...row.original } } : {}) })
 const sameOriginal = (a?: ImageOriginal, b?: ImageOriginal) => a?.name === b?.name && a?.data === b?.data && a?.byteLength === b?.byteLength
+const copyPartnerArtifact = (a: StoredArtifact): StoredArtifact => ({
+  ref: { ...a.ref },
+  bytes: a.bytes,
+  ...(a.uploadedFor !== undefined ? { uploadedFor: a.uploadedFor } : {}),
+  created: a.created,
+})
+function samePartnerArtifact(a: StoredArtifact, b: StoredArtifact): boolean {
+  return (
+    a.bytes === b.bytes &&
+    a.created === b.created &&
+    a.uploadedFor === b.uploadedFor &&
+    a.ref.artifactId === b.ref.artifactId &&
+    a.ref.digest === b.ref.digest &&
+    a.ref.mediaType === b.ref.mediaType
+  )
+}
 
 function sameImage(a: ImageSnapshot, b: ImageSnapshot): boolean {
   return a.data === b.data && a.mimeType === b.mimeType && a.width === b.width && a.height === b.height && a.byteLength === b.byteLength
@@ -106,6 +126,16 @@ const MIGRATIONS: { version: number; sql: string }[] = [
     `,
   },
   { version: 3, sql: 'ALTER TABLE image_assets ADD COLUMN original_json TEXT;' },
+  {
+    version: 4,
+    sql: `
+      CREATE TABLE partner_artifacts (
+        id TEXT PRIMARY KEY,
+        json TEXT NOT NULL,
+        ord INTEGER NOT NULL
+      );
+    `,
+  },
 ]
 
 /** Best-effort id extraction for the `entities.entity_id` index column — populated
@@ -124,8 +154,10 @@ export class SqliteBackend implements PersistenceBackend {
   readonly #path: string
   readonly #freshAtOpen: boolean
   // The process owns this connection. Retain immutable content references so an
-  // ordinary small mutation need not reread/re-encode the entire image library.
+  // ordinary small mutation need not reread/re-encode the entire image or
+  // task-partner artifact library.
   #imageContent = new Map<string, ImageContent>()
+  #partnerArtifacts = new Map<string, StoredArtifact>()
 
   /** Opens (creating if absent) the database at `path` and brings its schema up to
    *  date. `path` defaults to `databaseFile()`; tests pass `':memory:'` or a temp
@@ -223,7 +255,21 @@ export class SqliteBackend implements PersistenceBackend {
         }
         if (kind === 'singleton') {
           const row = this.#db.prepare('SELECT json FROM kv WHERE key = ?').get(key)
-          if (row) result[key] = JSON.parse(String(row.json))
+          if (row) {
+            const parsed = JSON.parse(String(row.json))
+            if (key === 'partnerWork' && parsed && typeof parsed === 'object') {
+              const artifactRows = this.#db
+                .prepare('SELECT id, json FROM partner_artifacts ORDER BY ord')
+                .all()
+              if (artifactRows.length > 0) {
+                ;(parsed as PartnerWorkSnapshot).artifacts = artifactRows.map((r) => [
+                  String(r.id),
+                  JSON.parse(String(r.json)) as StoredArtifact,
+                ])
+              }
+            }
+            result[key] = parsed
+          }
         } else if (kind === 'array') {
           const rows = this.#db
             .prepare('SELECT json FROM entities WHERE slice = ? ORDER BY idx')
@@ -242,6 +288,14 @@ export class SqliteBackend implements PersistenceBackend {
       if (!migrated) throw new Error('store version is unsupported or has no migration path')
       if (!hasCorePersistedShape(migrated)) throw new Error('store snapshot is missing required core slices')
       this.#imageContent = new Map((migrated.imageAssets ?? []).map((row) => [row.id, copyContent(row)]))
+      const storedPartnerIds = new Set(
+        this.#db.prepare('SELECT id FROM partner_artifacts').all().map((r) => String(r.id)),
+      )
+      this.#partnerArtifacts = new Map(
+        (Array.isArray(migrated.partnerWork?.artifacts) ? migrated.partnerWork.artifacts : [])
+          .filter(([id]) => storedPartnerIds.has(id))
+          .map(([id, artifact]) => [id, copyPartnerArtifact(artifact)]),
+      )
       return migrated
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err)
@@ -294,13 +348,46 @@ export class SqliteBackend implements PersistenceBackend {
         else if (Number(old.ord) !== ord) reorderImage.run(ord, row.id)
         nextImageContent.set(row.id, copyContent(row))
       }
+      const desiredPartnerArtifacts: [string, StoredArtifact][] =
+        state.partnerWork && typeof state.partnerWork === 'object' && Array.isArray(state.partnerWork.artifacts)
+          ? state.partnerWork.artifacts
+          : []
+      const existingPartnerArtifacts = new Map(
+        this.#db.prepare('SELECT id, ord FROM partner_artifacts').all().map((r) => [String(r.id), r]),
+      )
+      const wantedPartnerArtifacts = new Set(desiredPartnerArtifacts.map(([id]) => id))
+      const removePartnerArtifact = this.#db.prepare('DELETE FROM partner_artifacts WHERE id = ?')
+      for (const id of existingPartnerArtifacts.keys()) {
+        if (!wantedPartnerArtifacts.has(id)) removePartnerArtifact.run(id)
+      }
+      const insertPartnerArtifact = this.#db.prepare('INSERT INTO partner_artifacts (id, json, ord) VALUES (?, ?, ?)')
+      const updatePartnerArtifact = this.#db.prepare('UPDATE partner_artifacts SET json = ?, ord = ? WHERE id = ?')
+      const reorderPartnerArtifact = this.#db.prepare('UPDATE partner_artifacts SET ord = ? WHERE id = ?')
+      const readPartnerArtifact = this.#db.prepare('SELECT json FROM partner_artifacts WHERE id = ?')
+      const nextPartnerArtifacts = new Map<string, StoredArtifact>()
+      for (const [ord, [id, artifact]] of desiredPartnerArtifacts.entries()) {
+        const old = existingPartnerArtifacts.get(id)
+        const stored = old && !this.#partnerArtifacts.has(id) ? readPartnerArtifact.get(id) : undefined
+        const prior = old
+          ? this.#partnerArtifacts.get(id) ?? (stored ? (JSON.parse(String(stored.json)) as StoredArtifact) : undefined)
+          : undefined
+        if (!old) insertPartnerArtifact.run(id, JSON.stringify(artifact), ord)
+        else if (!prior || !samePartnerArtifact(prior, artifact)) updatePartnerArtifact.run(JSON.stringify(artifact), ord, id)
+        else if (Number(old.ord) !== ord) reorderPartnerArtifact.run(ord, id)
+        nextPartnerArtifacts.set(id, copyPartnerArtifact(artifact))
+      }
+
       for (const key of present) {
         const kind = SLICE_KIND[key]
         const value = state[key]
         if (key === 'imageAssets') {
           continue
         } else if (kind === 'singleton') {
-          putKv.run(key, JSON.stringify(value))
+          if (key === 'partnerWork' && value && typeof value === 'object' && Array.isArray((value as PartnerWorkSnapshot).artifacts)) {
+            putKv.run(key, JSON.stringify({ ...(value as PartnerWorkSnapshot), artifacts: [] }))
+          } else {
+            putKv.run(key, JSON.stringify(value))
+          }
         } else if (kind === 'array') {
           ;(value as unknown[]).forEach((item, idx) => {
             putEntity.run(key, idx, idOf(item), JSON.stringify(item))
@@ -314,6 +401,7 @@ export class SqliteBackend implements PersistenceBackend {
 
       this.#db.exec('COMMIT')
       this.#imageContent = nextImageContent
+      this.#partnerArtifacts = nextPartnerArtifacts
     } catch (err) {
       try {
         this.#db.exec('ROLLBACK')

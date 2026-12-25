@@ -22,7 +22,8 @@ import { ProviderProbeError, validApiKeyEnv, PROVIDER_KEY_ENV_PREFIX, type Provi
 import { baseToolDefinitions, type ToolContext } from './model/tools.ts'
 import { deriveConnectorTools, EXTERNAL_CATALOG_LIMIT_MESSAGE, ROUTINE_MCP_UNAVAILABLE_MESSAGE, type RoutineMcpRuntime } from './model/connectorTools.ts'
 import { TOOL_RECEIPT_DATA_LABEL, TOOL_RECEIPT_SYSTEM_ADDITION } from './toolActivityHistory.ts'
-import { deriveApiTools, type ApiToolRuntime } from './model/apiTools.ts'
+import { deriveApiTools, apiMetaToolDefinitions, OPENAI_MAX_TOOLS, type ApiToolRuntime } from './model/apiTools.ts'
+import { assertModelEndpointEgress } from './model/endpointOutbound.ts'
 import { chunkText } from './model/replies.ts'
 import { positiveNumberEnv, nonNegativeIntEnv } from './env.ts'
 import { executeToolBatch, toolLoopLimits } from './toolExecution.ts'
@@ -151,8 +152,9 @@ function clientFor(config: ProviderConfig = {}, maxRetries = MODEL_MAX_RETRIES):
     // Observe only headers from actual generation requests. No extra calls, body
     // duplication or prompt retention. A rotated credential fences late reports.
     const observedFetch: typeof fetch = async (input, init) => {
-      const response = await fetch(input, { ...init, redirect: 'error' })
       const requestURL = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      await assertModelEndpointEgress(requestURL)
+      const response = await fetch(input, { ...init, redirect: 'error' })
       if (init?.method?.toUpperCase() === 'POST' && /\/(messages|responses)$/.test(new URL(requestURL).pathname)) {
         providerUsage.observeHeaders(observedConfig, response.headers, observationKey)
       }
@@ -337,7 +339,11 @@ export async function fetchUnregisteredProviderModels(config: DiscoverProviderMo
       !validApiKeyEnv(config.apiKeyEnv)) return undefined
     const declared = config.apiKeyEnv ? process.env[config.apiKeyEnv] : undefined
     if (config.apiKeyEnv && !declared?.trim()) return undefined
-    const fetcher: typeof fetch = (input, init) => fetch(input, { ...init, redirect: 'error' })
+    const fetcher: typeof fetch = async (input, init) => {
+      const requestURL = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      await assertModelEndpointEgress(requestURL)
+      return fetch(input, { ...init, redirect: 'error' })
+    }
     const client = config.protocol === 'openai-responses'
       ? openaiResponsesClient(config.baseURL, declared ?? 'mock-no-key-needed', fetcher, 0)
       : anthropicMessagesClient(config.baseURL, declared ?? 'mock-no-key-needed', fetcher, 0)
@@ -640,7 +646,7 @@ export async function generateCommissionMcpArguments(
       max_tokens: 4_096,
       system: frozen.system,
       messages: [{ role: 'user', content: frozen.prompt }],
-    }, { signal })
+    }, { signal: withDeadline(signal) })
   } catch (cause) {
     throw new CommissionMcpPreparationTransportError({ cause })
   }
@@ -685,7 +691,7 @@ export async function generateAgentRequestArguments(
       max_tokens: PROXY_ARGUMENT_PREPARATION_MAX_OUTPUT_TOKENS,
       system: frozen.system,
       messages: [{ role: 'user', content: frozen.prompt }],
-    }, { signal })
+    }, { signal: withDeadline(signal) })
   } catch (cause) {
     throw new ProxyArgumentPreparationTransportError({ cause })
   }
@@ -716,7 +722,7 @@ export async function generateAgentRequestReply(
     response = await clientFor(provider, 0).messages.create({ model: provider.model ?? MODEL,
       max_tokens: PROXY_REPLY_PREPARATION_MAX_OUTPUT_TOKENS, system: frozen.system,
       messages: [{ role: 'user', content: frozen.prompt }],
-    }, { signal })
+    }, { signal: withDeadline(signal) })
   } catch (cause) { throw new ProxyReplyPreparationTransportError({ cause }) }
   let normalizedUsage
   try {
@@ -791,7 +797,13 @@ export async function generateReply(
   const routineArtifactDefs = execution.routineArtifact
     ? [routineArtifactToolDefinition(execution.routineArtifact)]
     : []
-  const tools = supportsTools ? [...agentTools, ...routineArtifactDefs, ...connectorDefs, ...apiDefs] : []
+  const rawTools = supportsTools ? [...agentTools, ...routineArtifactDefs, ...connectorDefs, ...apiDefs] : []
+  // OpenAI Responses enforces a 128-tool cap per request. When the derived
+  // catalog pushes the turn above that ceiling, fold generated api__* tools
+  // behind api__catalog + api__call while keeping curated/MCP tools top-level.
+  const tools = supportsTools && provider.protocol === 'openai-responses' && rawTools.length > OPENAI_MAX_TOOLS && apiDefs.length > 0
+    ? [...agentTools, ...routineArtifactDefs, ...connectorDefs, ...apiMetaToolDefinitions()]
+    : rawTools
   const toolsParam = supportsTools ? { tools } : {}
   const userContent: Anthropic.MessageParam['content'] = input.images?.length
     ? [...input.images.map((image) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: image.mimeType, data: image.data } })), { type: 'text', text: input.userText }]

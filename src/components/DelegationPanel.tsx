@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Plus, Pencil, X } from 'lucide-react'
-import type { Project } from '../data/cowork'
+import type { Project } from '../../contract/cowork'
 import { useAgents, useDelegations, useMe } from '../api'
 import { enqueueDelegationCreation, isDelegationCreationHeld, useDelegationCreationStatus } from '../controller/delegationCreationMutations.ts'
 import {

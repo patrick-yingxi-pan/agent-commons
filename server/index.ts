@@ -210,8 +210,14 @@ server.listen(PORT, HOST, () => {
   // MODEL_INLINE=0 and therefore require an explicitly configured endpoint; a
   // direct server boot can make the same choice. The backend reaches either
   // endpoint over HTTP through the Anthropic SDK (see server/generate.ts).
-  const baseUrl = process.env.ANTHROPIC_BASE_URL
-  const usingMockModel = !baseUrl || /\/\/(127\.0\.0\.1|localhost|0\.0\.0\.0)/.test(baseUrl)
+  const baseUrl = process.env.ANTHROPIC_BASE_URL?.trim()
+  const usingMockModel = !baseUrl || (() => {
+    try {
+      const host = new URL(baseUrl).hostname
+      const bare = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host
+      return bare === '127.0.0.1' || bare === 'localhost' || bare === '0.0.0.0' || bare === '::1'
+    } catch { return false }
+  })()
   if (usingMockModel && process.env.MODEL_INLINE !== '0') startModelServer()
   // Reclaim any execution-aware run left in-flight by the previous process
   // before the cadence producer admits new work.

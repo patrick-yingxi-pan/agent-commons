@@ -1,6 +1,9 @@
 import { randomBytes } from 'node:crypto'
-import { chmod, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { chmod, lstat, mkdir, open, rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
+
+const MAX_STATE_BYTES = 512 * 1024
 import {
   DESKTOP_CREDENTIAL_PREFIX,
   isDesktopCredentialReference,
@@ -52,22 +55,56 @@ function parseState(raw) {
   return parsed
 }
 
-async function loadState(filePath) {
+async function loadState(filePath, platform = process.platform) {
+  let handle
   try {
-    return parseState(await readFile(filePath, 'utf8'))
+    handle = await open(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
   } catch (error) {
     if (error?.code === 'ENOENT') return emptyState()
+    if (error?.code === 'ELOOP') throw new Error('The desktop credential vault is not a private regular file.')
     throw error
+  }
+  try {
+    const info = await handle.stat()
+    if (!info.isFile() || (platform !== 'win32' && (info.mode & 0o077) !== 0)) {
+      throw new Error('The desktop credential vault is not a private regular file.')
+    }
+    if (info.size > MAX_STATE_BYTES) throw new Error('The desktop credential vault exceeds its size limit.')
+    const bytes = Buffer.alloc(info.size)
+    let offset = 0
+    while (offset < bytes.length) {
+      const result = await handle.read(bytes, offset, bytes.length - offset, offset)
+      if (result.bytesRead === 0) throw new Error('The desktop credential vault could not be read safely.')
+      offset += result.bytesRead
+    }
+    return parseState(bytes.toString('utf8'))
+  } finally {
+    await handle.close()
   }
 }
 
-async function saveState(filePath, state) {
-  await mkdir(dirname(filePath), { recursive: true, mode: 0o700 })
+async function saveState(filePath, state, platform = process.platform) {
+  const directory = dirname(filePath)
+  await mkdir(directory, { recursive: true, mode: 0o700 })
+  const dirInfo = await lstat(directory)
+  if (!dirInfo.isDirectory() || dirInfo.isSymbolicLink()) {
+    throw new Error('The desktop credential vault directory is invalid.')
+  }
+  const serialized = `${JSON.stringify(state, null, 2)}\n`
+  if (Buffer.byteLength(serialized, 'utf8') > MAX_STATE_BYTES) {
+    throw new Error('The desktop credential vault exceeds its size limit.')
+  }
   const temporary = `${filePath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
   try {
-    await writeFile(temporary, `${JSON.stringify(state, null, 2)}\n`, { encoding: 'utf8', mode: 0o600, flag: 'wx' })
+    await writeFile(temporary, serialized, { encoding: 'utf8', mode: 0o600, flag: 'wx' })
+    const handle = await open(temporary, 'r+')
+    try { await handle.sync() } finally { await handle.close() }
     await rename(temporary, filePath)
-    await chmod(filePath, 0o600)
+    if (platform !== 'win32') {
+      await chmod(filePath, 0o600)
+      const dirHandle = await open(directory, 'r')
+      try { await dirHandle.sync() } finally { await dirHandle.close() }
+    }
   } catch (error) {
     await unlink(temporary).catch(() => {})
     throw error

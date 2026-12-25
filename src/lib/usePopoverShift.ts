@@ -57,11 +57,24 @@ export function usePopoverShift<T extends HTMLElement = HTMLDivElement>(
       // Measure the natural anchored position, without a previous shift.
       el.style.transform = ''
       const r = el.getBoundingClientRect()
-      const dx = shiftIntoSpan(r.left, r.right, window.innerWidth)
-      const dy = shiftIntoSpan(r.top - top, r.bottom - top, height)
+      let dx = shiftIntoSpan(r.left, r.right, window.innerWidth)
+      let dy = shiftIntoSpan(r.top - top, r.bottom - top, height)
       if (dx || dy) {
         el.style.transform = `translate(${dx}px, ${dy}px)`
         placed = el.getBoundingClientRect()
+        // Shifting an anchored popover back inside the viewport can shrink an
+        // ancestor scroll container's scrollable overflow, clamping scrollTop
+        // upward and pushing the popover down past the bottom margin. Re-check
+        // the placed rect until it settles inside the span.
+        for (let pass = 0; pass < 3; pass++) {
+          const extraDx = shiftIntoSpan(placed.left, placed.right, window.innerWidth)
+          const extraDy = shiftIntoSpan(placed.top - top, placed.bottom - top, height)
+          if (!extraDx && !extraDy) break
+          dx += extraDx
+          dy += extraDy
+          el.style.transform = dx || dy ? `translate(${dx}px, ${dy}px)` : ''
+          placed = el.getBoundingClientRect()
+        }
       } else {
         placed = r
       }

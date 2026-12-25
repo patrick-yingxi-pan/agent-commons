@@ -62,6 +62,26 @@ test('preflight requires distinct HTTPS hosts, exact CORS, and separate recovery
   for (const id of ['private-settlement', 'private-incident, private-settlement', 'private-outsider', 'PRIVATE-INCIDENT']) {
     assert.equal(inspect({ ...configured, TASK_PARTNER_INCIDENT_OPERATORS: id }).recovery_roles, 'fail')
   }
+  assert.equal(
+    inspect({
+      ...configured,
+      MAINTAINERS: 'User-Incident, User-Settlement',
+      TASK_PARTNER_INCIDENT_OPERATORS: 'User-Incident',
+      TASK_PARTNER_SETTLEMENT_OPERATORS: 'User-Settlement',
+    }).recovery_roles,
+    'pass',
+    'mixed-case maintainer IDs matched verbatim in recovery roles must pass preflight',
+  )
+  assert.equal(
+    inspect({
+      ...configured,
+      MAINTAINERS: 'User-A, user-a',
+      TASK_PARTNER_INCIDENT_OPERATORS: 'User-A',
+      TASK_PARTNER_SETTLEMENT_OPERATORS: 'user-a',
+    }).recovery_roles,
+    'fail',
+    'case-colliding incident and settlement IDs must fail preflight',
+  )
   assert.equal(inspect({ ...configured, MAINTAINERS: 'private-email@example.com' }).maintainers, 'fail')
 })
 

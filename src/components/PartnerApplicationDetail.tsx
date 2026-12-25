@@ -253,41 +253,43 @@ function SigningKeys({ app }: { app: PartnerApplication }) {
           </button>
         </form>
       )}
-      {app.viewer?.canManage && (
+      {(app.viewer?.canManage || app.viewer?.canReview) && (
         <details>
-          <summary>Manage signing keys</summary>
-          <form
-            className="my-3 space-y-2"
-            onSubmit={(e) => {
-              e.preventDefault()
-              void action.run(
-                ['key', app.revision, keyJson],
-                (k) =>
-                  changePartnerKey(
-                    app.environment,
-                    app,
-                    { action: 'register', publicKey: parsePartnerKey(keyJson) },
-                    k,
-                  ),
-                () => setKeyJson(''),
-              )
-            }}
-          >
-            <PartnerField
-              label="Replacement public key (JWK)"
-              value={keyJson}
-              onChange={(e) => setKeyJson(e.target.value)}
-              required
-            />
-            <button
-              className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
-              disabled={action.pending}
+          <summary>{app.viewer?.canManage ? 'Manage signing keys' : 'Revoke signing key'}</summary>
+          {app.viewer?.canManage && (
+            <form
+              className="my-3 space-y-2"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void action.run(
+                  ['key', app.revision, keyJson],
+                  (k) =>
+                    changePartnerKey(
+                      app.environment,
+                      app,
+                      { action: 'register', publicKey: parsePartnerKey(keyJson) },
+                      k,
+                    ),
+                  () => setKeyJson(''),
+                )
+              }}
             >
-              Register and request proof
-            </button>
-          </form>
+              <PartnerField
+                label="Replacement public key (JWK)"
+                value={keyJson}
+                onChange={(e) => setKeyJson(e.target.value)}
+                required
+              />
+              <button
+                className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+                disabled={action.pending}
+              >
+                Register and request proof
+              </button>
+            </form>
+          )}
           <form
-            className="space-y-2"
+            className={app.viewer?.canManage ? 'space-y-2' : 'my-3 space-y-2'}
             onSubmit={(e) => {
               e.preventDefault()
               void action.run(

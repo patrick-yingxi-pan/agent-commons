@@ -20,6 +20,7 @@
  *  forms, and a product capability may be marked session-intrinsic when giving
  *  the model that route would mean recursion or self-consent. There is no
  *  model-private exclusion list to drift from the remote MCP or UI surfaces. */
+import { createHash } from 'node:crypto'
 import type { ToolActivity, ToolCardFamily } from '../../contract/index.ts'
 import { API_BASE_PATH } from '../../contract/index.ts'
 import type { ApiOperation } from '../apiSurface.ts'
@@ -27,6 +28,21 @@ import { API_BODY_EXAMPLES, pathFor } from '../apiSurface.ts'
 import type { InnerResponse } from '../http/dispatch.ts'
 
 export const API_TOOL_PREFIX = 'api__'
+/** Both Anthropic Messages and OpenAI Responses enforce a 64-character tool name cap. */
+export const MAX_API_TOOL_NAME_LENGTH = 64
+/** OpenAI Responses enforces at most 128 tools per request. */
+export const OPENAI_MAX_TOOLS = 128
+export const API_CATALOG_TOOL_NAME = 'api__catalog'
+export const API_DISPATCH_TOOL_NAME = 'api__call'
+
+/** Deterministic wire name bounded to 64 chars. Short names stay verbatim;
+ *  longer names keep a readable prefix plus a 10-hex SHA-256 suffix. */
+export function apiToolWireName(opName: string): string {
+  const raw = `${API_TOOL_PREFIX}${opName}`
+  if (raw.length <= MAX_API_TOOL_NAME_LENGTH) return raw
+  const hash = createHash('sha256').update(raw).digest('hex').slice(0, 10)
+  return `${raw.slice(0, MAX_API_TOOL_NAME_LENGTH - 11)}_${hash}`
+}
 
 /** POST tails that carry PROSE the user should review as content, not as a
  *  request shape — comments, proposals, sub-goals, invites. */
@@ -82,7 +98,7 @@ export function deriveApiTools(catalog: ApiOperation[]): DerivedApiTools {
   const byName = new Map<string, ApiOperation>()
   for (const op of catalog) {
     if (op.access.kind !== 'product' || op.access.session === 'intrinsic') continue
-    const name = `${API_TOOL_PREFIX}${op.name}`
+    const name = apiToolWireName(op.name)
     const properties: Record<string, unknown> = {}
     for (const p of op.params) properties[p] = { type: 'string', description: `Path parameter :${p} (a concrete id).` }
     properties.query = {
@@ -145,6 +161,41 @@ function withQuery(path: string, query: unknown): string {
   return qs ? `${path}?${qs}` : path
 }
 
+/** Compact two-tool facade used when a provider enforces a 128-tool cap
+ *  (OpenAI Responses). Preserves full ROOT-D2 capability reachability through
+ *  the exact same derived catalog and read-vs-proposal consent funnel. */
+export function apiMetaToolDefinitions(): ApiToolDef[] {
+  return [
+    {
+      name: API_CATALOG_TOOL_NAME,
+      description: 'Search and inspect available Workspace API operations (returns wire tool names, methods, paths, and parameter schemas to pass to api__call).',
+      input_schema: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'Optional case-insensitive substring filter over tool name, path, or summary.' },
+          method: { type: 'string', description: 'Optional HTTP method filter (GET, POST, PATCH, DELETE).' },
+          limit: { type: 'integer', description: 'Maximum matching operations to return (1–50, default 20).' },
+        },
+        required: [],
+      },
+    },
+    {
+      name: API_DISPATCH_TOOL_NAME,
+      description: 'Invoke any Workspace API operation listed by api__catalog. GET operations read immediately as the user; POST/PATCH/DELETE operations create an explicit user confirmation proposal without executing.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          tool: { type: 'string', description: 'Exact api__* tool name returned by api__catalog.' },
+          params: { type: 'object', description: 'Path parameters keyed by parameter name (e.g. { "id": "..." }).', additionalProperties: { type: 'string' } },
+          query: { type: 'object', description: 'Optional query-string parameters.', additionalProperties: { type: ['string', 'number', 'boolean'] } },
+          body: { type: 'object', description: 'Optional JSON request body for mutations.' },
+        },
+        required: ['tool'],
+      },
+    },
+  ]
+}
+
 /** Execute (read) or PROPOSE (mutation) one generated API tool call. Returns
  *  `undefined` when `name` isn't an api__ tool (caller falls through). `id` is
  *  the tool_use id — the stable handle the confirm/decline later addresses. */
@@ -155,7 +206,42 @@ export async function runApiTool(
   runtime: ApiToolRuntime,
 ): Promise<ApiToolOutcome | undefined> {
   if (!name.startsWith(API_TOOL_PREFIX)) return undefined
-  const { byName } = deriveApiTools(runtime.catalog)
+  const { definitions, byName } = deriveApiTools(runtime.catalog)
+  if (name === API_CATALOG_TOOL_NAME) {
+    const q = typeof input.query === 'string' ? input.query.trim().toLowerCase() : ''
+    const method = typeof input.method === 'string' ? input.method.trim().toUpperCase() : ''
+    const rawLimit = typeof input.limit === 'number' && Number.isFinite(input.limit) ? Math.floor(input.limit) : 20
+    const limit = Math.max(1, Math.min(50, rawLimit))
+    const matches = definitions.filter((def) => {
+      const op = byName.get(def.name)
+      if (!op) return false
+      if (method && op.method !== method) return false
+      if (!q) return true
+      return def.name.toLowerCase().includes(q) || op.pattern.toLowerCase().includes(q) || def.description.toLowerCase().includes(q)
+    })
+    const items = matches.slice(0, limit).map((def) => {
+      const op = byName.get(def.name)!
+      return { name: def.name, method: op.method, path: `${API_BASE_PATH}${op.pattern}`, description: def.description, input_schema: def.input_schema }
+    })
+    const text = JSON.stringify({ total: matches.length, returned: items.length, operations: items })
+    return {
+      content: text.length > MAX_READ_CONTENT ? `${text.slice(0, MAX_READ_CONTENT)}… (narrow query or lower limit)` : text,
+    }
+  }
+  if (name === API_DISPATCH_TOOL_NAME) {
+    const target = typeof input.tool === 'string' ? input.tool.trim() : ''
+    if (!target || target === API_CATALOG_TOOL_NAME || target === API_DISPATCH_TOOL_NAME) {
+      return { content: 'Pass an exact api__* tool name from api__catalog in `tool`.', isError: true }
+    }
+    const resolvedName = byName.has(target) ? target : apiToolWireName(target.startsWith(API_TOOL_PREFIX) ? target.slice(API_TOOL_PREFIX.length) : target)
+    const flattened: Record<string, unknown> = {}
+    if (input.params && typeof input.params === 'object' && !Array.isArray(input.params)) {
+      Object.assign(flattened, input.params as Record<string, unknown>)
+    }
+    if (input.query !== undefined) flattened.query = input.query
+    if (input.body !== undefined) flattened.body = input.body
+    return runApiTool(resolvedName, flattened, id, runtime)
+  }
   const op = byName.get(name)
   if (!op) return { content: `Tool '${name}' does not exist on this API.`, isError: true }
   for (const p of op.params) {

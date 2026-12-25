@@ -90,6 +90,8 @@ export async function packageDesktop({
   })))
   if (targetPlatform === 'darwin') {
     for (const artifact of artifacts) {
+      const profileAclPath = join(artifact, 'Agent Commons.app', 'Contents', 'Resources', 'profile-acl')
+      if (!existsSync(profileAclPath)) throw new Error('The packaged macOS profile ACL helper is missing.')
       const helperPath = join(artifact, 'Agent Commons.app', 'Contents', 'Resources', 'agent-commons-git-file')
       if (!existsSync(helperPath)) throw new Error('The packaged macOS Git file helper is missing.')
       const ocrPath = join(artifact, 'Agent Commons.app', 'Contents', 'Resources', 'agent-commons-image-ocr')

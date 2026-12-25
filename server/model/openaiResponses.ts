@@ -3,7 +3,7 @@
  * opaque Responses output stays in a WeakMap for lossless same-turn replay. */
 import type Anthropic from '@anthropic-ai/sdk'
 import { positiveNumberEnv } from '../env.ts'
-import { fetchEndpointWithRetry } from './endpointRequest.ts'
+import { EndpointHttpError, fetchEndpointWithRetry } from './endpointRequest.ts'
 export { EndpointHttpError, EndpointRetryWaitError } from './endpointRequest.ts'
 import { isAssistantTextItems, MAX_ASSISTANT_TEXT_ITEMS, type AssistantTextItem } from '../../contract/assistantTextItems.ts'
 
@@ -52,7 +52,7 @@ function parseJson(value: string): unknown {
 
 /** Do not change optional/recursive MCP schemas to satisfy strict mode. Their
  * exact schema remains the host's authority; Responses must not normalize it. */
-function requestBody(request: Request, stream: boolean): Json {
+function requestBody(request: Request, stream: boolean, omitEncryptedInclude = false): Json {
   const input: unknown[] = []
   for (const message of request.messages) {
     if (typeof message.content === 'string') {
@@ -98,9 +98,9 @@ function requestBody(request: Request, stream: boolean): Json {
     max_output_tokens: request.max_tokens,
     store: false,
     stream,
-    // Accepted by both older and newer Responses servers. Reasoning is opaque,
-    // never exposed as prose, persisted or converted to a system instruction.
-    include: ['reasoning.encrypted_content'],
+    // Accepted by reasoning-capable Responses servers; automatically omitted on
+    // models whose endpoint rejects `reasoning.encrypted_content` with HTTP 400.
+    ...(omitEncryptedInclude ? {} : { include: ['reasoning.encrypted_content'] }),
     ...(request.system ? { instructions: typeof request.system === 'string' ? request.system : request.system.map(b => b.text).join('\n\n') } : {}),
     ...(request.output_config?.effort ? { reasoning: { effort: request.output_config.effort } } : {}),
     ...(tools?.length ? { tools } : {}),
@@ -116,11 +116,20 @@ function normalize(value: unknown): EndpointMessage {
   let invalid = !Array.isArray(raw.output)
   const calls = new Set<string>()
   const output = Array.isArray(raw.output) ? raw.output : []
+  const statelessReplay: unknown[] = []
   for (const value of output) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) { invalid = true; continue }
     const item = value as Json
-    if (item.type === 'reasoning') continue
+    if (item.type === 'reasoning') {
+      // Under store:false, only reasoning items carrying encrypted_content can
+      // be replayed statelessly; bare server-side rs_* ids fail with HTTP 400.
+      if (typeof item.encrypted_content === 'string' && item.encrypted_content.length > 0) {
+        statelessReplay.push(item)
+      }
+      continue
+    }
     if (item.type === 'message' && item.role === 'assistant' && Array.isArray(item.content)) {
+      if (item.status !== undefined && item.status !== 'completed') invalid = true
       let text = ''
       if (Object.hasOwn(item, 'phase') && item.phase !== null && item.phase !== 'commentary' && item.phase !== 'final_answer') invalid = true
       for (const value of item.content) {
@@ -131,6 +140,7 @@ function normalize(value: unknown): EndpointMessage {
         else invalid = true
       }
       assistantTextItems.push({ text, ...(Object.hasOwn(item, 'phase') ? { phase: item.phase as AssistantTextItem['phase'] } : {}) })
+      statelessReplay.push(item)
     } else if (item.type === 'function_call') {
       try {
         const callId = string(item.call_id), name = string(item.name)
@@ -139,6 +149,7 @@ function normalize(value: unknown): EndpointMessage {
         const args: unknown = JSON.parse(item.arguments)
         object(args)
         content.push({ type: 'tool_use', id: callId, name, input: args, caller: { type: 'direct' } })
+        statelessReplay.push(item)
       } catch { invalid = true }
     } else invalid = true // never execute provider-hosted tools or unknown output
   }
@@ -153,7 +164,7 @@ function normalize(value: unknown): EndpointMessage {
   const stop: EndpointMessage['stop_reason'] = invalid || (raw.status !== 'completed' && !tokenLimited) ? null
     : tokenLimited ? 'max_tokens'
     : content.some(b => b.type === 'tool_use') ? 'tool_use' : 'end_turn'
-  replay.set(content, output)
+  replay.set(content, statelessReplay)
   return { id, role: 'assistant', content, assistantTextItems, stop_reason: stop, usage: {
     input_tokens: tokens(usage.input_tokens), output_tokens: tokens(usage.output_tokens),
   } }
@@ -208,25 +219,47 @@ class ResponsesStream {
   }
 }
 
+const modelsWithoutEncryptedInclude = new Set<string>()
+
 export function openaiResponsesClient(baseURL: string, key: string, fetcher: typeof fetch = fetch, maxRetries = 0) {
-  const request = async (path: string, body: Json | undefined, options: Options): Promise<Response> => {
-    // Callers own tighter operation deadlines. Otherwise use the same bounded
-    // default as generation; a tool-free call must not wait indefinitely either.
+  const normalizedBase = baseURL.replace(/\/+$/, '')
+  const request = async (
+    path: string,
+    body: Json | undefined,
+    options: Options,
+    inspectEncryptedInclude = false,
+  ): Promise<Response> => {
+    // Callers own tighter operation deadlines (generate.ts wraps caller abort
+    // signals with withDeadline). Otherwise use the bounded MODEL_TIMEOUT_MS.
     const signal = options.signal ?? AbortSignal.timeout(positiveNumberEnv(process.env.MODEL_TIMEOUT_MS, 60_000))
-    return fetchEndpointWithRetry(`${baseURL.replace(/\/+$/, '')}/${path}`, {
+    return fetchEndpointWithRetry(`${normalizedBase}/${path}`, {
       method: body ? 'POST' : 'GET', redirect: 'error', signal,
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       ...(body ? { body: JSON.stringify(body) } : {}),
-    }, fetcher, maxRetries)
+    }, fetcher, maxRetries, { inspectEncryptedInclude })
+  }
+  const requestResponses = async (body: Request, stream: boolean, options: Options): Promise<Response> => {
+    const modelKey = `${normalizedBase}\u0000${body.model}`
+    const omit = modelsWithoutEncryptedInclude.has(modelKey)
+    try {
+      return await request('responses', requestBody(body, stream, omit), options, !omit)
+    } catch (error) {
+      if (!omit && error instanceof EndpointHttpError && error.unsupportedEncryptedInclude) {
+        if (modelsWithoutEncryptedInclude.size >= 64) modelsWithoutEncryptedInclude.clear()
+        modelsWithoutEncryptedInclude.add(modelKey)
+        return request('responses', requestBody(body, stream, true), options, false)
+      }
+      throw error
+    }
   }
   return {
     messages: {
       async create(body: Request, options: Options = {}): Promise<EndpointMessage> {
-        return normalize(await json(await request('responses', requestBody(body, false), options)))
+        return normalize(await json(await requestResponses(body, false, options)))
       },
       stream(body: Request, options: Options = {}): ResponsesStream {
         return new ResponsesStream(async (start, delta) => {
-          const response = await request('responses', requestBody(body, true), options)
+          const response = await requestResponses(body, true, options)
           if (!response.headers.get('content-type')?.toLowerCase().includes('text/event-stream')) {
             await response.body?.cancel().catch(() => {})
             throw new EndpointResponseError('The model endpoint did not return a Responses stream.')

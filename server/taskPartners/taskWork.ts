@@ -494,13 +494,18 @@ export class PartnerWorkService {
         : 'rejected'
       s.acceptanceEvidence = { recordedAt: iso(this.now()) }
     } else if (rule?.kind === 'partner') {
-      this.enqueue(task, rule.partnerId, {
-        kind: 'verify',
-        submissionId: s.submissionId,
-        submission: ref,
-        rule: rule.rule,
-        inputs: [task.input],
-      })
+      if (task.status === 'published') {
+        s.verdict = 'pending'
+        this.enqueue(task, rule.partnerId, {
+          kind: 'verify',
+          submissionId: s.submissionId,
+          submission: ref,
+          rule: rule.rule,
+          inputs: [task.input],
+        })
+      }
+    } else {
+      s.verdict = 'open'
     }
     this.chooseWinner(task, s)
   }
@@ -626,7 +631,9 @@ export class PartnerWorkService {
     }
     if (purpose === 'receive' && t.terms.reward?.partnerId === partnerId) {
       const winner = t.submissions.find((s) => s.submissionId === t.winnerId)
-      if (!winner || winner.author !== who || t.funding !== 'held' || t.payoutCommand || this.recoveryOpen(t))
+      const payout = t.payoutCommand ? this.db.get('commands', t.payoutCommand)?.view : undefined
+      const payoutActive = !!payout && !(payout.action.kind === 'release' && payout.state === 'failed')
+      if (!winner || winner.author !== who || t.funding !== 'held' || payoutActive || this.recoveryOpen(t))
         fail(403, 'forbidden', 'An available earned award is required to select a destination.')
       if (Date.parse(t.terms.reward.holdUntil) <= this.now())
         conflict('The holder must reconcile the expired reservation before release.')
@@ -859,6 +866,40 @@ export class PartnerWorkService {
       return h.view
     })
   }
+  private supersedeHandoffs(taskId: string, kind: 'reserve' | 'receive', keepHandoffId?: string) {
+    for (const h of this.db.all('handoffs')) {
+      if (
+        h.view.taskId !== taskId ||
+        h.view.grant.kind !== kind ||
+        h.view.handoffId === keepHandoffId ||
+        !['started', 'exchanged', 'attested', 'confirmed'].includes(h.view.state)
+      )
+        continue
+      const live = this.db.edit('handoffs', h.view.handoffId)
+      live.view.state = 'withdrawn'
+      live.startCodeHash = ''
+    }
+  }
+  private markSubmissionUncertain(t: WorkTask, command: TaskPartnerCommand, reasonCode: string) {
+    const action = command.action
+    if (action.kind !== 'run' && action.kind !== 'verify') return
+    const submission = t.submissions.find((s) => s.submissionId === action.submissionId)
+    if (!submission) return
+    const issuer = this.evidenceIssuer(t, command.partnerId),
+      recordedAt = iso(this.now())
+    if (action.kind === 'run' && submission.provenance === 'pending') {
+      submission.provenance = 'failed'
+      submission.provenanceEvidence = {
+        issuer,
+        recordedAt,
+        shortfall: 'run_failed',
+        reasonCode,
+      }
+    } else if (action.kind === 'verify' && submission.verdict === 'pending') {
+      submission.acceptanceEvidence = { issuer, recordedAt, reasonCode }
+    }
+    if (submission.verdict === 'pending') submission.verdict = 'unavailable'
+  }
   decideHandoff(actor: WorkActor, env: PartnerEnvironment, key: string, raw: unknown) {
     const view = this.handoff(actor, env, key),
       row = fields(raw, ['decision', 'termsDigest'])
@@ -882,6 +923,9 @@ export class PartnerWorkService {
     return this.db.transaction(() => {
       const live = this.db.edit('handoffs', key)
       live.view.state = decision === 'confirm' ? 'confirmed' : decision === 'withdraw' ? 'withdrawn' : 'declined'
+      if (decision === 'confirm' && (live.view.grant.kind === 'reserve' || live.view.grant.kind === 'receive')) {
+        this.supersedeHandoffs(live.view.taskId, live.view.grant.kind, key)
+      }
       return live.view
     })
   }
@@ -892,6 +936,7 @@ export class PartnerWorkService {
     const t = this.db.edit('tasks', task.taskId)
     const grantRef = h.grantRef!
     if (grant.kind === 'reserve') {
+      this.supersedeHandoffs(task.taskId, 'reserve', h.view.handoffId)
       const cmd = this.enqueue(
         t,
         partnerId,
@@ -902,6 +947,7 @@ export class PartnerWorkService {
       this.fund(t, 'reserving')
       t.pinned[partnerId] = this.freezePartner(this.opts.directory.publicProfile(partnerId))
     } else if (grant.kind === 'receive') {
+      this.supersedeHandoffs(task.taskId, 'receive', h.view.handoffId)
       const cmd = this.enqueue(
         t,
         partnerId,
@@ -1081,6 +1127,7 @@ export class PartnerWorkService {
         const t = this.db.edit('tasks', c.taskId)
         if (c.action.kind === 'reserve' || c.action.kind === 'release' || c.action.kind === 'return')
           this.fund(t, 'uncertain')
+        else this.markSubmissionUncertain(t, live, 'command_expired')
         this.markObligation(t, live, 'effect_uncertain')
         count++
       }
@@ -1117,6 +1164,7 @@ export class PartnerWorkService {
     const lookup = (submissionId: string) => t.submissions.find((s) => s.submissionId === submissionId) ?? missing()
     if (outcome.kind === 'unknown') {
       if (action.kind === 'reserve' || action.kind === 'release' || action.kind === 'return') this.fund(t, 'uncertain')
+      else this.markSubmissionUncertain(t, command, outcome.reasonCode)
       this.markObligation(t, command, 'effect_uncertain')
       return
     }
@@ -1124,11 +1172,14 @@ export class PartnerWorkService {
       if (action.kind === 'reserve') {
         this.fund(t, 'awaiting')
         delete t.reserveCommand
+        this.supersedeHandoffs(command.taskId, 'reserve')
         this.markObligation(t, command, 'closed')
         delete t.obligationId
       } else if (action.kind === 'release' || action.kind === 'return') {
-        // Keep the original entitlement and hold intact for operations staff.
+        // Keep the original command reference for operator health/recovery while
+        // allowing the winner to authorize a fresh receive destination on failed release.
         this.fund(t, 'held')
+        if (action.kind === 'release') this.supersedeHandoffs(command.taskId, 'receive')
         this.markObligation(t, command, 'held')
       } else {
         const submission = lookup(action.submissionId),
