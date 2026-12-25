@@ -10,12 +10,18 @@ For suspected security vulnerabilities, follow the private reporting process in
 
 ## Licensing of contributions
 
-Agent Commons offers its original code under AGPLv3 only. Read
-[LICENSING.md](LICENSING.md) and [LICENSE](LICENSE) before contributing code or
-documentation.
+Agent Commons uses an **AGPLv3 + Anthropic/Claude exclusion license** — the
+standalone [Agent Commons Source-Available License v1.0](LICENSE)
+(`SEE LICENSE IN LICENSE`, not GNU AGPLv3). It provides AGPLv3-style network
+source-sharing copyleft for non-excluded parties, excludes Anthropic, PBC and
+its affiliates and products (including Claude) from all license rights, and
+propagates those restrictions to all forks and derivative works with automatic
+termination on violation. Read [LICENSING.md](LICENSING.md) and
+[LICENSE](LICENSE) before contributing code or documentation.
 
 By submitting a contribution, you agree to license your original contribution
-under AGPLv3 only (`AGPL-3.0-only`). Contributors retain their copyrights.
+under the Agent Commons Source-Available License v1.0
+(`SEE LICENSE IN LICENSE`). Contributors retain their copyrights.
 No separate contributor agreement or copyright assignment is required.
 No additional rights to relicense contributions under proprietary terms are
 requested.
@@ -25,8 +31,8 @@ authorization from your employer or another copyright holder. Disclose third-par
 code and its license, and preserve its notices. Third-party material retains its
 own terms; maintainers must review license compatibility before merging.
 
-This policy does not revoke rights already granted under separately executed
-agreements.
+This policy does not revoke rights already granted under earlier revisions or
+separately executed agreements.
 
 ## Development and review
 
