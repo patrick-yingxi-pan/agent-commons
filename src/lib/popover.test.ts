@@ -64,6 +64,8 @@ test('anchored popovers reserve live workspace space below shell recovery notice
   assert.match(hook, /el\.closest<HTMLElement>\('\[data-conversation-body\], \[data-popover-viewport\]'\)/)
   assert.match(hook, /Math\.max\(0, bounds\?\.top \?\? 0\)/)
   assert.match(hook, /shiftIntoSpan\(r\.top - top, r\.bottom - top, height\)/)
+  assert.match(hook, /shiftIntoSpan\(placed\.top - top, placed\.bottom - top, height\)/,
+    'scroll-container clamping after an upward transform is settled before recording placed')
   assert.match(hook, /if \(viewport\) ro\.observe\(viewport\)/,
     'pending/error/cleared banners change available height while the menu stays open')
 })
