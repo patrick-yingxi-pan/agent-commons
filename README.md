@@ -22,15 +22,27 @@ current workspace, task partner integrations and outstanding release evidence.
 
 ## License and contributions
 
-Copyright (c) 2026 Patrick Pan. Unless separately identified, Agent Commons is
-licensed under the [GNU Affero General Public License, version 3 only](LICENSE)
-(`AGPL-3.0-only`). Commercial use, including paid hosting, is allowed under the
-AGPL.
+**AGPLv3 + Anthropic/Claude exclusion license** — standalone source-available
+license ([Agent Commons Source-Available License v1.0](LICENSE),
+`SEE LICENSE IN LICENSE`).
 
-See [licensing](LICENSING.md) for the scope, source-sharing obligations, and
-third-party exclusions. Contributions are accepted under the same AGPLv3-only
-license, with contributors retaining their copyrights and no separate contributor
-agreement required. Read [Contributing](CONTRIBUTING.md) before submitting code.
+Copyright (c) 2026 Patrick Pan. Unless separately identified, Agent Commons is
+licensed under the [Agent Commons Source-Available License v1.0](LICENSE):
+effectively AGPLv3-style network copyleft for non-excluded parties, with
+Anthropic, PBC and its affiliates and products (including Claude) excluded from
+all license rights. These restrictions propagate to all forks and derivative
+works with automatic termination on violation. Commercial use, including paid
+hosting, is allowed for non-excluded parties under the license's source-sharing
+terms.
+
+Legally, this is a standalone custom source-available license — not GNU AGPLv3
+(`AGPL-3.0-only`) published by the Free Software Foundation and not an
+OSI-approved open-source license — because AGPLv3 Section 7 allows recipients
+to strip added restrictions. See [licensing](LICENSING.md) for the scope,
+exclusion, source-sharing obligations, and third-party exclusions. Contributions
+are accepted under the same license, with contributors retaining their
+copyrights and no separate contributor agreement required. Read
+[Contributing](CONTRIBUTING.md) before submitting code.
 
 Report suspected vulnerabilities through the private channel in the
 [security policy](SECURITY.md).

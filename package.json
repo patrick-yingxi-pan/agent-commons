@@ -7,7 +7,7 @@
   "main": "desktop/main.mjs",
   "description": "A collaboration platform for people and agents.",
   "author": "Agent Commons contributors",
-  "license": "AGPL-3.0-only",
+  "license": "SEE LICENSE IN LICENSE",
   "engines": {
     "node": ">=26"
   },

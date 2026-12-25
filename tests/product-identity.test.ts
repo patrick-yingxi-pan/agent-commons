@@ -34,29 +34,63 @@ const LEGACY = [
   /share this with Anthropic/i,
 ]
 
-test('AGPLv3 license text, metadata, and contribution policy stay aligned', () => {
+test('Source-available copyleft license text, metadata, and contribution policy stay aligned', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
   const lock = JSON.parse(readFileSync(join(ROOT, 'package-lock.json'), 'utf8'))
-  assert.equal(pkg.license, 'AGPL-3.0-only')
+  assert.equal(pkg.license, 'SEE LICENSE IN LICENSE')
   assert.equal(lock.packages[''].license, pkg.license)
-  // SPDX's verbatim AGPL-3.0-only text, with line endings normalized for Windows.
+  // Exact standalone license text, with line endings normalized for Windows.
   // This detects missing clauses or accidental edits to the legal instrument.
   const license = readFileSync(join(ROOT, 'LICENSE'), 'utf8').replaceAll('\r\n', '\n')
   assert.equal(createHash('sha256').update(license).digest('hex'),
-    'd8a6cc31abc16b6748c7a21f21611f5a1ec33f67d22ca23d7da1c19b95496bee')
+    '4a8b64b346193468569f022bf9cde8d0cd77abe6d56f99e05972876a336e8f60')
+  const normalizedLicense = license.replace(/\s+/g, ' ')
+  assert.match(normalizedLicense, /Agent Commons Source-Available License v1\.0/)
+  assert.match(normalizedLicense, /AGPLv3-Modeled Copyleft \+ Anthropic\/Claude Exclusion License/)
+  assert.match(normalizedLicense, /Effectively AGPLv3 \+ Anthropic\/Claude exclusion/)
+  assert.match(normalizedLicense, /standalone custom source-available license — not the GNU Affero General Public License/i)
+  assert.match(normalizedLicense, /Anthropic, PBC/)
+  assert.match(normalizedLicense, /Claude/)
+  assert.match(normalizedLicense, /Mandatory Propagation to All Forks and Derivative Works/)
+  assert.match(normalizedLicense, /Automatic Termination on Violation/)
+  assert.match(normalizedLicense, /Remote Network Interaction/)
+  assert.match(normalizedLicense, /Non-Severability of Section 3 and Section 5/)
+
   const notice = readFileSync(join(ROOT, 'LICENSING.md'), 'utf8')
+  const normalizedNotice = notice.replace(/\s+/g, ' ')
   assert.match(notice, /Copyright \(c\) 2026 Patrick Pan/)
-  assert.match(notice, /AGPL-3\.0-only/)
+  assert.match(notice, /## License: AGPLv3 \+ Anthropic\/Claude exclusion license/)
+  assert.match(notice, /Agent Commons Source-Available License v1\.0/)
+  assert.match(notice, /SEE LICENSE IN LICENSE/)
   assert.match(notice, /\]\(LICENSE\)/)
+  assert.match(normalizedNotice, /standalone custom source-available license — not the GNU Affero General Public License/i)
+  assert.match(normalizedNotice, /excludes Anthropic, PBC and its affiliates and products|Anthropic, PBC and its affiliates and products.*excluded/i)
+  assert.match(normalizedNotice, /propagate to all forks and derivative works/i)
+  assert.match(normalizedNotice, /terminate automatically and immediately on violation/i)
+  assert.match(normalizedNotice, /The project offers no separate proprietary licensing option\./)
+
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8')
+  const normalizedReadme = readme.replace(/\s+/g, ' ')
+  assert.match(readme, /\]\(LICENSE\)/)
   assert.match(readme, /\]\(LICENSING\.md\)/)
   assert.match(readme, /\]\(CONTRIBUTING\.md\)/)
+  assert.match(readme, /\*\*AGPLv3 \+ Anthropic\/Claude exclusion license\*\*/)
+  assert.match(normalizedReadme, /Agent Commons Source-Available License v1\.0/)
+  assert.match(normalizedReadme, /standalone custom source-available license — not GNU AGPLv3/i)
+  assert.match(normalizedReadme, /Commercial use, including paid hosting, is allowed for non-excluded parties under the license's source-sharing terms\./)
+  assert.match(normalizedReadme, /Anthropic, PBC and its affiliates and products.*excluded/i)
+  assert.doesNotMatch(normalizedReadme, /licensed under the \[GNU Affero General Public License|under AGPLv3 only/i,
+    'README.md must not claim Agent Commons is currently licensed under AGPLv3 only')
+
   const contributions = readFileSync(join(ROOT, 'CONTRIBUTING.md'), 'utf8').replace(/\s+/g, ' ')
-  assert.match(readme.replace(/\s+/g, ' '), /Commercial use, including paid hosting, is allowed under the AGPL\./)
-  assert.match(notice.replace(/\s+/g, ' '), /The project offers no separate proprietary licensing option\./)
-  assert.match(contributions, /By submitting a contribution, you agree to license your original contribution under AGPLv3 only \(`AGPL-3\.0-only`\)\./)
+  assert.match(contributions, /\*\*AGPLv3 \+ Anthropic\/Claude exclusion license\*\*/)
+  assert.match(contributions, /not GNU AGPLv3/i)
+  assert.match(contributions, /By submitting a contribution, you agree to license your original contribution under the Agent Commons Source-Available License v1\.0/)
   assert.match(contributions, /Contributors retain their copyrights\./)
   assert.match(contributions, /No separate contributor agreement or copyright assignment is required\./)
+  assert.doesNotMatch(contributions, /under AGPLv3 only|GNU Affero General Public License/i,
+    'CONTRIBUTING.md must not accept new contributions under AGPLv3 only')
+
   for (const [file, text] of Object.entries({ 'README.md': readme, 'LICENSING.md': notice, 'CONTRIBUTING.md': contributions })) {
     assert.doesNotMatch(text.replace(/\s+/g, ' '), /separate paid commercial|optional paid commercial|both licensing options|dual-licensing model|commercial-license inquiry/i,
       `${file} must not restore the separate commercial licensing program`)
