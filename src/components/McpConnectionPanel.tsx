@@ -2,7 +2,9 @@ import { Component, lazy, Suspense, useEffect, useId, useRef, useState, type Rea
 import { createPortal } from 'react-dom'
 import type { McpConnectionView } from '../../contract/mcpConnections.ts'
 import { MCP_STDIO_TOOL_APPROVAL_COPY } from '../../contract/mcpStdioSetupCopy.mjs'
-import { useMe, resolveResourceUnavailable, retryResourceQueries, keys } from '../api'
+import { useMe, useSchedules, resolveResourceUnavailable, retryResourceQueries, keys } from '../api'
+import { useRelations } from '../controller/useRelations.tsx'
+import { ConnectedResourcesEgoStrip, McpAdmissionWafer } from './ResourceVisuals.tsx'
 import { accountGeneration } from '../api/account.ts'
 import { useMcpConnection, useMcpConnections } from '../api/mcpConnectionHooks.ts'
 import { desktopMcpCredentialsAvailable, getMcpConnectionCredentialBinding, provisionDesktopMcpCredential } from '../api/desktopMcpCredentials.ts'
@@ -207,6 +209,8 @@ export function McpConnectionDetail({ id, onBack, backTo }: { id: string; onBack
   const read = useMcpConnection(id)
   const list = useMcpConnections()
   const me = useMe().data
+  const rel = useRelations()
+  const schedules = useSchedules().data ?? []
   const mutation = useMcpConnectionMutationStatus()
   const heldViews = useMcpConnectionHeldViews()
   const connection = read.data ?? heldViews.find(view => view.id === id)
@@ -256,6 +260,38 @@ export function McpConnectionDetail({ id, onBack, backTo }: { id: string; onBack
         <p>Device credential cleanup is pending. Disconnected credentials cannot be used, but encrypted copies may remain on this Mac.</p>
         <button disabled={isMcpConnectionHeld(id) || !me} className={secondaryClass} onClick={() => { if (me) void enqueueMcpConnectionMutation({ kind: 'cleanup', tenantId: me.tenant.id, sourceUserId: me.via === 'session' ? me.user.id : null, id, reviewed: connection }) }}>Retry credential cleanup</button>
       </div>}
+      <McpAdmissionWafer connection={connection} />
+      <ConnectedResourcesEgoStrip
+        centerLabel={connection.label}
+        downstreamLabel="Attached to"
+        downstreamItems={[
+          ...rel
+            .allProjects()
+            .filter((p) =>
+              rel
+                .contextsForProject(p.id)
+                .some((c) => c.source?.id === connection.id || c.label === connection.label),
+            )
+            .map((p) => ({
+              key: `proj:${p.id}`,
+              label: p.name,
+              meta: 'Project',
+              onClick: () => rel.navigate('projects', p.id),
+            })),
+          ...schedules
+            .filter((s) =>
+              s.steps.some(
+                (st) => st.tool.id === connection.id || st.tool.label === connection.label,
+              ),
+            )
+            .map((s) => ({
+              key: `sched:${s.id}`,
+              label: s.name,
+              meta: 'Routine',
+              onClick: () => rel.navigate('scheduled', s.id),
+            })),
+        ]}
+      />
       <ResourcePageSection title="Tool catalog" summary={`${connection.tools.length} tools`}><McpCatalogBody connection={connection} /></ResourcePageSection>
     </AtomicResourcePage>
     {inspect && <McpInspectionDialog connection={inspect} onClose={() => setInspect(null)} />}

@@ -30,7 +30,7 @@ test('the app shell sources both its scrims from the shared module', () => {
 test('every dialog scrim sources the shared module', () => {
   const consumers = [
     'src/components/SearchPanel.tsx',
-    'src/components/SectionView.tsx',
+    'src/components/A2aCardDialog.tsx',
     'src/components/ContextBrowseDialog.tsx',
   ]
   for (const rel of consumers) {

@@ -1014,6 +1014,18 @@ export function ArtifactDetailPage({
               <span>·</span>
               <span>Edited {relativeTime(artifact.editedAt)}</span>
             </div>
+            <div data-provenance-trail className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-soft">
+              {onOpenSource ? (
+                <button type="button" onClick={onOpenSource} className="rounded-md border border-line bg-panel px-2 py-0.5 font-medium text-ink transition hover:border-co hover:text-co-strong">
+                  From: {artifact.source}
+                </button>
+              ) : (
+                <span className="rounded-md border border-line bg-panel px-2 py-0.5">From: {artifact.source}</span>
+              )}
+              {structuredBody?.revision != null && (
+                <span className="rounded-md border border-line bg-surface px-2 py-0.5 font-mono text-ink">v{structuredBody.revision}</span>
+              )}
+            </div>
           </div>
         </div>
       </header>
@@ -1095,7 +1107,7 @@ export function ArtifactDetailPage({
               discuss={{ kind: 'artifact', id: artifact.id }}
             />}
         </Section>
-        {historySection}
+        <Fragment>{historySection}</Fragment>
         {/* Improvements (social S3) — the generic ProposalsPanel, the third
             social primitive on the one canonical surface. An artifact could be
             shared and discussed but never IMPROVED: `artifact-patch` had no
@@ -1131,7 +1143,7 @@ export function ArtifactDetailPage({
             />
           </Section>
         )}
-        <Section title="Provenance" summary={`From ${artifact.source}`}>
+        <Section title="Provenance" defaultFolded summary={`From ${artifact.source}`}>
           <div className="flex items-center gap-2 text-[12px] text-ink-faint">
             {onOpenSource ? (
               <button

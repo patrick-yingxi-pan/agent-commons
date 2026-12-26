@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { read, ROOT, stripComments } from '../../tests/helpers/source.ts'
 
 test('owner invitation actions hold exact form/row truth through durable acknowledgement', () => {
-  const view = stripComments(read(join(ROOT, 'src', 'components', 'SectionView.tsx')))
+  const view = `${stripComments(read(join(ROOT, 'src', 'components', 'SectionView.tsx')))}\n${stripComments(read(join(ROOT, 'src', 'components', 'AppearanceCard.tsx')))}`
   const legacy = stripComments(read(join(ROOT, 'src', 'api', 'hooks.ts')))
   const commands = stripComments(read(join(ROOT, 'src', 'api', 'orgInviteOwnerCommands.ts')))
   const controller = stripComments(read(join(ROOT, 'src', 'controller', 'orgInviteOwnerMutations.ts')))

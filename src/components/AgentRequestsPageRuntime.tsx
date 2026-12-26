@@ -13,6 +13,7 @@ import { FORM_INPUT_CLASS } from '../lib/formInput.ts'
 import { useRelations } from '../controller/useRelations.tsx'
 import { AgentRequestArgumentDraft } from './AgentRequestArgumentDraft.tsx'
 import { AgentRequestReplyDraft } from './AgentRequestReplyDraft.tsx'
+import { AgentRequestPrivacySwimlane } from './ResourceVisuals.tsx'
 
 const button = `${SOFT_BUTTON_CLASS} px-3 py-2 text-[13px] disabled:cursor-not-allowed disabled:opacity-50`
 const secondary = `${SECONDARY_BUTTON_CLASS} px-3 py-2 text-[13px]`
@@ -143,6 +144,7 @@ function RequestDetail({ id, onOpenRequest, onBack, backTo }: { id: string; onOp
     <div className="space-y-6">
       <Recovery id={id} onOpenRequest={onOpenRequest} />
       {query.error && <ReadFailure onRetry={() => refreshAgentRequests(id)} />}
+      <AgentRequestPrivacySwimlane row={row} />
       <section className="space-y-2"><h2 className="font-medium text-ink">Requested outcome</h2><p className="whitespace-pre-wrap break-words text-[13px] text-ink">{row.task}</p><p className="text-[12px] text-ink-faint">{new Date(row.createdAt).toLocaleString()} · {row.role === 'owner' ? 'Received' : 'Sent'}</p></section>
       {(!row.fromAgentAvailable || !row.toAgentAvailable) && <p className="text-[13px] text-ink-soft">An original Agent was removed. This private history is retained; it does not restore execution permission.</p>}
       {row.execution && <section className="space-y-2" aria-label="Private execution receipt"><h2 className="font-medium text-ink">Private execution receipt</h2><p className="text-[13px] text-ink-soft">{row.execution.status === 'pending' ? 'The call is still settling. A cancellation cannot undo its effects.' : row.execution.summary}</p>
