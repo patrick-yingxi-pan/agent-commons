@@ -229,10 +229,30 @@ export function SearchPanel({
           />
           <button type="button" aria-label="Close search" onClick={onClose} className="shrink-0 rounded-md p-1 text-ink-faint hover:bg-panel-2"><X size={16} /></button>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-3.5 py-2">
-          {page && <button type="button" className={INLINE_ACTION_CLASS} onClick={() => changePage(undefined)}>{searchingVersions ? 'Current resources' : 'All categories'}</button>}
-          {!searchingVersions && <button type="button" className={INLINE_ACTION_CLASS} onClick={() => changePage({ type: 'artifactVersion', offset: 0 })}>Search saved versions</button>}
-          <span className="text-[11px] text-ink-faint">{searchingVersions ? 'Only your retained artifact versions, including Trash. Opening a result changes nothing.' : page?.type === 'session' || !page ? 'Matches in message text open the first matching message. Archived originals and tool output aren’t searched. Artifact versions are searched separately.' : 'Results reflect current access; changes may shift pages.'}</span>
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-line bg-panel/40 px-3.5 py-2">
+          <button
+            type="button"
+            onClick={() => changePage(undefined)}
+            aria-pressed={!page}
+            className={`inline-flex min-h-6 items-center rounded-md px-2 py-0.5 text-[12px] font-medium transition ${
+              !page ? 'bg-panel-2 text-ink' : 'text-ink-soft hover:bg-panel-2 hover:text-ink'
+            }`}
+          >
+            {searchingVersions ? 'Current resources' : page ? 'All categories' : 'Current'}
+          </button>
+          <button
+            type="button"
+            onClick={() => changePage({ type: 'artifactVersion', offset: 0 })}
+            aria-pressed={searchingVersions}
+            className={`inline-flex min-h-6 items-center rounded-md px-2 py-0.5 text-[12px] font-medium transition ${
+              searchingVersions ? 'bg-panel-2 text-ink' : 'text-ink-soft hover:bg-panel-2 hover:text-ink'
+            }`}
+          >
+            Search saved versions
+          </button>
+          {searchingVersions && (
+            <span className="ml-auto text-[11px] text-ink-faint">Your retained artifact versions, including Trash</span>
+          )}
         </div>
         {queryTooLong && <p role="status" className="px-3.5 py-2 text-[12px] text-ink-soft">Shorten your query to {MAX_SEARCH_QUERY_CHARS} characters to search.</p>}
         {needle && !queryTooLong && !settled && <div role="status" className="flex shrink-0 flex-wrap items-center gap-2 px-3.5 py-2 text-[12px] text-ink-soft">
@@ -264,7 +284,7 @@ export function SearchPanel({
                       onMouseMove={() => setActive(here)}
                       onClick={r.run}
                       className={`flex w-full items-center gap-3 px-3.5 py-2 text-left transition ${
-                        isActive ? 'bg-accent-tint' : 'hover:bg-panel-2'
+                        isActive ? 'bg-accent-tint' : ''
                       }`}
                     >
                       <r.Icon
@@ -288,7 +308,7 @@ export function SearchPanel({
           <span role="status" className="text-[11px] text-ink-soft">{pageGroup ? `${pageGroup.hits.length ? page.offset + 1 : 0}–${pageGroup.hits.length ? page.offset + pageGroup.hits.length : 0} of ${pageGroup.total}` : '…'}</span>
           <button type="button" className={INLINE_ACTION_CLASS} disabled={!pageGroup || page.offset + SEARCH_PAGE_SIZE >= pageGroup.total} onClick={() => changePage({ ...page, offset: page.offset + SEARCH_PAGE_SIZE })}>Next page</button>
         </div>}
-        <div id="search-help" className="flex shrink-0 flex-wrap items-center gap-3 border-t border-line bg-panel px-3.5 py-1.5 text-[11px] text-ink-faint">
+        <div id="search-help" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-line bg-panel px-3.5 py-1.5 text-[11px] text-ink-faint">
           <span className="flex items-center gap-1">
             <Kbd>↑</Kbd>
             <Kbd>↓</Kbd>
@@ -297,6 +317,9 @@ export function SearchPanel({
           <span className="flex items-center gap-1">
             <Kbd>↵</Kbd>
             open
+          </span>
+          <span className="hidden sm:inline">
+            {searchingVersions ? 'Opening a saved version changes nothing.' : 'Matches in message text open the first matching message.'}
           </span>
           <span className="ml-auto">esc close</span>
         </div>

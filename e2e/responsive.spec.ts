@@ -115,12 +115,9 @@ test('extreme narrow (320×700): every composer popover stays inside the viewpor
   const MARGIN = 7 // POPOVER_MARGIN with a 1px rounding allowance
   const triggers = [
     'Add context',
-    /^Permission mode/,
     'Model and effort',
-    'Microphone settings',
+    /^Environment —/,
     /^Usage/,
-    /^Model providers/,
-    /^Hosts/,
   ]
   for (const name of triggers) {
     await page.getByRole('button', { name }).first().click()

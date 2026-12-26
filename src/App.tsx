@@ -498,10 +498,29 @@ function Workspace({ instanceAdmin }: { instanceAdmin: boolean }) {
           closeMainPane(path)
         }
       },
+      onSplitPaneRow: canSplitRow(tier)
+        ? (path) => {
+            setFocusedArea('main')
+            focusMainPane(path)
+            splitView('row')
+          }
+        : undefined,
+      onClosePane: (path, content) => {
+        setFocusedArea('main')
+        if (content.kind === 'context-panel' && content.focusDriven) {
+          conversations.setFocus(content.sessionId, null)
+          if (content.sessionId !== DRAFT_ID) rememberPanelPreference(content.sessionId, null)
+        } else {
+          closePaneFromAction(path, (sessionId) => {
+            conversations.setFocus(sessionId, null)
+            if (sessionId !== DRAFT_ID) rememberPanelPreference(sessionId, null)
+          })
+        }
+      },
       // The narrow tier's in-flow rail toggle rides the conversation title bar.
       railToggle: railOverlay ? <RailOpenButton onClick={openLeft} /> : undefined,
     }),
-    [routeToFocused, focusHere, notifPaneRef, newSession, openProposal, openProject, openSchedule, sessionLabel, adoptDraftPanes, focusCtxFor, closeMainPane, railOverlay, openLeft],
+    [routeToFocused, focusHere, notifPaneRef, newSession, openProposal, openProject, openSchedule, sessionLabel, adoptDraftPanes, focusCtxFor, closeMainPane, closePaneFromAction, focusMainPane, splitView, tier, railOverlay, openLeft],
   )
 
 

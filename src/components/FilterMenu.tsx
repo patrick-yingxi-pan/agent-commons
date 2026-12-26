@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Check, ChevronRight, SlidersHorizontal } from 'lucide-react'
 import { useDismissable } from '../lib/useDismissable'
 import { POPOVER_MARGIN, POPOVER_SURFACE, clampLeft } from '../lib/popover'
+import { SOFT_BUTTON_CLASS } from '../lib/button'
 import { HOVER_REVEAL } from '../lib/hoverReveal'
 import { FlyoutPanel, useFlyout } from './RecentOverflowList'
 
@@ -94,6 +95,7 @@ export function FilterMenu({
   }, [open])
 
   const railReveal = placement === 'rail' ? HOVER_REVEAL : ''
+  const activeSummary = rows.filter((row) => row.accent).map((row) => row.value)
 
   return (
     <span
@@ -102,18 +104,43 @@ export function FilterMenu({
       data-contextual-action={placement === 'rail' || undefined}
       className={`${railReveal} has-[[data-open=true]]:opacity-100 focus-within:opacity-100`}
     >
-      <button
-        ref={triggerRef}
-        onClick={() => setOpen((o) => !o)}
-        title="Filter & sort"
-        aria-label={ariaLabel}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        data-open={open}
-        className="flex h-6 w-6 items-center justify-center rounded text-ink-faint transition hover:bg-surface/70 hover:text-ink-soft data-[open=true]:bg-surface data-[open=true]:text-ink"
-      >
-        <SlidersHorizontal size={14} />
-      </button>
+      {placement === 'page' ? (
+        <button
+          ref={triggerRef}
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          title={activeSummary.length > 0 ? `Filter & sort: ${activeSummary.join(' · ')}` : 'Filter & sort'}
+          aria-label={ariaLabel}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          data-open={open}
+          className={
+            active
+              ? `${SOFT_BUTTON_CLASS} inline-flex h-9 max-w-full items-center gap-1.5 border border-accent/30 px-3 text-[12px]`
+              : 'inline-flex h-9 max-w-full items-center gap-1.5 rounded-md border border-line bg-surface px-3 text-[12px] font-medium text-ink-soft transition hover:border-line-strong hover:text-ink data-[open=true]:border-line-strong data-[open=true]:bg-panel-2 data-[open=true]:text-ink'
+          }
+        >
+          <SlidersHorizontal size={14} className="shrink-0" aria-hidden />
+          <span className="shrink-0">Filter &amp; sort</span>
+          {activeSummary.length > 0 && (
+            <span className="max-w-[140px] truncate font-normal">· {activeSummary.join(' · ')}</span>
+          )}
+        </button>
+      ) : (
+        <button
+          ref={triggerRef}
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          title="Filter & sort"
+          aria-label={ariaLabel}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          data-open={open}
+          className="flex h-6 w-6 items-center justify-center rounded text-ink-faint transition hover:bg-surface/70 hover:text-ink-soft data-[open=true]:bg-surface data-[open=true]:text-ink"
+        >
+          <SlidersHorizontal size={14} />
+        </button>
+      )}
 
       {open &&
         pos &&

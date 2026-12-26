@@ -4,9 +4,9 @@
  *  (the singleton surface and every split pane) — a draft must look the same
  *  wherever it renders (homogeneity, universal split Phase 6). */
 import { AddContextButton } from './AddContextButton'
-import { Cpu } from 'lucide-react'
+import { Bot, Box, Cpu, Shapes } from 'lucide-react'
 import { DRAFT_ID, type Live } from '../data/liveSession'
-import type { AddedContext } from '../types'
+import type { AddedContext, SectionId } from '../types'
 import { PAGE_ACTION_BUTTON_CLASS } from '../lib/button'
 
 export function EmptyState({
@@ -14,6 +14,7 @@ export function EmptyState({
   live,
   onNewSessionWith,
   onOpenModelSetup,
+  onOpenSection,
 }: {
   mode: 'draft' | 'empty'
   /** The draft's live context (drives the launcher's "Added" ticks). Draft mode only. */
@@ -23,6 +24,8 @@ export function EmptyState({
   /** A resolved provider registry has no runnable entry. Opens the one Models
    * setup surface through this pane's normal, back-carrying navigation door. */
   onOpenModelSetup?: () => void
+  /** Optional quick-start jump doors to core workspace surfaces. */
+  onOpenSection?: (section: SectionId) => void
 }) {
   if (mode === 'draft') {
     if (onOpenModelSetup) {
@@ -53,13 +56,13 @@ export function EmptyState({
     }
     return (
       <div className="flex flex-col items-center px-4 pb-2 pt-4 text-center">
-        <div className="max-w-md">
+        <div className="max-w-lg">
           <h2 className="font-serif text-xl font-semibold text-ink">What should we work on?</h2>
-          {live && onNewSessionWith && (
-            // Pre-attached entry shortcuts (FWD-1): start this thread already holding a
-            // repo / folder / connector — the old per-mode "New Code/Cowork" entries as
-            // shortcuts, not tabs. Reuses the one attach funnel + picker.
-            <div className="mt-1 flex justify-center">
+          <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+            {live && onNewSessionWith && (
+              // Pre-attached entry shortcuts (FWD-1): start this thread already holding a
+              // repo / folder / connector — the old per-mode "New Code/Cowork" entries as
+              // shortcuts, not tabs. Reuses the one attach funnel + picker.
               <AddContextButton
                 sessionId={DRAFT_ID}
                 variant="inline"
@@ -70,8 +73,29 @@ export function EmptyState({
                 attachments={live.attachments}
                 workspaces={live.workspaces}
               />
-            </div>
-          )}
+            )}
+            {onOpenSection && (
+              <div className="flex flex-wrap items-center justify-center gap-1" aria-label="Quick destinations">
+                <span aria-hidden="true" className="hidden text-line-strong sm:inline">·</span>
+                {([
+                  ['projects', 'Projects', Box],
+                  ['agents', 'Agents', Bot],
+                  ['artifacts', 'Artifacts', Shapes],
+                ] as const).map(([section, label, Icon]) => (
+                  <button
+                    key={section}
+                    type="button"
+                    aria-label={`Open ${label}`}
+                    onClick={() => onOpenSection(section)}
+                    className="inline-flex min-h-6 items-center gap-1 rounded-md px-2 py-0.5 text-[12px] text-ink-soft transition hover:bg-panel-2 hover:text-ink"
+                  >
+                    <Icon size={12} aria-hidden="true" className="shrink-0 text-ink-faint" />
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     )

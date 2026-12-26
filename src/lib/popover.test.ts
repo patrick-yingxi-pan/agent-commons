@@ -93,6 +93,7 @@ const ANCHORED = [
   'src/components/UsageControl.tsx',
   'src/components/UsageDetails.tsx',
   'src/components/GaugePopover.tsx',
+  'src/components/RuntimeStatusControl.tsx',
   'src/components/Composer.tsx',
   'src/components/artifactPreview.tsx',
   'src/components/SectionView.tsx',

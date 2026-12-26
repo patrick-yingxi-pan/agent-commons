@@ -14,8 +14,10 @@ import { createContext, type ReactNode } from 'react'
 
 export interface PaneChrome {
   /** Rendered inside a universal-tree pane: fill the parent, no own width /
-   *  motion, and no per-pane close X (the rail cluster closes it). */
+   *  motion. Optional onClosePane restores a direct close button on the panel header. */
   embedded?: boolean
+  /** Direct close handler for an embedded context panel pane. */
+  onClosePane?: () => void
   /** Panel-scoped status/recovery UI, rendered below the scrollable body. */
   footer?: ReactNode
 }

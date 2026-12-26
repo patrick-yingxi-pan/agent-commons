@@ -44,6 +44,7 @@ test('the dismissable consumers source their dismiss behaviour from the shared h
     // Hosts + Providers get dismiss transitively via GaugePopover (the shared
     // ambient-gauge shell), so the hook is sourced there, not in each gauge.
     'src/components/GaugePopover.tsx',
+    'src/components/RuntimeStatusControl.tsx',
     'src/components/ModelEffortControl.tsx',
     'src/components/UsageControl.tsx',
     'src/components/AudioInputControl.tsx',

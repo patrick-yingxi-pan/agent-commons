@@ -87,7 +87,7 @@ export const AUTH_LABEL_CLASS = 'mb-1 block text-[12px] font-medium text-ink-sof
 
 // The face comes from the one solid-button funnel (lib/button); auth owns only
 // the size and the full-width layout.
-export const AUTH_PRIMARY_CLASS = `w-full ${SOLID_BUTTON_CLASS} px-3 py-2 text-[13px] disabled:opacity-50`
+export const AUTH_PRIMARY_CLASS = `w-full ${SOLID_BUTTON_CLASS} px-3 py-2 text-[13px] disabled:cursor-not-allowed disabled:opacity-50`
 
 export const AUTH_LINK_CLASS = 'font-medium text-accent-strong transition hover:underline'
 

@@ -40,7 +40,7 @@ test('failed creation stays held and Retry preserves one Session and user turn',
   })
 
   await page.goto(DISCUSSION_PATH)
-  await page.getByRole('button', { name: 'Discuss with Claude' }).evaluate((button) => {
+  await page.getByRole('button', { name: 'Discuss with an agent' }).evaluate((button) => {
     // Two activations in the same task bypass the visual disabled-state timing;
     // the eager facade must still coalesce them onto one logical handoff.
     button.click()
@@ -90,7 +90,7 @@ test('a lost creation acknowledgement reconciles and opens the exact durable Ses
   })
 
   await page.goto(DISCUSSION_PATH)
-  await page.getByRole('button', { name: 'Discuss with Claude' }).click()
+  await page.getByRole('button', { name: 'Discuss with an agent' }).click()
 
   await expect(page).toHaveURL(/\/s\/sess-new-/, { timeout: ms(20_000) })
   const sessionId = new URL(page.url()).pathname.split('/s/')[1]!

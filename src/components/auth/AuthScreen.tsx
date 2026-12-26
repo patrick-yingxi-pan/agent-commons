@@ -15,7 +15,7 @@
  *  front door; when `gated` (AUTH_GATE=require) the back-to-workspace escape is
  *  withheld and signing in is the only way through. */
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowLeft, Check } from 'lucide-react'
+import { ArrowLeft, Check, Eye, EyeOff } from 'lucide-react'
 import { ClaudeMark } from '../ClaudeMark'
 import { useAuthAccounts, useMe } from '../../api'
 import {
@@ -54,28 +54,30 @@ export function AuthScreen({ view, gated }: { view: AuthScreenView; gated: boole
   return (
     <div data-testid="auth-screen" className="flex min-h-dvh flex-col overflow-y-auto bg-canvas text-ink">
       <AccountTransitionMutationNotice />
-      <header className="flex flex-col items-center gap-3 pb-2 pt-14">
-        <ClaudeMark size={40} />
-      </header>
-      <main className="mx-auto flex w-full max-w-sm flex-col items-center px-6 pb-10">
-        {mode.kind === 'signin' && <SignIn addAccount={mode.addAccount === true} onMode={setMode} />}
-        {mode.kind === 'signup' && <SignUpWizard onMode={setMode} />}
-        {mode.kind === 'picker' && <AccountPicker onMode={setMode} />}
-        {!gated && (
-          <button
-            data-testid="auth-close"
-            onClick={closeAuthScreen}
-            disabled={transitionHeld}
-            className="mt-6 inline-flex items-center gap-1 text-[12px] text-ink-faint transition hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <ArrowLeft size={12} />
-            Back to the workspace
-          </button>
-        )}
-        <p className="mt-8 max-w-[36ch] text-center text-[11px] leading-relaxed text-ink-faint">
-          Demo accounts and state live in the local development backend.
-        </p>
-      </main>
+      <div className="my-auto flex w-full flex-col items-center py-10">
+        <div className="flex flex-col items-center gap-3 pb-3">
+          <ClaudeMark size={40} />
+        </div>
+        <main className="mx-auto flex w-full max-w-sm flex-col items-center px-6">
+          {mode.kind === 'signin' && <SignIn addAccount={mode.addAccount === true} onMode={setMode} />}
+          {mode.kind === 'signup' && <SignUpWizard onMode={setMode} />}
+          {mode.kind === 'picker' && <AccountPicker onMode={setMode} />}
+          {!gated && (
+            <button
+              data-testid="auth-close"
+              onClick={closeAuthScreen}
+              disabled={transitionHeld}
+              className="mt-6 inline-flex items-center gap-1 text-[12px] text-ink-faint transition hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <ArrowLeft size={12} />
+              Back to the workspace
+            </button>
+          )}
+          <p className="mt-8 max-w-[36ch] text-center text-[11px] leading-relaxed text-ink-faint">
+            Demo accounts and state live in the local development backend.
+          </p>
+        </main>
+      </div>
     </div>
   )
 }
@@ -121,14 +123,12 @@ function SignIn({ addAccount, onMode }: { addAccount: boolean; onMode: (m: AuthS
           />
         </Field>
         <Field label="Password" testid="auth-password">
-          <input
-            data-testid="auth-password"
-            type="password"
+          <PasswordInput
+            testid="auth-password"
             autoComplete="current-password"
             disabled={frozen}
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className={AUTH_INPUT_CLASS}
+            onChange={setPassword}
           />
         </Field>
         {error && <ErrorNote>{error}</ErrorNote>}
@@ -235,15 +235,13 @@ function SignUpWizard({ onMode }: { onMode: (m: AuthScreenView) => void }) {
       {step === 'password' && (
         <Card as="form" onSubmit={create}>
           <Field label="Password" testid="auth-password">
-            <input
-              data-testid="auth-password"
-              type="password"
+            <PasswordInput
+              testid="auth-password"
               autoFocus
               autoComplete="new-password"
               disabled={frozen}
               value={draft.password}
-              onChange={(e) => set({ password: e.target.value })}
-              className={AUTH_INPUT_CLASS}
+              onChange={(password) => set({ password })}
             />
           </Field>
           <ul className="space-y-1" aria-label="Password requirements">
@@ -377,6 +375,48 @@ function Field({ label, testid, children }: { label: string; testid: string; chi
       <span className={AUTH_LABEL_CLASS}>{label}</span>
       {children}
     </label>
+  )
+}
+
+function PasswordInput({
+  testid,
+  value,
+  onChange,
+  disabled,
+  autoComplete,
+  autoFocus,
+}: {
+  testid: string
+  value: string
+  onChange: (next: string) => void
+  disabled: boolean
+  autoComplete: 'current-password' | 'new-password'
+  autoFocus?: boolean
+}) {
+  const [shown, setShown] = useState(false)
+  return (
+    <div className="relative">
+      <input
+        data-testid={testid}
+        type={shown ? 'text' : 'password'}
+        autoFocus={autoFocus}
+        autoComplete={autoComplete}
+        disabled={disabled}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className={`${AUTH_INPUT_CLASS} pr-9`}
+      />
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setShown((current) => !current)}
+        aria-label={shown ? 'Hide password' : 'Show password'}
+        title={shown ? 'Hide password' : 'Show password'}
+        className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-ink-faint transition hover:bg-panel-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        {shown ? <EyeOff size={15} aria-hidden /> : <Eye size={15} aria-hidden />}
+      </button>
+    </div>
   )
 }
 

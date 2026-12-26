@@ -220,7 +220,7 @@ function RailLeaf({
   return (
     <div
       className={`relative flex min-h-0 min-w-0 flex-1 flex-col transition-colors ${
-        focusedPane === path ? 'bg-canvas' : 'bg-sidebar'
+        focusedPane === path ? 'bg-canvas' : 'bg-panel/60'
       }`}
       data-rail-pane={path || 'root'}
       data-rail-view-id={content.id}

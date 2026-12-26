@@ -102,17 +102,45 @@ export function UsageControl({
   )
 }
 
-/** No reading is dashed, not an empty numeric reading. */
+/** No reading is dashed, not an empty numeric reading. Drawn as an
+ *  unmistakable radial context-capacity meter rather than an info glyph. */
 function UsageGauge({ usage }: { usage?: UsageSnapshot }) {
   const context = usage?.context
   const known = context?.windowTokens !== undefined
   const pct = context && context.windowTokens !== undefined
     ? Math.max(0, Math.min(100, estimatedContextTokens(context) / context.windowTokens * 100)) : 0
+  const displayPct = known && pct > 0 ? Math.max(pct, 6) : 0
   return (
-    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-      <circle cx="12" cy="12" r="9" fill="none" strokeWidth="2" className="stroke-ink-faint" strokeDasharray={known ? undefined : '2 3'} />
-      {known && pct > 0 && <circle cx="12" cy="12" r="9" fill="none" strokeWidth="3" pathLength="100" strokeDasharray={`${pct} 100`} stroke={waterColor(pct)} transform="rotate(-90 12 12)" />}
-      <path d="M12 10v7M12 7v.1" fill="none" strokeWidth="1.8" strokeLinecap="round" className="stroke-ink-soft" />
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+      <circle
+        cx="12"
+        cy="12"
+        r="8.5"
+        fill="none"
+        strokeWidth="2.25"
+        className="stroke-line-strong"
+        strokeDasharray={known ? undefined : '2.5 2.5'}
+      />
+      {known && displayPct > 0 && (
+        <circle
+          cx="12"
+          cy="12"
+          r="8.5"
+          fill="none"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          pathLength="100"
+          strokeDasharray={`${displayPct} 100`}
+          stroke={waterColor(pct)}
+          transform="rotate(-90 12 12)"
+        />
+      )}
+      <circle
+        cx="12"
+        cy="12"
+        r="2.5"
+        className={known ? 'fill-ink-soft' : 'fill-ink-faint'}
+      />
     </svg>
   )
 }

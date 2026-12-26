@@ -96,33 +96,59 @@ export function RelationActionCard({
     void enqueueRelationActionDecision({ tenantId, sessionId, messageId, operation, verdict })
   }
 
+  const entries = ops.map((op) => {
+    const key = opKey(op)
+    const desc = describeOp(op)
+    const standing = desc.approval === 'standing'
+    const held = heldRelationActionDecisionIntent(sessionId, messageId, key)
+    const resourceId = relationActionDecisionResourceId(sessionId, messageId, key)
+    const decisionFailure = held && decisionMutation.activeResourceId === resourceId
+      ? decisionMutation.error
+      : null
+    // The persisted verdict (the record of what the user resolved) wins over
+    // the graph derivation (the current relation): both Confirm and Not now
+    // keep their meaning after reloads and later, independent decisions.
+    const verdict = relationConsentVerdict(
+      resolved?.[key],
+      held !== null,
+      (standing && isStandingApproved(key)) || appliedInGraph(op) === true,
+    )
+    return { op, key, desc, standing, held, decisionFailure, verdict }
+  })
+  const anyPending = entries.some((entry) => entry.verdict === 'pending')
+  const allConfirmed = !anyPending && entries.every((entry) => entry.verdict === 'confirmed')
+  const allSkipped = !anyPending && entries.every((entry) => entry.verdict === 'skipped')
+
   return (
     <div className="mt-2.5 overflow-hidden rounded-xl border border-line bg-panel-2/30">
       <div className="flex items-center gap-1.5 border-b border-line px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
-        <Sparkles size={13} className="text-accent" />
-        Proposed changes
-        <span className="font-normal normal-case tracking-normal text-ink-faint">· {canDecide ? 'approve to apply' : 'owner approval required'}</span>
+        {allConfirmed ? (
+          <>
+            <Check size={13} className="text-ok-strong" />
+            <span className="text-ink-soft">Applied changes</span>
+          </>
+        ) : allSkipped ? (
+          <>
+            <X size={13} className="text-ink-faint" />
+            <span>Declined changes</span>
+          </>
+        ) : !anyPending ? (
+          <>
+            <Check size={13} className="text-ink-soft" />
+            <span className="text-ink-soft">Changes reviewed</span>
+          </>
+        ) : (
+          <>
+            <Sparkles size={13} className="text-accent" />
+            Proposed changes
+            <span className="font-normal normal-case tracking-normal text-ink-faint">· {canDecide ? 'approve to apply' : 'owner approval required'}</span>
+          </>
+        )}
       </div>
 
       <div className="divide-y divide-line">
-        {ops.map((op) => {
-          const key = opKey(op)
-          const desc = describeOp(op)
+        {entries.map(({ op, key, desc, standing, held, decisionFailure, verdict }) => {
           const Icon = RELATION_ICON[desc.relationId] ?? Link2
-          const standing = desc.approval === 'standing'
-          const held = heldRelationActionDecisionIntent(sessionId, messageId, key)
-          const resourceId = relationActionDecisionResourceId(sessionId, messageId, key)
-          const decisionFailure = held && decisionMutation.activeResourceId === resourceId
-            ? decisionMutation.error
-            : null
-          // The persisted verdict (the record of what the user resolved) wins over
-          // the graph derivation (the current relation): both Confirm and Not now
-          // keep their meaning after reloads and later, independent decisions.
-          const verdict = relationConsentVerdict(
-            resolved?.[key],
-            held !== null,
-            (standing && isStandingApproved(key)) || appliedInGraph(op) === true,
-          )
           const isDone = verdict === 'confirmed'
           const isSkipped = verdict === 'skipped'
           const cadence = 'cadence' in op ? op.cadence : ''

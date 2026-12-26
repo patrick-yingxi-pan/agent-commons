@@ -1,12 +1,12 @@
 import { motion } from 'framer-motion'
 import { lazy, Suspense, useRef } from 'react'
-import { ArrowRight, Bot, Check, Radio } from 'lucide-react'
+import { ArrowRight, Bot, Check, Radio, User } from 'lucide-react'
 import type { EscalationProposal, Message as MessageT } from '../types'
 import { renderRich } from '../lib/rich'
 import { driverByline } from '../lib/driverByline'
 import { turnProvenance } from '../lib/turnProvenance'
 import { FOCUS_FLASH_CLASS, useFocusFlash, usePendingFocus } from '../lib/focusContext'
-import { useAgents, useProviders } from '../api'
+import { useAgents, useMe, useProviders } from '../api'
 import { useRelations } from '../controller/useRelations'
 import { DeferredRelationActionCard as RelationActionCard } from './DeferredRelationActionCard'
 import { DeferredToolActivityCard } from './DeferredToolActivityCard'
@@ -60,14 +60,17 @@ function TurnMessageRow({
   message,
   sessionId,
   tenantId,
+  own = true,
   onOpenSession,
 }: {
   message: MessageT
   sessionId: string
   tenantId?: string
+  own?: boolean
   onOpenSession?: (id: string) => void
 }) {
   const providers = useProviders()
+  const me = useMe().data
   const provenance = turnProvenance(message, providers.data, providers.status === 'error')
   // A turn is an ADDRESSABLE position (SOCIAL-6b): a discussion can anchor to
   // it, and the chip on that thread doors back here. Reading `pending` at
@@ -79,6 +82,7 @@ function TurnMessageRow({
   // Agent identity and the model that answered are separate, exact-ID projections.
   const byline = driverByline(message.agentId, useAgents().data ?? [])
   const isUser = message.role === 'user'
+  const userInitial = (me?.user.name.trim().charAt(0) || 'Y').toUpperCase()
   return (
     <motion.div
       initial={{ opacity: 0, y: 6 }}
@@ -96,8 +100,8 @@ function TurnMessageRow({
     >
       <div className="mx-auto flex w-full max-w-3xl gap-3">
         {isUser ? (
-          <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-userbubble text-[12px] font-semibold text-ink-soft">
-            P
+          <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-userbubble text-[12px] font-semibold text-ink">
+            {own ? userInitial : <User size={14} aria-hidden="true" className="text-ink-soft" />}
           </div>
         ) : <AssistantAvatar />}
         <div className="min-w-0 flex-1">
@@ -110,9 +114,15 @@ function TurnMessageRow({
               <span className="min-w-0 [overflow-wrap:anywhere]">{provenance.label}</span>
             </div>
           )}
-          <div className="whitespace-pre-wrap text-[15px] leading-relaxed text-ink">
-            {renderRich(message.content)}
-          </div>
+          {isUser ? (
+            <div className="mt-1 inline-block max-w-full rounded-xl bg-userbubble px-3.5 py-2 whitespace-pre-wrap text-[15px] leading-relaxed text-ink [overflow-wrap:anywhere]">
+              {renderRich(message.content)}
+            </div>
+          ) : (
+            <div className="whitespace-pre-wrap text-[15px] leading-relaxed text-ink">
+              {renderRich(message.content)}
+            </div>
+          )}
           {message.toolActivities && message.toolActivities.length > 0 && (
             <DeferredToolActivityCard activities={message.toolActivities} sessionId={sessionId} />
           )}
@@ -154,6 +164,7 @@ export function MessageRow(props: {
   message: MessageT
   sessionId: string
   tenantId?: string
+  own?: boolean
   onOpenSession?: (id: string) => void
 }) {
   return props.message.compactedFrom ? (

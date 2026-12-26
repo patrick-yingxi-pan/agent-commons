@@ -11,7 +11,7 @@ function discussionPage(): string {
   return view.slice(start, end)
 }
 
-test('Discuss with Claude holds one durable handoff until exact Session truth', () => {
+test('Discuss with an agent holds one durable handoff until exact Session truth', () => {
   const host = discussionPage()
   const commands = stripComments(read(join(ROOT, 'src', 'api', 'discussionSessionLaunchCommands.ts')))
   const controller = stripComments(read(join(ROOT, 'src', 'controller', 'discussionSessionLaunchMutations.ts')))
@@ -24,7 +24,7 @@ test('Discuss with Claude holds one durable handoff until exact Session truth', 
   assert.match(host, /enqueueDiscussionSessionLaunch\(\{[\s\S]*tenantId,[\s\S]*discussionId: d\.id,[\s\S]*digest: discussionDigest\(d\)/)
   assert.match(host, /disabled=\{launchHeld \|\| !tenantId\}/)
   assert.match(host, /aria-busy=\{launchHeld \|\| undefined\}/)
-  assert.match(host, /launchHeld \? 'Starting conversation…' : 'Discuss with Claude'/)
+  assert.match(host, /launchHeld \? 'Starting conversation…' : 'Discuss with an agent'/)
   assert.match(host, /discussionMountedRef\.current[\s\S]*discussionLocationRef\.current === origin/,
     'a late acknowledgement cannot steal navigation after the source changes')
   assert.match(host, /The conversation wasn’t started/,

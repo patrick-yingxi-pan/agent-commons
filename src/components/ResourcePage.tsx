@@ -321,9 +321,11 @@ export function FoldPairRow({ fold, unfold }: { fold?: FoldAct; unfold?: FoldAct
 export function CompositePageControls({
   section,
   filter,
+  search,
 }: {
   section: SectionId
   filter?: ReactNode
+  search?: ReactNode
 }) {
   const entries = useContext(FoldEntriesContext)
   const sectionPage = useContext(CompositeSectionPageContext)
@@ -340,11 +342,12 @@ export function CompositePageControls({
     unfoldable.length > 0,
     !sectionPage && entries.length > 0,
   )
-  if (!filter) return null
+  if (!filter && !search) return null
 
   return (
-    <div data-composite-page-controls className="mb-2 flex min-h-5 items-center justify-end gap-1">
-      {filter}
+    <div data-composite-page-controls className="mb-5 flex flex-wrap items-center gap-2">
+      {search && <div className="min-w-0 flex-1 basis-52">{search}</div>}
+      {filter && <div className={search ? 'shrink-0' : 'ml-auto shrink-0'}>{filter}</div>}
     </div>
   )
 }

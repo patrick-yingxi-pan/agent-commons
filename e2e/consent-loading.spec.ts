@@ -58,7 +58,7 @@ test('approval display loads locally without blanking the conversation or granti
     await inspectState(page, testInfo, 'loading')
     expect(writes).toEqual([])
     release()
-    const prompt = page.getByRole('dialog', { name: 'Cowork in a folder' })
+    const prompt = page.getByRole('dialog', { name: 'Work in a folder' })
     await expect(prompt).toBeVisible()
     await expect(prompt.getByRole('button', { name: 'Choose folder' })).toBeFocused()
     await prompt.getByRole('button', { name: 'Deny', exact: false }).click()
@@ -85,6 +85,6 @@ test('approval chunk failure preserves the conversation and offers explicit warn
   expect(writes).toEqual([])
   blocked = false
   await alert.getByRole('button', { name: 'Reload to review', exact: true }).click()
-  await expect(page.getByRole('dialog', { name: 'Cowork in a folder' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Work in a folder' })).toBeVisible()
   expect(writes).toEqual([])
 })

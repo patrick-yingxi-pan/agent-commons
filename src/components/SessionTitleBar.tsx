@@ -10,7 +10,7 @@
  *  for floating chrome. Must render under RelationsProvider (it reads
  *  useRelations). */
 import type { ReactNode } from 'react'
-import { CalendarClock, Download, Folder, Search } from 'lucide-react'
+import { CalendarClock, Columns2, Download, Folder, Search, X } from 'lucide-react'
 import type { Session } from '../types'
 import type { NavLocation } from '../lib/nav'
 import { useRelations } from '../controller/useRelations'
@@ -28,6 +28,12 @@ export type TitleBarSession = Pick<Session, 'id' | 'title'> & {
   own?: Session['own']
 }
 
+export interface PaneHeaderActions {
+  solo: boolean
+  onSplitRow?: () => void
+  onClose?: () => void
+}
+
 export function SessionTitleBar({
   session,
   leading,
@@ -37,6 +43,7 @@ export function SessionTitleBar({
   onSelectRun,
   onFind,
   onDownload,
+  paneActions,
 }: {
   session: TitleBarSession
   /** Narrow tier: the in-flow rail toggle, rendered at the bar's left. */
@@ -52,6 +59,8 @@ export function SessionTitleBar({
   onSelectRun?: (sessionId: string) => void
   onFind?: () => void
   onDownload?: () => void
+  /** Quiet per-pane split/close shortcuts synchronized with the rail toolbar. */
+  paneActions?: PaneHeaderActions
 }) {
   const { projectForSessionId } = useRelations()
   // A scheduled run's session belongs to its routine, not a project — the server
@@ -104,6 +113,39 @@ export function SessionTitleBar({
             <Icon size={16} />
           </button>
         ))}
+        {paneActions && (paneActions.onSplitRow || (!paneActions.solo && paneActions.onClose)) && (
+          <div
+            className={`flex shrink-0 items-center gap-0.5 ${
+              (runOf && onSelectRun) || session.own || onFind || onDownload
+                ? 'ml-0.5 border-l border-line pl-1.5'
+                : ''
+            }`}
+          >
+            {paneActions.onSplitRow && (
+              <button
+                type="button"
+                onClick={paneActions.onSplitRow}
+                aria-label={`Split ${session.title} pane right`}
+                title="Split right"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-faint transition hover:bg-panel-2 hover:text-ink"
+              >
+                <Columns2 size={15} />
+              </button>
+            )}
+            {!paneActions.solo && paneActions.onClose && (
+              <button
+                type="button"
+                data-pane-close
+                onClick={paneActions.onClose}
+                aria-label={`Close ${session.title} pane`}
+                title="Close pane"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-faint transition hover:bg-panel-2 hover:text-ink"
+              >
+                <X size={16} />
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   )

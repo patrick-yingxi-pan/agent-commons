@@ -29,11 +29,8 @@ import { CheckSquare } from './Checkbox'
 import { ModelEffortControl } from './ModelEffortControl'
 import { AddContextButton } from './AddContextButton'
 import { Chip } from './Chip'
-import { PermissionModeControl } from './PermissionModeControl'
-import { AudioInputControl } from './AudioInputControl'
 import { UsageControl } from './UsageControl'
-import { HostsControl } from './HostsControl'
-import { ProvidersControl } from './ProvidersControl'
+import { RuntimeStatusControl } from './RuntimeStatusControl'
 import { GITHUB_CONNECTOR_ID, connectorIconFor } from '../lib/connectors'
 import { getDecision, setDecision } from '../lib/prefs'
 import { DANGER_BUTTON_CLASS, SOLID_BUTTON_CLASS } from '../lib/button'
@@ -396,17 +393,38 @@ export function Composer({
           <div
             role="status"
             data-attachment-input-disclosure
-            className="mb-1.5 rounded-md bg-panel-2 px-2 py-1.5 text-[11px] leading-snug text-ink-soft"
+            className="mb-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-lg border border-line bg-panel px-2.5 py-1 text-[11px] leading-snug text-ink-soft"
           >
-            {(readyAttachmentCount > 0 || (readyImageCount === 0 && readyDiscussionCount === 0 && queuedDiscussionCount === 0)) && <span data-attachment-input-ready={readyAttachmentCount}>
-              The selected model receives {readyAttachmentCount} text file
-              {readyAttachmentCount === 1 ? '' : 's'} on send or retry.
-            </span>}
-            {readyImageCount > 0 && <span data-attachment-image-ready={readyImageCount}> {readyImageCount} saved image{readyImageCount === 1 ? '' : 's'} will be sent if the selected model and connection support images.</span>}
-            {readyDiscussionCount > 0 && <span data-discussion-input-ready={readyDiscussionCount}> {readyDiscussionCount} saved discussion {readyDiscussionCount === 1 ? 'copy' : 'copies'} will be sent as reference text.</span>}
-            {queuedDiscussionCount > 0 && <span data-discussion-input-queued={queuedDiscussionCount}> {queuedDiscussionCount} discussion {queuedDiscussionCount === 1 ? 'copy' : 'copies'} will be captured on first send if the source is still readable.</span>}
-            {readyArtifactCount > 0 && <span data-artifact-input-ready={readyArtifactCount}> {readyArtifactCount} saved Artifact {readyArtifactCount === 1 ? 'copy' : 'copies'} will be sent as reference text and data.</span>}
-            {queuedArtifactCount > 0 && <span data-artifact-input-queued={queuedArtifactCount}> {queuedArtifactCount} Artifact {queuedArtifactCount === 1 ? 'copy' : 'copies'} will be captured on first send if the source is still readable.</span>}
+            {(readyAttachmentCount > 0 || (readyImageCount === 0 && readyDiscussionCount === 0 && queuedDiscussionCount === 0 && readyArtifactCount === 0 && queuedArtifactCount === 0)) && (
+              <span data-attachment-input-ready={readyAttachmentCount}>
+                {`The selected model receives ${readyAttachmentCount} text file${readyAttachmentCount === 1 ? '' : 's'} on send or retry.`}
+              </span>
+            )}
+            {readyImageCount > 0 && (
+              <span data-attachment-image-ready={readyImageCount}>
+                {`${readyImageCount} saved image${readyImageCount === 1 ? '' : 's'} will be sent if the selected model and connection support images.`}
+              </span>
+            )}
+            {readyDiscussionCount > 0 && (
+              <span data-discussion-input-ready={readyDiscussionCount}>
+                {`${readyDiscussionCount} saved discussion ${readyDiscussionCount === 1 ? 'copy' : 'copies'} will be sent as reference text.`}
+              </span>
+            )}
+            {queuedDiscussionCount > 0 && (
+              <span data-discussion-input-queued={queuedDiscussionCount}>
+                {`${queuedDiscussionCount} discussion ${queuedDiscussionCount === 1 ? 'copy' : 'copies'} will be captured on first send if the source is still readable.`}
+              </span>
+            )}
+            {readyArtifactCount > 0 && (
+              <span data-artifact-input-ready={readyArtifactCount}>
+                {`${readyArtifactCount} saved Artifact ${readyArtifactCount === 1 ? 'copy' : 'copies'} will be sent as reference text and data.`}
+              </span>
+            )}
+            {queuedArtifactCount > 0 && (
+              <span data-artifact-input-queued={queuedArtifactCount}>
+                {`${queuedArtifactCount} Artifact ${queuedArtifactCount === 1 ? 'copy' : 'copies'} will be captured on first send if the source is still readable.`}
+              </span>
+            )}
             <span data-attachment-input-omitted={omittedAttachmentCount}>
               {omittedAttachmentCount > 0 && <> {omittedAttachmentCount} not sent. Open attached context for details.</>}
             </span>
@@ -417,7 +435,7 @@ export function Composer({
           data-composer-frame
           className="@container rounded-xl border border-line-strong bg-surface transition focus-within:border-co"
         >
-          <div className="flex items-center gap-2 py-1.5 pl-3.5 pr-1.5">
+          <div className="flex items-end gap-2 py-2 pl-3.5 pr-2">
             <textarea
               ref={ref}
               value={value}
@@ -434,7 +452,7 @@ export function Composer({
                 }
               }}
               placeholder={disabled ? (disabledLabel ?? 'Generating a reply…') : 'Message…'}
-              className="max-h-[180px] min-w-0 flex-1 resize-none bg-transparent text-[15px] leading-relaxed text-ink outline-none placeholder:text-ink-faint disabled:cursor-not-allowed short:max-h-24"
+              className="max-h-[180px] min-w-0 flex-1 resize-none bg-transparent py-1 text-[15px] leading-relaxed text-ink outline-none placeholder:text-ink-faint disabled:cursor-not-allowed short:max-h-24"
             />
             <button
               type="button"
@@ -442,15 +460,15 @@ export function Composer({
               title="Send message (Enter)"
               disabled={!canSend}
               onClick={submit}
-              className={`${SOLID_BUTTON_CLASS} inline-flex h-11 shrink-0 items-center justify-center gap-1 self-end px-3 text-[13px] disabled:cursor-not-allowed disabled:bg-panel-2 disabled:text-ink-faint`}
+              className={`${SOLID_BUTTON_CLASS} inline-flex h-9 shrink-0 items-center justify-center gap-1.5 self-end px-3 text-[13px] disabled:cursor-not-allowed disabled:bg-panel-2 disabled:text-ink-faint`}
             >
-              <SendHorizontal size={16} aria-hidden />
+              <SendHorizontal size={15} aria-hidden />
               Send
             </button>
           </div>
 
-          <div className="grid min-w-0 gap-y-0.5 rounded-b-xl border-t border-line bg-panel/50 px-1.5 py-1 @lg:grid-cols-[auto_minmax(0,1fr)] @lg:gap-x-3">
-            <div role="group" aria-label="Message tools" data-composer-tools className="flex items-center gap-1">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-b-xl border-t border-line bg-panel/50 px-2 py-1">
+            <div role="group" aria-label="Message tools" data-composer-tools className="flex shrink-0 items-center gap-1">
               {contextWritable && <AddContextButton
                 sessionId={sessionId}
                 onAttach={onAddContext}
@@ -459,13 +477,10 @@ export function Composer({
                 attachments={attachments}
                 workspaces={workspaces}
               />}
-              <AudioInputControl />
-              <PermissionModeControl />
             </div>
             <div role="group" aria-label="Model and connections" data-composer-model-controls className={COMPOSER_MODEL_LAYOUT.group}>
               <ModelEffortControl pick={modelPick} agentId={agentId} onSelectAgent={onSelectAgent} onSelectModel={onSelectModel} />
-              <ProvidersControl />
-              <HostsControl />
+              <RuntimeStatusControl />
               <UsageControl sessionId={sessionId} messageTokens={messageTokens} model={usageModel} />
             </div>
           </div>

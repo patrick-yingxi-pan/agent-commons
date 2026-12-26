@@ -1,4 +1,4 @@
-import { Bell, Bot, Box, Briefcase, Cable, Clock, Cpu, Mail, MessageSquareText, MessagesSquare, Newspaper, SendHorizontal, Shapes, Wrench } from 'lucide-react'
+import { Bell, Bot, Box, Briefcase, Cable, Clock, Cpu, Mail, MessageSquareText, MessagesSquare, Newspaper, Palette, SendHorizontal, Shapes, Wrench } from 'lucide-react'
 import type { SectionId } from '../types'
 
 /** The cross-cutting tools in the sidebar nav. One source of truth for the
@@ -79,7 +79,7 @@ export const SECTION_META: Record<
   },
   customize: {
     label: 'Customize',
-    Icon: Briefcase,
+    Icon: Palette,
   },
   // The maintainer console — rail row rendered ONLY for principals whose
   // Identity carries `instanceAdmin` (the MAINTAINERS env allowlist); the
@@ -103,22 +103,49 @@ export function sectionAvailable(
   return SECTION_META[id].availability !== 'instance-admin' || access.instanceAdmin
 }
 
+export const SECTION_GROUPS: readonly {
+  id: 'workspace' | 'collaborate' | 'configure' | 'system'
+  label: string
+  sections: readonly SectionId[]
+}[] = [
+  {
+    id: 'workspace',
+    label: 'Workspace',
+    sections: ['sessions', 'commons', 'projects', 'artifacts', 'scheduled', 'dispatch'],
+  },
+  {
+    id: 'collaborate',
+    label: 'Collaborate',
+    sections: ['discussions', 'messages', 'notifications', 'task-partners'],
+  },
+  {
+    id: 'configure',
+    label: 'Configure',
+    sections: ['agents', 'models', 'contexts'],
+  },
+  {
+    id: 'system',
+    label: 'System',
+    sections: ['customize', 'admin'],
+  },
+]
+
 export const SECTION_ORDER: SectionId[] = [
   // Conversation history is the first resource root, immediately below the
   // standing New session action and before the Commons.
   'sessions',
   'commons',
   'projects',
-  'task-partners',
   'artifacts',
-  'contexts',
-  'models',
-  'agents',
   'scheduled',
+  'dispatch',
   'discussions',
   'messages',
   'notifications',
-  'dispatch',
+  'task-partners',
+  'agents',
+  'models',
+  'contexts',
   'customize',
   'admin',
 ]

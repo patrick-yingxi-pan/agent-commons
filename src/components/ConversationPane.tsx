@@ -8,7 +8,7 @@
  *  funnel), escalation approval through useSessionEscalation — never a
  *  parallel implementation. */
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { SessionTitleBar } from './SessionTitleBar'
+import { SessionTitleBar, type PaneHeaderActions } from './SessionTitleBar'
 import { ConversationView } from './ConversationView'
 import { DeferredConversationSearch } from './DeferredConversationSearch'
 import { DeferredConversationDownload } from './DeferredConversationDownload'
@@ -39,6 +39,7 @@ export function ConversationPane({
   sessionId,
   nav,
   backOut,
+  paneActions,
 }: {
   sessionId: string
   nav: MainPaneNav
@@ -46,6 +47,7 @@ export function ConversationPane({
    *  conversation was opened from a PAGE (a session row, a run row): the
    *  title bar leads with the back control naming that origin. */
   backOut?: PaneBackOut
+  paneActions?: PaneHeaderActions
 }) {
   const conv = usePaneConversation(sessionId)
   // The LIVE row — with the loadSession-cache fallback for rows the list
@@ -191,6 +193,7 @@ export function ConversationPane({
         onSelectRun={nav.onOpenSession}
         onFind={!isDraft && row ? () => setTool({ sessionId, kind: 'search' }) : undefined}
         onDownload={!isDraft && row ? () => setTool({ sessionId, kind: 'download' }) : undefined}
+        paneActions={paneActions}
       />
       {tool?.sessionId === sessionId && tool.kind === 'search' && <DeferredConversationSearch key={sessionId}
         sessionId={sessionId} onClose={() => setTool(null)}
@@ -251,6 +254,7 @@ export function ConversationPane({
             live={conv.live}
             onNewSessionWith={isDraft ? (ctx) => draft.addSeed(ctx) : undefined}
             onOpenModelSetup={needsModelSetup ? () => relations.navigate('models') : undefined}
+            onOpenSection={isDraft ? (section) => relations.navigate(section) : undefined}
           />
         }
       />
