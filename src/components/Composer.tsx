@@ -460,15 +460,15 @@ export function Composer({
               title="Send message (Enter)"
               disabled={!canSend}
               onClick={submit}
-              className={`${SOLID_BUTTON_CLASS} inline-flex h-9 shrink-0 items-center justify-center gap-1.5 self-end px-3 text-[13px] disabled:cursor-not-allowed disabled:bg-panel-2 disabled:text-ink-faint`}
+              className={`${SOLID_BUTTON_CLASS} inline-flex h-11 shrink-0 items-center justify-center gap-1.5 self-end px-3 text-[13px] disabled:cursor-not-allowed disabled:bg-panel-2 disabled:text-ink-faint`}
             >
-              <SendHorizontal size={15} aria-hidden />
+              <SendHorizontal size={16} aria-hidden />
               Send
             </button>
           </div>
 
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-b-xl border-t border-line bg-panel/50 px-2 py-1">
-            <div role="group" aria-label="Message tools" data-composer-tools className="flex shrink-0 items-center gap-1">
+          <div className="grid min-w-0 gap-y-0.5 rounded-b-xl border-t border-line bg-panel/50 px-2 py-1 @lg:grid-cols-[auto_minmax(0,1fr)] @lg:gap-x-3">
+            <div role="group" aria-label="Message tools" data-composer-tools className="flex items-center gap-1">
               {contextWritable && <AddContextButton
                 sessionId={sessionId}
                 onAttach={onAddContext}

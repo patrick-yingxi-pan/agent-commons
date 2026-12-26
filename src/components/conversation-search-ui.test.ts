@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { ROOT, read, stripComments } from '../../tests/helpers/source.ts'
+import { isClippedVertically } from '../lib/focusContext.ts'
 const source = (name: string) => stripComments(read(join(ROOT, `src/components/${name}.tsx`)))
 
 test('every saved conversation Find shares a deferred pane-scoped exact-turn door', () => {
@@ -42,4 +43,20 @@ test('Find uses one bounded keyboard-accessible dialog and refuses stale answers
   assert.match(search, /data-conversation-search-result=\{hit\.messageId\}/)
   assert.match(search, /scrollIntoView\(\{ block: 'nearest' \}\)/)
   assert.match(search, /role="dialog" aria-modal="true" aria-label="Find in conversation"/)
+})
+
+test('focus scroll detects targets clipped behind title bars or composers, and title-bar pane controls keep static names', () => {
+  const scrollBounds = { top: 52, bottom: 590 }
+  assert.equal(isClippedVertically({ top: -20, bottom: 30 }, scrollBounds), true, 'hidden behind title bar')
+  assert.equal(isClippedVertically({ top: 590, bottom: 640 }, scrollBounds), true, 'hidden behind composer')
+  assert.equal(isClippedVertically({ top: 10, bottom: 700 }, scrollBounds), false, 'tall visible row stays put')
+  assert.equal(isClippedVertically({ top: 120, bottom: 180 }, scrollBounds), false, 'centered row stays put')
+
+  const focusSrc = stripComments(read(join(ROOT, 'src/lib/focusContext.ts')))
+  assert.match(focusSrc, /isClippedVertically\(r, visibleVerticalBounds\(el\)\)/)
+
+  const titleBar = source('SessionTitleBar')
+  assert.match(titleBar, /aria-label="Split conversation right"/)
+  assert.match(titleBar, /aria-label="Close conversation pane"/)
+  assert.doesNotMatch(titleBar, /aria-label=\{`(?:Split|Close) \$\{session\.title\}/)
 })

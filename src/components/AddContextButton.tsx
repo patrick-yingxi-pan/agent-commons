@@ -144,7 +144,7 @@ export function AddContextButton({
           aria-expanded={open}
         >
           <Plus size={15} aria-hidden />
-          <span className="hidden @sm:inline">Add context</span>
+          <span>Add context</span>
         </button>
       )}
 

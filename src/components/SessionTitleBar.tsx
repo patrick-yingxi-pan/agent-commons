@@ -125,7 +125,7 @@ export function SessionTitleBar({
               <button
                 type="button"
                 onClick={paneActions.onSplitRow}
-                aria-label={`Split ${session.title} pane right`}
+                aria-label="Split conversation right"
                 title="Split right"
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-faint transition hover:bg-panel-2 hover:text-ink"
               >
@@ -137,7 +137,7 @@ export function SessionTitleBar({
                 type="button"
                 data-pane-close
                 onClick={paneActions.onClose}
-                aria-label={`Close ${session.title} pane`}
+                aria-label="Close conversation pane"
                 title="Close pane"
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-faint transition hover:bg-panel-2 hover:text-ink"
               >
