@@ -10920,9 +10920,10 @@ function AgentPublicPage({
         >
           {registryAgent && <AgentConversationStart key={agentId} agentId={agentId} onOpenSession={onOpenSession} />}
           {own ? (
-            <PageActionButton icon={<Pencil size={14} />} onClick={() => setEditing(true)}>Edit agent</PageActionButton>
+            <PageActionButton variant={registryAgent ? 'secondary' : 'primary'} icon={<Pencil size={14} />} onClick={() => setEditing(true)}>Edit agent</PageActionButton>
           ) : directoryEntry && !builtIn ? (
             <PageActionButton
+              variant={registryAgent ? 'secondary' : 'primary'}
               icon={<GitFork size={14} />}
               onClick={() => void fork()}
               disabled={forkHeld || !me}

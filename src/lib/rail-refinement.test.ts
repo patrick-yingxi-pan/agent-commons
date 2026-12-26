@@ -11,9 +11,9 @@ import {
   SIDEBAR_BRANCH,
   SIDEBAR_ENTRY_LEAD,
   SIDEBAR_FOCUS_WITHIN,
+  SIDEBAR_GROUP_ENTRY_LAYOUT,
   SIDEBAR_NESTED_ENTRY_LAYOUT,
   sidebarEntryClass,
-  type SidebarEntryKind,
 } from './sidebar.ts'
 
 const sidebar = stripComments(read(join(ROOT, 'src', 'components', 'Sidebar.tsx')))
@@ -84,7 +84,7 @@ test('every leaf-like rail row keeps the lead column and mirrored partitions rem
   const partition = children.slice(partitionStart, partitionEnd)
   assert.match(partition, /<h3[\s\S]*data-rail-list-heading/, 'a partition is introduced by a real heading')
   assert.match(partition, /data-rail-node-row[\s\S]*data-rail-entry-kind="group"/, 'a list heading declares the shared row role')
-  assert.match(partition, /SIDEBAR_NESTED_ENTRY_LAYOUT/, 'a list heading cannot invent its own same-depth style')
+  assert.match(partition, /SIDEBAR_GROUP_ENTRY_LAYOUT/, 'a static list heading uses the shared group-heading layout')
   assert.match(partition, /data-rail-list-disclosure/, 'a mirrored foldable list is an actual rail disclosure')
   assert.match(partition, /aria-expanded=\{expanded\}/, 'the disclosure announces its state')
   assert.match(partition, /aria-controls=\{listId\}/, 'the disclosure names the list it controls')
@@ -130,20 +130,23 @@ test('empty rail rows admit flow content such as deferred recovery controls', ()
     'arbitrary row children are not constrained to phrasing content')
 })
 
-test('every resource-forest row uses one depth rhythm without decorative selection bullets', () => {
-  const kinds: SidebarEntryKind[] = ['root', 'group', 'item', 'view']
-  for (const kind of kinds) {
-    const idle = sidebarEntryClass(kind, false)
-    assert.match(idle, /min-h-8/, `${kind} rows share the 32px rhythm`)
-    assert.match(idle, /rounded-lg/, `${kind} rows share one radius`)
-    assert.match(idle, /text-ink-soft/, `${kind} rows share the quiet resting tone`)
-  }
-  assert.match(sidebarEntryClass('root', false), /text-\[13px\]/)
-  const nested = (['group', 'item', 'view'] as const).map((kind) => sidebarEntryClass(kind, false))
-  assert.equal(new Set(nested).size, 1, 'group, item, and view roles share one exact nested-row class')
-  assert.ok(nested.every((row) => row.includes(SIDEBAR_NESTED_ENTRY_LAYOUT)), 'every nested role sources one anatomy')
-  assert.match(children, /ShowAllRow[\s\S]*SIDEBAR_NESTED_ENTRY_LAYOUT/, 'tail actions reuse the nested anatomy')
-  assert.match(children, /NoRowsRow[\s\S]*SIDEBAR_NESTED_ENTRY_LAYOUT/, 'empty copy reuses the nested anatomy')
+test('every resource-forest row uses role-appropriate hierarchy without decorative selection bullets', () => {
+  const rootIdle = sidebarEntryClass('root', false)
+  assert.match(rootIdle, /min-h-8/, 'root rows keep the 32px primary rhythm')
+  assert.match(rootIdle, /text-\[13px\] font-medium/, 'root rows lead at 13px medium')
+  assert.match(rootIdle, /rounded-lg/, 'root rows share one radius')
+  assert.match(rootIdle, /text-ink-soft/, 'root rows keep quiet resting ink')
+
+  const groupIdle = sidebarEntryClass('group', false)
+  assert.ok(groupIdle.includes(SIDEBAR_GROUP_ENTRY_LAYOUT), 'group rows source the group sub-heading anatomy')
+  assert.match(groupIdle, /min-h-7/, 'group rows use the compact 28px nested rhythm')
+  assert.match(groupIdle, /text-ink-faint/, 'group rows sit muted behind leaves and roots')
+
+  const leaves = (['item', 'view'] as const).map((kind) => sidebarEntryClass(kind, false))
+  assert.equal(new Set(leaves).size, 1, 'item and view leaves share one exact nested-row class')
+  assert.ok(leaves.every((row) => row.includes(SIDEBAR_NESTED_ENTRY_LAYOUT)), 'leaf roles source one anatomy')
+  assert.match(children, /ShowAllRow[\s\S]*SIDEBAR_NESTED_ENTRY_LAYOUT/, 'tail actions reuse the nested leaf anatomy')
+  assert.match(children, /NoRowsRow[\s\S]*SIDEBAR_NESTED_ENTRY_LAYOUT/, 'empty copy reuses the nested leaf anatomy')
 
   for (const [name, source] of [['Sidebar', sidebar], ['SectionTreeChildren', children]] as const) {
     assert.equal(

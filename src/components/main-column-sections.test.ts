@@ -20,7 +20,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { ROOT, read, concatSource, resourcePageComponent, sectionViewComponent, stripComments } from '../../tests/helpers/source.ts'
-import { SECTION_BODY_CLASS, SECTION_BODY_INSET, SECTION_LIST_UNDOUBLE } from '../lib/foldHeader.ts'
+import { SECTION_BODY_CLASS, SECTION_BODY_INSET, SECTION_LIST_UNDOUBLE, SECTION_SURFACE_CLASS } from '../lib/foldHeader.ts'
 
 const src = read(join(ROOT, 'src', 'components', 'SectionView.tsx'))
 /** …and the same source with COMMENTS GONE, for the tag scanner below.
@@ -573,21 +573,19 @@ test('a section indents its content ONCE — nothing inside re-indents', () => {
     'the inset belongs to the AtomicResourcePage timeline gutter, not a nested section row')
   assert.equal([...fn('WorkItemPage').matchAll(/className="[^"]*\b(px-4|px-3\.5|pl-4|pl-3\.5)\b[^"]*"/g)].length, 1,
     'the exception covers only the timeline gutter, never additional section indentation')
-  // …and the inset itself comes from the one home, applied by the one primitive.
-  assert.match(fn('FoldSection'), /SECTION_BODY_CLASS/, 'FoldSection applies the shared inset')
+  // …and the inset + Plane-2 surface frame come from the one home, applied by the one primitive.
+  assert.match(fn('FoldSection'), /SECTION_BODY_CLASS/, 'FoldSection applies the shared inset and surface frame')
   const lib = read(join(ROOT, 'src', 'lib', 'foldHeader.ts'))
-  assert.match(lib, /export const SECTION_BODY_INSET = 'px-4'/, 'and the inset is stated once, symmetric')
-  // The VERTICAL half of space-it-once, added 2026-08-13: a list sitting
-  // directly under the section's rule gives back the row padding that would
-  // otherwise be added to the space the section already left. Scoped by the
-  // SECTION, not by the list — asserted here because the difference is the
-  // whole point (on `CardList` it also fired for lists with no rule above them,
-  // e.g. the profile page's follower bands). The measurement is in
-  // `e2e/project-page.spec.ts`; what this holds is WHERE the rule lives.
+  assert.match(lib, /export const SECTION_SURFACE_CLASS = 'rounded-xl border border-line bg-surface'/, 'open sections sit on the Plane-2 surface card')
+  assert.match(lib, /export const SECTION_BODY_INSET = 'px-4 py-3'/, 'and the inset is stated once, symmetric')
+  // The VERTICAL half of space-it-once: a list sitting inside the padded Plane-2
+  // card cancels its leading/trailing row padding against the card's vertical padding.
   assert.match(lib, /SECTION_LIST_UNDOUBLE[\s\S]*?data-card-list/, 'the un-double rule is stated in the section body')
   assert.ok(
-    SECTION_BODY_CLASS.includes(SECTION_LIST_UNDOUBLE) && SECTION_BODY_CLASS.includes(SECTION_BODY_INSET),
-    'the section body composes both halves',
+    SECTION_BODY_CLASS.includes(SECTION_SURFACE_CLASS) &&
+      SECTION_BODY_CLASS.includes(SECTION_LIST_UNDOUBLE) &&
+      SECTION_BODY_CLASS.includes(SECTION_BODY_INSET),
+    'the section body composes surface frame, inset, and list-undouble rules',
   )
   assert.match(
     fn('CardList'),

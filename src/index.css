@@ -20,26 +20,25 @@
    vivid #ef4444 ramp below).
    ------------------------------------------------------------------------- */
 @theme {
-  --color-canvas: #fbf9f9;
-  /* FLUSH (owner directive 2026-08-10): the rail has no fill of its own —
-     it IS the canvas, and the hairline + spacing carry the boundary. Written
-     as a reference, not a copied hex, so the two can never drift apart; a
-     palette that ever wants a distinct rail overrides this with a literal. */
-  --color-sidebar: var(--color-canvas);
-  --color-surface: #fbf9f9;
-  --color-panel: #f5f2f2;
-  --color-panel-2: #ede8e9;
+  --color-canvas: #f7f6f7;
+  /* Three spatial planes: tonal sidebar (Plane 0) → quiet canvas (Plane 1) →
+     elevated surface cards & composer (Plane 2). Customize can still opt into
+     flush, response, or high-contrast rail treatments via src/lib/theme.ts. */
+  --color-sidebar: #f0eeef;
+  --color-surface: #fefefe;
+  --color-panel: #eeeded;
+  --color-panel-2: #e4e1e3;
 
-  --color-ink: #2b2224;
-  --color-ink-soft: #655357;
-  --color-ink-faint: #736367;
+  --color-ink: #211e24;
+  --color-ink-soft: #534e5a;
+  --color-ink-faint: #65616b;
 
-  --color-line: #dfd9da;
-  --color-line-strong: #cfc5c6;
+  --color-line: #dbd6d8;
+  --color-line-strong: #cac1c5;
 
-  --color-accent: #9d2531;
-  --color-accent-strong: #8c212c;
-  --color-accent-tint: #eedfe1;
+  --color-accent: #a71b32;
+  --color-accent-strong: #95182d;
+  --color-accent-tint: #f3e4e6;
 
   /* The SOLID-FILL seat (invariant UI-20). `--color-accent` does double duty —
      it is read as TEXT on the canvas AND used as a FILL under `on-solid` — and
@@ -51,22 +50,18 @@
      modes — light keeps the palette's own deep value, dark takes the LIGHTEST
      value on the same hue ramp that still clears it (so the fill also holds a
      ~3:1 boundary against the dark canvas). */
-  --color-accent-solid: #d13d4c;
-  --color-accent-solid-strong: #c22e3c;
+  --color-accent-solid: #dd2c4a;
+  --color-accent-solid-strong: #ca213d;
 
-  /* The CO-COLOR — the duet's second voice (owner directive 2026-08-03, the
-     Bindery casting): Prussian-blue PLACES against claret VERBS. The accent
-     family owns what you can DO (the CTA tier, Approve, solid and soft verbs);
-     the co family owns where you ARE (the rail's active pill, door hovers, the
-     focus flash, selection cues, the user bubble). Verbs never wear co, places
-     never wear accent — the seat law, locked by tests/theme.test.ts. */
-  --color-co: #255d9d;
-  --color-co-strong: #21538c;
-  --color-co-tint: #dfe6ee;
+  /* The CO-COLOR — the duet's second voice (Bindery casting): sapphire-Prussian
+     places & transient responses against crimson-claret verbs. */
+  --color-co: #1b53a7;
+  --color-co-strong: #184a95;
+  --color-co-tint: #e4eaf3;
   /* The co family's solid seat — the checked checkbox, the toggled-on pill. */
-  --color-co-solid: #2f75c6;
+  --color-co-solid: #2c73dd;
 
-  --color-userbubble: #e6eaef;
+  --color-userbubble: #e8ecf2;
 
   --color-cap-chat: #8a877d;
 
@@ -159,26 +154,24 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --color-canvas: #251b1d;
-  /* FLUSH (owner directive 2026-08-10): the rail has no fill of its own —
-     it IS the canvas, and the hairline + spacing carry the boundary. Written
-     as a reference, not a copied hex, so the two can never drift apart; a
-     palette that ever wants a distinct rail overrides this with a literal. */
-  --color-sidebar: var(--color-canvas);
-  --color-surface: #251b1d;
-  --color-panel: #322829;
-  --color-panel-2: #3d2f31;
+  --color-canvas: #1f1d1e;
+  /* Three spatial planes in dark mode: deep obsidian sidebar (Plane 0) →
+     graphite workspace canvas (Plane 1) → elevated card surface (Plane 2). */
+  --color-sidebar: #171617;
+  --color-surface: #282727;
+  --color-panel: #333032;
+  --color-panel-2: #3e3a3b;
 
-  --color-ink: #ede8e9;
-  --color-ink-soft: #baabaf;
-  --color-ink-faint: #a8999d;
+  --color-ink: #efeef1;
+  --color-ink-soft: #c1bec6;
+  --color-ink-faint: #aaa7af;
 
-  --color-line: #4e4244;
-  --color-line-strong: #635154;
+  --color-line: #484044;
+  --color-line-strong: #5e5056;
 
-  --color-accent: #e2838d;
-  --color-accent-strong: #e89ca3;
-  --color-accent-tint: #4d2a2d;
+  --color-accent: #ea7b8e;
+  --color-accent-strong: #ee96a4;
+  --color-accent-tint: #51252c;
 
   /* The solid seat does NOT follow the accent up into the light (UI-20): the
      accent lifts so it can be READ on this dark ground, which is precisely why
@@ -186,17 +179,17 @@
      values that still clear 4.5:1 against `on-solid`, so the fill stays a
      legible button and keeps a ~3:1 edge against the canvas. Hover darkens, the
      same direction as light mode, but only as far as the edge survives. */
-  --color-accent-solid: #d13d4c;
-  --color-accent-solid-strong: #c22e3c;
+  --color-accent-solid: #dd2c4a;
+  --color-accent-solid-strong: #ca213d;
 
-  /* The co family lifted for dark ground — Prussian places read as moonlit
-     blue against the wine-leather charcoals. */
-  --color-co: #83afe2;
-  --color-co-strong: #9cbfe8;
-  --color-co-tint: #2a3a4d;
-  --color-co-solid: #2f75c6;
+  /* The co family lifted for dark ground — sapphire places read cleanly against
+     deep graphite charcoals. */
+  --color-co: #7ba7ea;
+  --color-co-strong: #96b9ee;
+  --color-co-tint: #253751;
+  --color-co-solid: #2c73dd;
 
-  --color-userbubble: #2e3a48;
+  --color-userbubble: #29364b;
 
   --color-cap-chat: #a09c8f;
   --color-cap-workspace: #d9a45c;

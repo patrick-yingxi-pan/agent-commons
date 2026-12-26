@@ -16,6 +16,7 @@ import {
   SOLID_BUTTON_CLASS,
   DANGER_BUTTON_CLASS,
   PAGE_ACTION_BUTTON_CLASS,
+  PAGE_SECONDARY_ACTION_BUTTON_CLASS,
   SECONDARY_BUTTON_CLASS,
   SOFT_BUTTON_CLASS,
 } from './button.ts'
@@ -66,16 +67,17 @@ test('the solid faces ramp on hover and carry no size', () => {
 })
 
 test('the page action is one complete, palette-driven control role', () => {
-  assert.ok(PAGE_ACTION_BUTTON_CLASS.includes(SOFT_BUTTON_CLASS), 'the page verb uses the soft affirmative face')
+  assert.ok(PAGE_ACTION_BUTTON_CLASS.includes(SOLID_BUTTON_CLASS), 'the primary page verb uses the solid affirmative face')
+  assert.ok(PAGE_SECONDARY_ACTION_BUTTON_CLASS.includes(SECONDARY_BUTTON_CLASS), 'paired secondary page verbs use the framed secondary face')
   for (const cue of ['h-8', 'px-3.5', 'text-[13px]', 'gap-1.5']) {
     assert.ok(PAGE_ACTION_BUTTON_CLASS.includes(cue), `the page role owns ${cue}`)
+    assert.ok(PAGE_SECONDARY_ACTION_BUTTON_CLASS.includes(cue), `the secondary page role owns ${cue}`)
   }
-  assert.ok(PAGE_ACTION_BUTTON_CLASS.includes('ring-accent/15'), 'its refined edge follows the active palette')
-  assert.ok(PAGE_ACTION_BUTTON_CLASS.includes('focus-visible:ring-2'), 'keyboard focus strengthens the same edge')
+  assert.ok(PAGE_ACTION_BUTTON_CLASS.includes('focus-visible:ring-2'), 'keyboard focus strengthens the edge')
   assert.ok(!/#|rgb|claret|terracotta|indigo|forest/.test(PAGE_ACTION_BUTTON_CLASS), 'no palette is baked into the role')
 
   const component = read(join(ROOT, 'src', 'components', 'PageActionButton.tsx'))
-  assert.match(component, /className=\{PAGE_ACTION_BUTTON_CLASS\}/, 'the shared component sources the complete role')
+  assert.match(component, /PAGE_SECONDARY_ACTION_BUTTON_CLASS : PAGE_ACTION_BUTTON_CLASS/, 'the shared component selects primary or secondary complete roles')
   assert.match(component, /data-page-action/, 'rendered audits can enumerate the role')
   assert.match(component, /\.\.\.props/, 'popover state and native button semantics pass through')
 

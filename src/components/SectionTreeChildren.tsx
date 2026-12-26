@@ -52,6 +52,7 @@ import { OWNER_SECTION, type PaneSeed } from '../lib/paneNav'
 import {
   SIDEBAR_BRANCH,
   SIDEBAR_ENTRY_LEAD,
+  SIDEBAR_GROUP_ENTRY_LAYOUT,
   SIDEBAR_NESTED_ENTRY_LAYOUT,
   SIDEBAR_HOVER,
   sidebarEntryClass,
@@ -256,7 +257,7 @@ export function RailListPartition({
           data-rail-node-row
           data-rail-entry-kind="group"
           data-rail-list-heading
-          className={`${SIDEBAR_NESTED_ENTRY_LAYOUT} text-ink-soft`}
+          className={`${SIDEBAR_GROUP_ENTRY_LAYOUT} text-ink-faint`}
         >
           <RailEntryLead />
           <span data-rail-entry>{label}</span>
