@@ -17,6 +17,7 @@ import {
   SIDEBAR_CREATE_BUTTON,
   SIDEBAR_ENTRY_LEAD,
   SIDEBAR_FOCUS_WITHIN,
+  SIDEBAR_GROUP_ENTRY_LAYOUT,
   SIDEBAR_HOVER,
   SIDEBAR_NESTED_ENTRY_LAYOUT,
   SIDEBAR_TOOLBAR_BUTTON,
@@ -93,28 +94,15 @@ test('the create action is an aligned rail row without ornamental icon chrome', 
   assert.doesNotMatch(create, /rounded-full|ring-1/, 'the plus has no decorative container')
 })
 
-test('the rail marks WHERE YOU ARE without hue — one active look, no co-color', () => {
-  // Owner directive 2026-08-10. The Bindery duet gave "places" the co seat, which
-  // put a Prussian-blue pill in the rail — making a NAVIGATION marker the most
-  // saturated element in the panel that had just surrendered its solid so it
-  // would stop shouting. Standing location is fill + marker; co is kept for the
-  // system's transient answers (focus flash, field focus, a checked box), which
-  // is the sharper line the duet was reaching for.
-  assert.ok(!/\bco\b|-co(?![\w])|co-/.test(SIDEBAR_ACTIVE), `the active row wears no co-color: "${SIDEBAR_ACTIVE}"`)
-  assert.match(SIDEBAR_ACTIVE, /\bbg-/, 'it still fills, so "here" reads at a glance')
-  assert.doesNotMatch(SIDEBAR_ACTIVE, /\bfont-/, 'selection does not break the resting weight shared at one depth')
-  assert.match(SIDEBAR_ACTIVE, /before:left-0/, 'the persistent location marker is distinct from keyboard focus')
+test('the rail marks WHERE YOU ARE with an elevated surface pill and co-color location bar', () => {
+  assert.match(SIDEBAR_ACTIVE, /\bbg-surface\b/, 'the active row elevates onto Plane-2 surface')
+  assert.match(SIDEBAR_ACTIVE, /\bring-1\b/, 'the active pill carries a crisp hairline boundary')
+  assert.match(SIDEBAR_ACTIVE, /before:left-0\.5/, 'the persistent location marker is distinct from keyboard focus')
+  assert.match(SIDEBAR_ACTIVE, /before:bg-co\b/, 'standing location uses the co-color bar')
+  assert.ok(!SIDEBAR_ACTIVE.includes('accent'), `places never wear the action accent: "${SIDEBAR_ACTIVE}"`)
 
-  // The whole rail, not just the token: no element may reintroduce the tint by
-  // hand. This is the half that actually regresses — the pill was spelled inline
-  // at two sites and the session rows at two more, each its own copy.
   const src = sidebarSrc()
-  for (const banned of ['co-tint', 'text-co-strong']) {
-    assert.ok(!src.includes(banned), `no rail element hardcodes ${banned} — standing location is neutral`)
-  }
-  // ONE active look across row kinds: the section pill and the Sessions
-  // rows had drifted into two (a tinted pill vs a ringed fill) in one panel.
-  assert.ok(!src.includes("'bg-panel-2 ring-1 ring-line-strong'"), 'the ringed active fill folded into SIDEBAR_ACTIVE')
+  assert.ok(!src.includes("'bg-panel-2 ring-1 ring-line-strong'"), 'the legacy ringed active fill stays retired')
   assert.ok(src.includes('SIDEBAR_ACTIVE'), 'Sidebar.tsx applies the shared active cue')
 })
 
@@ -134,16 +122,20 @@ test('every non-root entry reserves one fixed lead column', () => {
   assert.match(SIDEBAR_ENTRY_LEAD, /items-center/, 'a caret and an empty seat share one centre')
 })
 
-test('semantic role never restyles entries at the same nested depth', () => {
+test('semantic roles differentiate structural groups from leaves while sharing one horizontal grid', () => {
   const group = sidebarEntryClass('group', false)
   const item = sidebarEntryClass('item', false)
   const view = sidebarEntryClass('view', false)
-  assert.equal(group, item, 'a structural group and canonical item share one nested-row class')
-  assert.equal(item, view, 'a standing view cannot invent a quieter same-depth row')
-  assert.match(SIDEBAR_NESTED_ENTRY_LAYOUT, /\bgap-2\b/, 'every nested identity follows the same lead gap')
-  assert.match(SIDEBAR_NESTED_ENTRY_LAYOUT, /\bpx-2\b/, 'every nested row uses one horizontal inset')
-  assert.match(SIDEBAR_NESTED_ENTRY_LAYOUT, /text-\[13px\]/, 'every nested row uses one readable type scale')
-  assert.doesNotMatch(SIDEBAR_NESTED_ENTRY_LAYOUT, /font-/, 'semantic kind does not change resting weight')
+  assert.notEqual(group, item, 'structural sub-headings visually distinguish themselves from leaf items')
+  assert.equal(item, view, 'items and views share one compact leaf row class')
+  for (const layout of [SIDEBAR_GROUP_ENTRY_LAYOUT, SIDEBAR_NESTED_ENTRY_LAYOUT]) {
+    assert.match(layout, /\bmin-h-7\b/, 'nested entries share a compact 28px vertical rhythm')
+    assert.match(layout, /\bgap-2\b/, 'every nested identity follows the same 8px lead gap')
+    assert.match(layout, /\bpx-2\b/, 'every nested row uses the same 8px horizontal inset')
+  }
+  assert.match(SIDEBAR_GROUP_ENTRY_LAYOUT, /text-\[11px\] font-semibold/, 'group headers read as compact semibold sub-headings')
+  assert.match(SIDEBAR_NESTED_ENTRY_LAYOUT, /text-\[12px\]/, 'leaf items use the 12px secondary step')
+  assert.doesNotMatch(SIDEBAR_NESTED_ENTRY_LAYOUT, /font-/, 'leaf items keep regular resting weight')
 })
 
 test('routine disclosure reads rail context on every render before combining local state', () => {

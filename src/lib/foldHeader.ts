@@ -90,42 +90,14 @@ export const FOLD_HEADER_ORDER = 'label, then chevron' as const
  *  a row and the prose above it share a right edge as well as a left one) — their horizontal padding was
  *  this same 16px applied a second time, which is why list text sat at 32 while
  *  the prose beside it sat at 0. Locked in `main-column-sections.test.ts`. */
-export const SECTION_BODY_INSET = 'px-4'
+/** Plane-2 elevated surface container for every open section body and flat collection. */
+export const SECTION_SURFACE_CLASS = 'rounded-xl border border-line bg-surface'
 
-/** ── …and the same rule on the VERTICAL axis: space it once, from outside ────
- *  `divide-y` draws no border above its FIRST row, so that row's top padding is
- *  the space under a divider that is not there — and directly under a section's
- *  rule it landed on top of the space the section had already left
- *  (`SECTION_RULE_SPACE.below`). Measured: a list section put its first line of
- *  text 20px under the rule where a prose section put its at 8.
- *
- *  So the section takes it back — and takes it HERE rather than on `CardList`,
- *  which is the difference between a rule and a side effect. The first spelling
- *  put `first:-mt-3` on the list itself, where it fires for any list that
- *  happens to be its parent's first child: the profile page's follower bands
- *  are a heading plus a list, so the cancel reached one that has no rule above
- *  it and never doubled anything. The claim is "the section's rule IS this
- *  list's first divider", which is only true of a list sitting directly under
- *  that rule — so the selector says exactly that, and `data-card-list` is the
- *  handle `CardList` stamps to be found by (the repo's `data-popover` /
- *  `data-section-title` idiom).
- *
- *  **The TOP only, and the missing bottom half is the interesting part.** The
- *  first cut carried `last:-mb-3` too, on the symmetric-looking reasoning that
- *  a list's trailing row padding is added to the gap before the next section.
- *  It is — and it is not a DOUBLING: at the top the section's rule had already
- *  supplied the space, while at the bottom the last row's padding is the row's
- *  own breathing room, the mirror of the top padding every other row has.
- *  Cancelling it made the section's border box end 12px above its own content,
- *  so the gap between section BOXES measured 20 where the visible gap was 32 —
- *  and the inter-section rhythm lock, which measures boxes, correctly reported a
- *  third rhythm on a page that is supposed to have two. **A negative margin that
- *  makes a box smaller than what it contains is a lie every later measurement
- *  inherits**, which is a steep price for 12px of trailing space that was never
- *  wrong. */
-export const SECTION_LIST_UNDOUBLE = '[&>[data-card-list]:first-child]:-mt-3'
+export const SECTION_BODY_INSET = 'px-4 py-3'
 
-export const SECTION_BODY_CLASS = `${SECTION_BODY_INSET} ${SECTION_LIST_UNDOUBLE}`
+export const SECTION_LIST_UNDOUBLE = '[&>[data-card-list]:first-child]:-mt-3 [&>[data-card-list]:last-child]:-mb-3'
+
+export const SECTION_BODY_CLASS = `${SECTION_SURFACE_CLASS} ${SECTION_BODY_INSET} ${SECTION_LIST_UNDOUBLE}`
 
 /** ── The gap BETWEEN sections, which depends on whether they are folded ──────
  *  Owner question, 2026-08-13: *"how about giving more vertical space between
