@@ -4,11 +4,11 @@ import { DOOR_CLASS } from '../lib/textDoor'
 import { parsePartnerKey } from '../lib/partnerSigningKey'
 import { PartnerCredits } from './PartnerOperations'
 import { useState } from 'react'
+import { ArrowLeft, ShieldCheck } from 'lucide-react'
 import type { PartnerCapability, PartnerEnvironment } from '../../contract/taskPartners'
 import { usePartnerApplications, usePartnerCatalog, refreshPartnerRegistry } from '../api/hooks'
 import {
   roleNames,
-  environmentName,
   applicationStates,
   PartnerGroup,
   PartnerNotice,
@@ -264,14 +264,22 @@ export function PartnerDirectory() {
   return (
     <section className="space-y-3">
       <form
-        className="grid gap-2"
+        className="grid gap-2 @lg:grid-cols-[minmax(160px,220px)_minmax(0,1fr)_auto] @lg:items-end"
         onSubmit={(e) => {
           e.preventDefault()
           setCursors([])
           setQuery({ mode, text: text.trim() })
         }}
       >
-        <PartnerSelect label="Find a partner by" value={mode} onChange={setMode}>
+        <PartnerSelect
+          label="Find a partner by"
+          value={mode}
+          onChange={(nextMode) => {
+            setMode(nextMode)
+            setCursors([])
+            setQuery({ mode: nextMode, text: text.trim() })
+          }}
+        >
           <option value="name">Organization name</option>
           <option value="domain">Exact website domain</option>
         </PartnerSelect>
@@ -279,10 +287,15 @@ export function PartnerDirectory() {
           label={mode === 'domain' ? 'Exact verified domain' : 'Organization name'}
           type="search"
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            const val = e.target.value
+            setText(val)
+            setCursors([])
+            setQuery({ mode, text: val.trim() })
+          }}
           maxLength={253}
         />
-        <button className={`${SECONDARY_BUTTON_CLASS} min-h-8 justify-self-start px-3 py-1 text-[13px]`}>Search partners</button>
+        <button className={`${SECONDARY_BUTTON_CLASS} min-h-8 justify-self-start px-3 py-1.5 text-[13px]`}>Search partners</button>
       </form>
       <PartnerQueryStatus query={found} retry={refreshPartnerRegistry} />
       {found.data && found.status !== 'error' && (
@@ -306,9 +319,18 @@ export function PartnerDirectory() {
                   <p className="break-all font-mono text-[13px]">
                     <bdi dir="ltr">{p.identity.domainAscii}</bdi>
                   </p>
-                  <p className="text-[13px] text-ink-faint">
-                    {p.demo && 'Demo organization · '}{p.capabilities.map((c) => roleNames[c]).join(' · ')}
-                  </p>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 rounded-md border border-ok/35 bg-ok-tint px-2 py-0.5 font-mono text-[11px] font-medium text-ok-text">
+                      <ShieldCheck size={12} aria-hidden="true" />
+                      Ed25519 + DNS verified
+                    </span>
+                    {p.capabilities.map((c) => (
+                      <span key={c} className="rounded-md border border-line bg-panel px-2 py-0.5 text-[11px] text-ink-soft">
+                        {roleNames[c]}
+                      </span>
+                    ))}
+                    {p.demo && <span className="text-[11px] text-ink-faint">· Demo organization</span>}
+                  </div>
                   {p.trustedForActor && <p className="text-[13px]">Previously confirmed by you</p>}
                   {p.identity.collisionSignals.length > 0 && (
                     <p className="text-[13px]">
@@ -432,7 +454,8 @@ export default function TaskPartnersPage({
   if (id && (env === 'sandbox' || env === 'production'))
     return (
       <AtomicResourcePage>
-        <button className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`} onClick={onBack}>
+        <button className={`${SECONDARY_BUTTON_CLASS} mb-3 inline-flex min-h-8 items-center gap-1.5 px-3 py-1 text-[13px]`} onClick={onBack}>
+          <ArrowLeft size={14} aria-hidden="true" />
           Back
         </button>
         <PartnerApplicationDetail key={application} env={env} id={id} onOpen={onOpen} />

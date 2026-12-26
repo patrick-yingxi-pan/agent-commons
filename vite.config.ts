@@ -39,6 +39,14 @@ export default defineConfig({
         manualChunks(id) {
           const path = id.split('\\').join('/')
           if (path.endsWith('/src/components/FormDialog.tsx')) return 'resource-form'
+          if (
+            path.endsWith('/src/components/ResourceVisuals.tsx') ||
+            path.endsWith('/src/components/WorkspaceTopologyVisual.tsx') ||
+            path.endsWith('/src/components/A2aCardDialog.tsx') ||
+            path.endsWith('/src/components/AppearanceCard.tsx')
+          ) {
+            return 'resource-visuals'
+          }
           // A shared label formatter must not pull the full navigation pane
           // into lazy resource panels through a parent-owned helper export.
           if (path.endsWith('/src/lib/countLabel.ts')) return 'resource-presentation'

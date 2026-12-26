@@ -247,7 +247,7 @@ test('the fold DEFAULTS are the composite-page split: configuration folded, cont
   const configurationFolds = folded.filter((title) => title !== 'Work this item now')
   assert.deepEqual(
     configurationFolds,
-    ['Agent & model', 'Building blocks', 'Context', 'Context & tools', 'Danger zone', 'Delegation', 'Delivers to', 'Instructions', 'Routines', 'Schedule', 'Sharing'],
+    ['Agent & model', 'Building blocks', 'Context', 'Context & tools', 'Danger zone', 'Delegation', 'Delivers to', 'External MCP', 'Instructions', 'Routines', 'Schedule', 'Sharing'],
     'exactly the composite pages’ configuration sections open folded',
   )
   // The complement, named rather than implied: these are what a project page is

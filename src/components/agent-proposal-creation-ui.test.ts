@@ -5,6 +5,7 @@ import { read, ROOT, stripComments } from '../../tests/helpers/source.ts'
 
 test('Agent proposal creation holds one exact authored form until durable server truth', () => {
   const view = stripComments(read(join(ROOT, 'src', 'components', 'SectionView.tsx')))
+  const dialog = stripComments(read(join(ROOT, 'src', 'components', 'A2aCardDialog.tsx')))
   const legacy = stripComments(read(join(ROOT, 'src', 'api', 'commands.ts')))
   const commands = stripComments(read(join(ROOT, 'src', 'api', 'agentProposalCreationCommands.ts')))
   const controller = stripComments(read(join(ROOT, 'src', 'controller', 'agentProposalCreationMutations.ts')))
@@ -17,18 +18,19 @@ test('Agent proposal creation holds one exact authored form until durable server
   assert.doesNotMatch(legacy, /export async function proposeAgentChange/,
     'there is no best-effort proposal door for callers to bypass through')
   assert.doesNotMatch(view, /proposeAgentChange\(/)
+  assert.doesNotMatch(dialog, /proposeAgentChange\(/)
   assert.match(view, /const heldProposalCreation = entry \? heldAgentProposalCreation\(entry\.id\) : undefined/)
   assert.match(view, /\(proposing \|\| proposalCreationHeld\) && !own && !builtIn/)
   assert.match(view, /heldRequest=\{heldProposalCreation\?\.request\}/,
     'returning to the Agent reconstructs the complete authored form')
-  assert.match(view, /enqueueAgentProposalCreation\(\{[\s\S]*tenantId: me\.tenant\.id,[\s\S]*agentId: entry\.id,[\s\S]*request:/)
-  assert.match(view, /if \(outcome === 'applied'\) onClose\(\)/,
+  assert.match(dialog, /enqueueAgentProposalCreation\(\{[\s\S]*tenantId: me\.tenant\.id,[\s\S]*agentId: entry\.id,[\s\S]*request:/)
+  assert.match(dialog, /if \(outcome === 'applied'\) onClose\(\)/,
     'only exact acknowledgement dismisses the form')
-  assert.match(view, /kind="agent-proposal-creation"[\s\S]*busy=\{held \|\| busy\}/,
+  assert.match(dialog, /kind="agent-proposal-creation"[\s\S]*busy=\{held \|\| busy\}/,
     'the portal-owned dialog itself carries held state rather than an empty wrapper')
-  assert.match(view, /disabled=\{held \|\| busy\}/,
+  assert.match(dialog, /disabled=\{held \|\| busy\}/,
     'every value-bearing field freezes while acknowledgement is uncertain')
-  assert.match(view, /onClose=\{\(\) => \{ if \(!held\) onClose\(\) \}\}/)
+  assert.match(dialog, /onClose=\{\(\) => \{\s*if \(!held\) onClose\(\)\s*\}\}/)
 
   assert.match(controller, /const heldIntents = new Map<string, AgentProposalCreationIntent>\(\)/,
     'the whole form intent, not just an id, survives navigation')

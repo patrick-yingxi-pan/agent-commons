@@ -86,7 +86,7 @@ test('the page action is one complete, palette-driven control role', () => {
   assert.ok(uses >= 7, `every page/hub creation door shares the component (found ${uses})`)
   assert.ok(!section.includes('PrimaryButton'), 'the former neutral page-button fork is gone')
   const pageActions = section.match(/<PageActionButton\b[\s\S]*?<\/PageActionButton>/g) ?? []
-  for (const label of ['New project', 'New artifact', 'Add context', 'New provider', 'New routine', 'New dispatch', 'New agent', 'New prompt']) {
+  for (const label of ['New project', 'New artifact', 'Add context', 'New provider', 'New routine', 'New dispatch', 'New agent', 'New prompt', 'New message']) {
     assert.ok(pageActions.some((action) => new RegExp(`>\\s*${label}\\s*</PageActionButton>`).test(action)),
       `${label} uses the page action`)
   }

@@ -141,7 +141,9 @@ test('the funnel alone stamps theme axes and writes palette tokens; boot initial
 })
 
 test('Customize derives preset and advanced controls from the shared registries', () => {
-  const source = stripComments(read(join(ROOT, 'src/components/SectionView.tsx')))
+  const source = stripComments(read(join(ROOT, 'src/components/AppearanceCard.tsx')))
+  const host = stripComments(read(join(ROOT, 'src/components/SectionView.tsx')))
+  assert.match(host, /<DeferredAppearanceCard\b/, 'Customize mounts the lazy Appearance card')
   for (const name of ['loadThemePref', 'saveThemePref', 'loadThemeSettings', 'saveThemeSettings']) {
     assert.match(source, new RegExp(name), `Appearance uses ${name}`)
   }

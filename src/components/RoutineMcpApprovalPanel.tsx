@@ -124,7 +124,7 @@ export function RoutineMcpApprovalPanel({ routineId, routineName }: { routineId:
   }
 
   return (
-    <section className="min-w-0 rounded-xl border border-line bg-surface p-4 sm:p-5" aria-labelledby={`routine-mcp-${routineId}`}>
+    <section className="min-w-0" aria-labelledby={`routine-mcp-${routineId}`}>
       <div className="flex items-start gap-3">
         <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-panel-2 text-ink-soft"><Shield size={16} /></span>
         <div className="min-w-0 flex-1">

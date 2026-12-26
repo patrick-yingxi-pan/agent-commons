@@ -1,5 +1,4 @@
-import { Component, lazy, Suspense, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react'
-import { createPortal } from 'react-dom'
+import { Component, lazy, Suspense, useContext, useEffect, useId, useMemo, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react'
 import { isExternalMcpId } from '../../contract/mcpConnections.ts'
 import { DeferredMcpConnectionDetail } from './DeferredMcpConnectionPanel.tsx'
 import { DeferredCadenceEditor } from './DeferredCadenceEditor.tsx'
@@ -10,7 +9,36 @@ import { DeferredWorkItemMcpProposalPanel } from './DeferredWorkItemMcpProposalP
 import { DeferredChangesPanel } from './DeferredChangesPanel.tsx'
 import { DeferredProviderDialog, DeferredProviderConnectionDialog } from './DeferredProviderDialogs.tsx'
 import { AgentRequestsPage, AgentRequestsSummary } from './AgentRequestsPage.tsx'
+import {
+  AuthoritySieveAndBulletCard,
+  AuditContingencyMatrix,
+  A2aImportEdgeBadge,
+  ConnectedResourcesEgoStrip,
+  CoordinationGovernanceStrip,
+  McpAdmissionWafer,
+  ObservedRateLimitBars,
+  ProjectPulseBand,
+  ProvenanceBreadcrumbTrail,
+  RoutineFusedTraceBand,
+  RoutineRowRunGlyphs,
+  SessionRelaySlotStrip,
+  SubGoalLeaseHorizonBar,
+} from './DeferredResourceVisuals.tsx'
 import { useContextRegistryProjection } from '../controller/useContextRegistryProjection.ts'
+import { useMcpConnections } from '../api/mcpConnectionHooks.ts'
+import { useProviderUsage } from '../api/providerUsage.ts'
+const DeferredWorkspaceTopologyVisual = lazy(() => import('./WorkspaceTopologyVisual.tsx'))
+const DeferredA2aCardDialog = lazy(() => import('./A2aCardDialog.tsx'))
+const DeferredProposeChangeDialog = lazy(() =>
+  import('./A2aCardDialog.tsx').then((m) => ({ default: m.ProposeChangeDialog })),
+)
+const DeferredAppearanceCard = lazy(() => import('./AppearanceCard.tsx'))
+const DeferredSystemPromptCard = lazy(() =>
+  import('./AppearanceCard.tsx').then((m) => ({ default: m.SystemPromptCard })),
+)
+const DeferredRepoDetailBody = lazy(() =>
+  import('./AppearanceCard.tsx').then((m) => ({ default: m.RepoDetailBody })),
+)
 import { useScheduleDraftCommit } from '../controller/useScheduleDraftCommit.ts'
 import { automationPresentation, AUTOMATION_NOTICE_CLASS } from '../lib/automationPresentation.ts'
 import { namedIconProps } from '../lib/namedIcon.ts'
@@ -21,7 +49,6 @@ import {
   Award,
   BarChart3,
   Bell,
-  Bot,
   Box,
   Bug,
   Check,
@@ -32,7 +59,6 @@ import {
   ChevronsUp,
   ChevronUp,
   Clock,
-  Cpu,
   ExternalLink,
   FileText,
   Folder,
@@ -63,7 +89,6 @@ import {
   Square,
   SendHorizontal,
   Server,
-  Share2,
   Sparkles,
   SquareKanban,
   ThumbsUp,
@@ -78,7 +103,7 @@ import {
 import type { AddedContext, ApiToken, AppNotification, ArtifactKind, Connector, SavedContext, SavedContextKind, SectionId, Session } from '../types'
 import { SECTION_META } from '../lib/sections'
 import { SECTION_DESCRIPTIONS } from '../lib/sectionDescriptions'
-import { FOLD_HOVER } from '../lib/foldHeader'
+import { FOLD_HOVER, SECTION_BODY_CLASS } from '../lib/foldHeader'
 import { audienceLabel } from '../lib/audienceLabel'
 import { collectionEmptyCopy } from '../lib/collectionEmpty'
 import { PAGE_HEADER_CLASS, PAGE_TITLE_CLASS } from '../lib/pageHeader'
@@ -101,26 +126,6 @@ import { modelBlurb } from '../lib/modelDescriptions.ts'
 import { modelProviderAvailable, modelSetupRequired } from '../lib/modelExecution'
 import { routineAgentSelection } from '../lib/routineAgentSelection'
 import { updateModelPreferences, useModelPreferences } from '../controller/modelPreferences'
-import {
-  PALETTES,
-  THEME_AXIS_GROUPS,
-  deriveThemeTokens,
-  effectiveThemeRecipe,
-  formatThemeAxisValue,
-  loadThemePref,
-  loadThemeSettings,
-  resetThemeAxis,
-  saveThemePref,
-  saveThemeSettings,
-  setThemeAxis,
-  themeOverrideCount,
-  themeSettingsForPreset,
-  type PaletteId,
-  type ThemeAxisDefinition,
-  type ThemePref,
-  type ThemeRecipe,
-  type ThemeSettings,
-} from '../lib/theme'
 import { ModelPickerMenu } from './ModelPickerMenu'
 import { STEP_TOOLS } from '../lib/stepTools'
 import { cleanSteps, moveStep, removeStep } from '../lib/steps'
@@ -129,7 +134,6 @@ import { AddContextButton } from './AddContextButton'
 import { INLINE_ACTION_CLASS } from '../lib/inlineAction'
 import { POST_ACT_CLASS } from '../lib/discussionPostAction.ts'
 import { useDisclosure } from '../lib/useDisclosure'
-import { DIALOG_SURFACE_CLASS } from '../lib/dialog'
 import { NotificationRow, type NotificationDoors } from './NotificationList'
 import { doorFor } from '../lib/notificationDoor'
 import { DOOR_CLASS, STANDING_DOOR_CLASS } from '../lib/textDoor'
@@ -291,6 +295,7 @@ import {
   useCanComment,
   useSocialCapability,
   useGrants,
+  useDelegations,
   useAttention,
   useMyWork,
   useOwnerProfile,
@@ -388,9 +393,7 @@ import {
   useAgentDeletionStatus,
 } from '../controller/agentDeletionMutations.ts'
 import {
-  enqueueAgentProposalCreation,
   heldAgentProposalCreation,
-  isAgentProposalCreationHeld,
   useAgentProposalCreationStatus,
 } from '../controller/agentProposalCreationMutations.ts'
 import {
@@ -625,12 +628,12 @@ import {
   type SocialEntityRef,
   CHANGE_ENTRY_KINDS,
   AUDIT_CHANNEL_LABEL,
+  type AuditChannel,
+  type AuditOutcome,
   type ChangeEntryKind,
-  type A2aAgentCard,
   type Agent,
   type AgentToolEntry,
   type AgentChangeProposal,
-  type ProposeAgentChangeRequest,
   type AgentChangelogEntry,
   type AgentDirectoryEntry,
   type AuditEntry,
@@ -680,9 +683,7 @@ import { FormDialog, FormField } from './FormDialog.tsx'
 import { artifactMetaIsSpecific } from '../lib/artifactMeta'
 import { artifactSourceSessionId } from '../lib/artifactSource'
 import { resolvedByCommission, resolvedWorkKindLabel, type CommissionTrackRecordSummary } from '../lib/commissionTrackRecord'
-import { useFocusTrap } from '../lib/useFocusTrap'
 import { useDismissable } from '../lib/useDismissable'
-import { SCRIM_CLASS } from '../lib/scrim'
 import { POPOVER_SURFACE } from '../lib/popover'
 import { usePopoverShift } from '../lib/usePopoverShift'
 import { useRelations } from '../controller/useRelations'
@@ -1365,6 +1366,7 @@ function ProjectRow({
   sessionCount: number
   onOpen: () => void
 }) {
+  const routineCount = project.scheduled.length
   return (
     <SynopsisRow
       compactDescription
@@ -1376,6 +1378,8 @@ function ProjectRow({
         </>
       }
       meta={<>
+        {project.guardianId && <span className="@max-lg:hidden">guarded · </span>}
+        {routineCount > 0 && <span className="@max-lg:hidden">{routineCount} routine{routineCount === 1 ? '' : 's'} · </span>}
         <span className="@max-lg:hidden">{shortRelativeTime(project.updatedAt)} · </span>
         <span className={sessionCount === 0 ? '@max-lg:hidden' : undefined}>{sessionCount} session{sessionCount === 1 ? '' : 's'}</span>
       </>}
@@ -1526,6 +1530,22 @@ function ProjectDetail({
   // ungated call fires a request every visitor page load that is refused by
   // design, which is not a bug you would ever see and not one you should ship.
   const grants = useGrants('project', project.id, own).data ?? []
+  const pulseOpenWork = useOpenSubGoals(project.id).data ?? []
+  const pulseContributions = useContributions(project.id).data ?? []
+  const pulseProposals = useSocialProposals('project', project.id).data ?? []
+  const pulseAttention = useAttention(project.id).data
+  const openWorkCount = pulseOpenWork.filter((item) => item.status === 'open').length
+  const inReviewCount =
+    pulseContributions.filter((c) => c.status === 'open').length +
+    pulseProposals.filter((p) => p.state === 'offered').length
+  const landedCount =
+    pulseContributions.filter((c) => c.landingNumber != null).length +
+    pulseProposals.filter((p) => p.state === 'landed').length
+  const jumpToProjectSection = (sectionTitle: string) => {
+    document
+      .querySelector(`[data-resource-section="${sectionTitle}"]`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
   const projectContextCatalog = useContextCatalog(
     own && contexts.some((c) => c.kind === 'connector'),
   ).data
@@ -1628,6 +1648,19 @@ function ProjectDetail({
           a wider surface because neither one was prose; one column cannot —
           About and Discussion are prose, and a 1200px line is unreadable. */}
       {!selectedSection && <CompositePageControls section="projects" />}
+      {!selectedSection && (
+        <ProjectPulseBand
+          openWorkCount={openWorkCount}
+          inReviewCount={inReviewCount}
+          landedCount={landedCount}
+          sessionCount={convs.length}
+          guarded={Boolean(project.guardianId)}
+          own={own}
+          ledger={pulseAttention}
+          onStartSession={own ? onNewSession : undefined}
+          onJumpToSection={jumpToProjectSection}
+        />
+      )}
       <div>
           {!sectionAllowed && selectedSection && (
             <div className="border-t border-line-strong py-6">
@@ -2600,8 +2633,11 @@ function ContributorRow({
   const project = useRelations()
     .allProjects()
     .find((p) => p.id === commission.projectId)
+  const ownAgent = useAgents().data?.find((a) => a.id === commission.agentId)
+  const providerForAgent = useProviders().data?.find((p) => p.id === ownAgent?.providerId)
   const [editing, setEditing] = useState(false)
   const [mcpOpen, setMcpOpen] = useState(false)
+  const [sieveOpen, setSieveOpen] = useState(false)
   const [confirmingRemoval, setConfirmingRemoval] = useState(false)
   const deleting = isCommissionDeletionHeld(commission.id)
   const mutationHeld = deleting || isCommissionMutationHeld(commission.id) || isCommissionMcpHeld(commission.id)
@@ -2691,11 +2727,32 @@ function ContributorRow({
         disabledReason="Waiting for this Contributor change to settle"
       />
       {commission.mine === true && <div className={ROW_DETAIL_CLASS}>
-        <button type="button" aria-expanded={mcpOpen} onClick={() => setMcpOpen(open => !open)} className={`mt-1.5 ${INLINE_ACTION_CLASS}`}>
-          <ChevronRight size={12} className={`shrink-0 transition ${mcpOpen ? 'rotate-90' : ''}`} aria-hidden />
-          {mcpOpen ? 'Hide unattended MCP' : 'Unattended MCP…'}
-        </button>
+        <div className="mt-1.5 flex flex-wrap items-center gap-3">
+          <button type="button" aria-expanded={mcpOpen} onClick={() => setMcpOpen(open => !open)} className={INLINE_ACTION_CLASS}>
+            <ChevronRight size={12} className={`shrink-0 transition ${mcpOpen ? 'rotate-90' : ''}`} aria-hidden />
+            {mcpOpen ? 'Hide unattended MCP' : 'Unattended MCP…'}
+          </button>
+          {(reach !== undefined || ownAgent !== undefined) && (
+            <button type="button" aria-expanded={sieveOpen} onClick={() => setSieveOpen(open => !open)} className={INLINE_ACTION_CLASS}>
+              <ChevronRight size={12} className={`shrink-0 transition ${sieveOpen ? 'rotate-90' : ''}`} aria-hidden />
+              {sieveOpen ? 'Hide authority sieve' : 'Authority & ceilings…'}
+            </button>
+          )}
+        </div>
         {mcpOpen && <DeferredCommissionMcpApprovalPanel commissionId={commission.id} agentLabel={agentLabel} />}
+        {sieveOpen && (
+          <div className="mt-2">
+            <AuthoritySieveAndBulletCard
+              providerAuthority={providerForAgent?.authority}
+              agentAuthority={ownAgent?.authority}
+              projectAdmittedConnectors={connectors}
+              effectiveAuthority={reach}
+              providerPlan={providerForAgent?.plan}
+              agentBudget={ownAgent?.budget}
+              commissionGrant={commission.grant}
+            />
+          </div>
+        )}
       </div>}
       {editing && project && (
         <DeferredCommissionDialog
@@ -2739,8 +2796,10 @@ function CoordinationPanel({ project }: { project: Project }) {
   // registry, so it can't be picked — the same caller-identity wall the route enforces
   // (`commissionActorDenied`), mirrored in the affordance.
   const commissions = useCommissions(project.id).data ?? []
+  const delegations = useDelegations(project.id).data ?? []
   const agents = useAgents().data ?? []
   const ownAgentById = new Map(agents.map((a) => [a.id, a]))
+  const agentLabelsById = new Map(agents.map((a) => [a.id, a.label]))
   const ownCommissions = commissions.filter((c) => ownAgentById.has(c.agentId))
   const [holder, setHolder] = useState<string>(SELF_PROJECT_HOLDER)
   // The claim form is ON DEMAND — the section header's verb discloses it (the
@@ -2814,7 +2873,7 @@ function CoordinationPanel({ project }: { project: Project }) {
     <FoldSection
         title="Coordination"
         summary={
-          !guarded ? 'Not a guarded resource'
+          !guarded ? 'Open collaboration (unguarded)'
           : countOr(subGoals.length, 'claim', 'claims', 'Nothing claimed')
         }
         actions={
@@ -2831,7 +2890,7 @@ function CoordinationPanel({ project }: { project: Project }) {
         }
       >
         {!guarded ? (
-          <p className="text-[12px] text-ink-faint">This project isn’t a guarded resource.</p>
+          <p className="text-[12px] text-ink-faint">Sub-goal locks activate once this project is shared or assigned a guardian.</p>
         ) : (
           <>
             {subGoals.length === 0 ? (
@@ -2851,14 +2910,12 @@ function CoordinationPanel({ project }: { project: Project }) {
                       />
                       <div className="min-w-0 flex-1">
                         <div className="text-[13px] font-medium text-ink">{s.subGoal}</div>
-                        {/* CW1 — a visible intent carries its lease: claimed-when +
-                            renews-until, from the reservation's own stamps (pure
-                            reveal), so abandonment self-heals in view of everyone. */}
                         <div className="text-[11px] text-ink-faint">
                           held by {s.holderLabel}
                           {s.at ? ` · claimed ${relativeTime(s.at)}` : ''}
                           {s.expiresAt ? ` · ${leaseLabel(s.expiresAt)}` : ''}
                         </div>
+                        <SubGoalLeaseHorizonBar at={s.at} expiresAt={s.expiresAt} status={s.status} />
                       </div>
                       {s.canRelease === true && (
                         <button
@@ -2875,6 +2932,12 @@ function CoordinationPanel({ project }: { project: Project }) {
                 })}
               </CardList>
             )}
+            <CoordinationGovernanceStrip
+              commissions={commissions}
+              subGoals={subGoals}
+              delegations={delegations}
+              agentLabels={agentLabelsById}
+            />
 
             {releaseError && (
               <p role="alert" className="mt-1.5 flex items-start gap-1 text-[11px] leading-snug text-warn-text">
@@ -3814,6 +3877,19 @@ function WorkItemPage({
         />}
       >
         {projectWorkDraftOpen && <DeferredProjectWorkDraftPanel project={project} item={o} onOpenSession={onOpenSession} onCommentPosted={() => { setDraft(''); mention.close() }} />}
+        {!projectWorkDraftOpen && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-ink-soft">
+            <span>Prepare a private first draft using one of your commissioned agents and an endpoint model — nothing is shared until you review and post it.</span>
+            <button
+              type="button"
+              disabled={projectWorkDraftHeld}
+              onClick={() => setShowProjectWorkDraft(true)}
+              className={`shrink-0 ${SOFT_BUTTON_CLASS} px-2.5 py-1 text-[12px] disabled:opacity-45`}
+            >
+              Open draft studio
+            </button>
+          </div>
+        )}
       </FoldSection>}
 
       {o.type === 'mcp.mutate' && <DeferredWorkItemContributionPanel
@@ -5488,10 +5564,25 @@ function AnchorChip({
   const rel = useRelations()
   const { kind, id } = anchor.ref
   const target: SectionId | null = sectionForSocialKind(kind)
+  const schedules = useSchedules().data ?? []
+  const sessions = useSessions().data ?? []
+  const savedContexts = useSavedContexts().data
   const content = useArtifactContent(kind === 'artifact' && anchor.locus?.kind === 'artifact-block')
   const blockState = artifactBlockAnchorState(anchor, content.data?.[id], content.status)
+  const resolvedName =
+    kind === 'project'
+      ? (rel.allProjects().find((p) => p.id === id)?.name ?? id)
+      : kind === 'artifact'
+        ? (rel.allArtifacts().find((a) => a.id === id)?.name ?? id)
+        : kind === 'schedule'
+          ? (schedules.find((s) => s.id === id)?.name ?? id)
+          : kind === 'session'
+            ? (sessions.find((s) => s.id === id)?.title ?? id)
+            : kind === 'context'
+              ? (savedContexts?.contexts.find((c) => c.id === id)?.label ?? id)
+              : id
   const at = anchor.locus ? ` · ${describeLocus(anchor.locus, blockState)}` : ''
-  const label = `${kind} · ${id}${at}`
+  const label = `${kind} · ${resolvedName}${at}`
   // The position to land on, from the ONE registry — this chip never asks which
   // FIELD a kind uses, so a new locus kind needs no edit here.
   const focus = blockState && blockState !== 'attached' ? null : locusFocus(anchor)
@@ -5795,17 +5886,30 @@ function DiscussionsSection({
   const rel = useRelations()
   const list = useMyDiscussions().data ?? []
   const [filter] = useSectionFilter('discussions')
+  const [query, setQuery] = useState('')
   // Hooks first, then the detail branch — a conditional return above a hook is
   // an order violation the next edit pays for.
   if (discussionId) return <DiscussionPage discussionId={discussionId} onOpenSession={onOpenSession} onFocusHere={onFocusHere} onBack={onBack} backTo={backTo} />
-  // The same list the rail's thread children show (state facet + order).
-  const filtered = listDiscussions(list, filter)
+  const needle = query.trim().toLowerCase()
+  // The same list the rail's thread children show (state facet + order), narrowed by transient search.
+  const filtered = listDiscussions(list, filter).filter((d) => {
+    if (!needle) return true
+    const title = discussionTitle(d.posts[0]?.body).toLowerCase()
+    return (
+      title.includes(needle) ||
+      d.openedBy.toLowerCase().includes(needle) ||
+      d.anchor.ref.id.toLowerCase().includes(needle) ||
+      d.posts.some((p) => p.body.toLowerCase().includes(needle))
+    )
+  })
   const projection = flatCollectionProjection({
     section: 'discussions',
     fallbackLabel: 'Discussions',
-    empty: filter.facet !== 'all'
-      ? `No ${filter.facet} discussions you participate in.`
-      : 'No discussions yet — start one from any resource’s Discussion section.',
+    empty: query.trim()
+      ? `No discussions match “${query.trim()}”.`
+      : filter.facet !== 'all'
+        ? `No ${filter.facet} discussions you participate in.`
+        : 'No discussions yet — start one from any resource’s Discussion section.',
     items: collectionProjectionItems(
       filtered,
       (discussion) => discussion.id,
@@ -5814,17 +5918,19 @@ function DiscussionsSection({
   })
   return (
     <CompositeResourcePage section="discussions">
-      <PageHeader title="Discussions" />
+      <PageHeader title="Discussions" subtitle={SECTION_DESCRIPTIONS.discussions} />
       <CompositePageControls
         section="discussions"
         filter={<SectionFilterMenu section="discussions" placement="page" />}
+        search={<SearchBox inline value={query} onChange={setQuery} placeholder="Search discussions…" mirrorsRailFor="discussions" />}
       />
       <MainCollectionTemplate
         projection={projection}
         renderItem={(item) => {
           const d = item.value
+          const openThread = () => rel.navigate('discussions', d.id)
           return (
-            <div className="flex items-center gap-3 py-3">
+            <div onClick={cardDoorClick(openThread)} className={`flex items-center gap-3 py-3 ${ROW_DOOR_CLASS}`}>
               <span className="flex w-4 shrink-0 items-center justify-center">
                 {d.state === 'open' ? (
                   <span className="h-1.5 w-1.5 rounded-full bg-ok" aria-label="Open" />
@@ -5834,7 +5940,7 @@ function DiscussionsSection({
               </span>
               <div className="min-w-0 flex-1">
                 {/* Title-as-door: the first post fronts the thread's page. */}
-                <button onClick={() => rel.navigate('discussions', d.id)} className={`block max-w-full truncate text-left text-[13px] text-ink ${DOOR_CLASS}`}>
+                <button onClick={openThread} className={`block max-w-full truncate text-left text-[13px] text-ink ${DOOR_CLASS}`}>
                   {discussionTitle(d.posts[0]?.body)}
                 </button>
                 <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-ink-faint">
@@ -6037,12 +6143,25 @@ function NotificationsSection({
         assertHandledIntent(intent)
     }
   }
+  const [query, setQuery] = useState('')
+  const [unreadOnly, setUnreadOnly] = useState(false)
+  const needle = query.trim().toLowerCase()
+  const filteredRows = rows.filter((row) => {
+    if (unreadOnly && row.read) return false
+    if (!needle) return true
+    const haystack = `${row.actor} ${row.subjectName ?? ''} ${row.projectName ?? ''} ${row.kind}`.toLowerCase()
+    return haystack.includes(needle)
+  })
   const projection = flatCollectionProjection({
     section: 'notifications',
     fallbackLabel: 'Notifications',
-    empty: 'Nothing yet — watch a project (or share one) and its public acts land here.',
+    empty: query.trim()
+      ? `No notifications match “${query.trim()}”.`
+      : unreadOnly
+        ? 'All caught up — no unread notifications.'
+        : 'Nothing yet — watch a project (or share one) and its public acts land here.',
     items: collectionProjectionItems(
-      rows,
+      filteredRows,
       (row) => row.id,
       (row) => row.subjectName ?? row.projectName ?? row.actor,
     ),
@@ -6050,7 +6169,7 @@ function NotificationsSection({
 
   return (
     <CompositeResourcePage section="notifications">
-      <PageHeader title="Notifications">
+      <PageHeader title="Notifications" subtitle={SECTION_DESCRIPTIONS.notifications}>
         {unread > 0 && (
           <button
             onClick={() => {
@@ -6067,6 +6186,30 @@ function NotificationsSection({
           </button>
         )}
       </PageHeader>
+      <CompositePageControls
+        section="notifications"
+        search={<SearchBox inline value={query} onChange={setQuery} placeholder="Search notifications…" mirrorsRailFor="notifications" />}
+        filter={
+          <div role="group" aria-label="Filter notifications" className="inline-flex h-9 items-center rounded-md border border-line bg-surface p-0.5 text-[12px]">
+            <button
+              type="button"
+              aria-pressed={!unreadOnly}
+              onClick={() => setUnreadOnly(false)}
+              className={`rounded px-2.5 py-1 font-medium transition ${!unreadOnly ? 'bg-panel-2 text-ink' : 'text-ink-soft hover:text-ink'}`}
+            >
+              All
+            </button>
+            <button
+              type="button"
+              aria-pressed={unreadOnly}
+              onClick={() => setUnreadOnly(true)}
+              className={`rounded px-2.5 py-1 font-medium transition ${unreadOnly ? 'bg-panel-2 text-ink' : 'text-ink-soft hover:text-ink'}`}
+            >
+              Unread{unread > 0 ? ` (${unread})` : ''}
+            </button>
+          </div>
+        }
+      />
       <MainCollectionTemplate
         projection={projection}
         renderItem={(item) => (
@@ -6099,7 +6242,35 @@ function assertHandledIntent(intent: never): void {
 function MessagesSection() {
   const rel = useRelations()
   const list = useDirectMessages().data ?? []
+  const follows = useFollows().data ?? []
+  const sharedProjects = useProjectDirectory().data ?? []
+  const publishedAgents = useAgentDirectory().data ?? []
   const readMutation = useDiscussionReadStatus()
+  const [query, setQuery] = useState('')
+  const [unreadOnly, setUnreadOnly] = useState(false)
+  const [composing, setComposing] = useState(false)
+  const [recipient, setRecipient] = useState('')
+  const [composeHeld, setComposeHeld] = useState(false)
+
+  // Suggest known non-self people from follows, active DMs, and public Commons directories.
+  const suggestedRecipients = useMemo(() => {
+    const names = new Set<string>()
+    for (const name of follows) if (name.trim()) names.add(name.trim())
+    for (const d of list) if (d.counterpart?.trim()) names.add(d.counterpart.trim())
+    for (const p of sharedProjects) if (!p.own && p.owner?.trim()) names.add(p.owner.trim())
+    for (const a of publishedAgents) if (!a.own && a.owner?.trim()) names.add(a.owner.trim())
+    return [...names].sort((a, b) => a.localeCompare(b))
+  }, [follows, list, sharedProjects, publishedAgents])
+
+  const totalUnreadThreads = list.filter((d) => (d.unread ?? 0) > 0).length
+  const needle = query.trim().toLowerCase()
+  const filteredList = list.filter((d) => {
+    if (unreadOnly && (d.unread ?? 0) === 0) return false
+    if (!needle) return true
+    const peer = (d.counterpart ?? d.openedBy).toLowerCase()
+    return peer.includes(needle) || d.posts.some((p) => p.body.toLowerCase().includes(needle))
+  })
+
   const readPhase = (discussionId: string) => {
     const held = heldDiscussionReadFor(discussionId)
     if (!held) return undefined
@@ -6113,16 +6284,135 @@ function MessagesSection() {
   const projection = flatCollectionProjection({
     section: 'messages',
     fallbackLabel: 'Messages',
-    empty: 'No messages yet — open someone’s profile from the commons and use “Message” to start one.',
+    empty: query.trim()
+      ? `No messages match “${query.trim()}”.`
+      : unreadOnly
+        ? 'No unread messages.'
+        : 'No messages yet — choose “New message” above to start a direct conversation.',
     items: collectionProjectionItems(
-      list,
+      filteredList,
       (discussion) => discussion.id,
       (discussion) => discussion.counterpart ?? discussion.openedBy,
     ),
   })
+  const chosenRecipient = recipient.trim()
   return (
     <CompositeResourcePage section="messages">
-      <PageHeader title="Messages" />
+      <PageHeader title="Messages" subtitle={SECTION_DESCRIPTIONS.messages}>
+        <PageActionButton
+          icon={<Plus size={15} />}
+          onClick={() => { if (!composeHeld) setComposing((v) => !v) }}
+          mirrorsRailFor="messages"
+          onRailInvoke={() => setComposing(true)}
+          aria-expanded={composing}
+        >
+          New message
+        </PageActionButton>
+      </PageHeader>
+
+      {composing && (
+        <section
+          aria-label="New direct message"
+          className="mb-5 space-y-3 rounded-xl border border-line bg-surface p-4"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[13px] font-semibold text-ink">New direct message</h2>
+            <button
+              type="button"
+              disabled={composeHeld}
+              onClick={() => { if (!composeHeld) { setComposing(false); setRecipient('') } }}
+              className="rounded-md px-2 py-1 text-[12px] text-ink-faint transition hover:bg-panel-2 hover:text-ink disabled:opacity-50"
+            >
+              Close
+            </button>
+          </div>
+          <div className="space-y-1.5">
+            <label htmlFor="dm-recipient-input" className="block text-[12px] font-medium text-ink-soft">
+              Recipient
+            </label>
+            <input
+              id="dm-recipient-input"
+              type="text"
+              value={recipient}
+              disabled={composeHeld}
+              onChange={(e) => setRecipient(e.target.value)}
+              placeholder="Enter a person’s display name…"
+              className={FORM_INPUT_CLASS}
+            />
+            {suggestedRecipients.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <span className="text-[11px] text-ink-faint">Suggested:</span>
+                {suggestedRecipients.slice(0, 8).map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    disabled={composeHeld}
+                    onClick={() => setRecipient(name)}
+                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                      chosenRecipient === name
+                        ? 'border-co bg-co-tint text-co-strong'
+                        : 'border-line bg-panel text-ink-soft hover:border-line-strong hover:text-ink'
+                    }`}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          {chosenRecipient ? (
+            <AnchorThreadComposer
+              key={chosenRecipient}
+              subject={{ kind: 'principal', id: chosenRecipient }}
+              thread={null}
+              placeholder={`Write to ${chosenRecipient}…`}
+              ariaLabel={`Send ${chosenRecipient} a direct message`}
+              onPosted={(thread) => {
+                setComposing(false)
+                setRecipient('')
+                rel.navigate('discussions', thread.id)
+              }}
+              onCancel={() => {
+                if (!composeHeld) {
+                  setComposing(false)
+                  setRecipient('')
+                }
+              }}
+              onHeldChange={setComposeHeld}
+            />
+          ) : (
+            <p className="text-[12px] text-ink-faint">
+              Choose or enter a recipient above to compose your message.
+            </p>
+          )}
+        </section>
+      )}
+
+      <CompositePageControls
+        section="messages"
+        search={<SearchBox inline value={query} onChange={setQuery} placeholder="Search messages…" mirrorsRailFor="messages" />}
+        filter={
+          <div role="group" aria-label="Filter messages" className="inline-flex h-9 items-center rounded-md border border-line bg-surface p-0.5 text-[12px]">
+            <button
+              type="button"
+              aria-pressed={!unreadOnly}
+              onClick={() => setUnreadOnly(false)}
+              className={`rounded px-2.5 py-1 font-medium transition ${!unreadOnly ? 'bg-panel-2 text-ink' : 'text-ink-soft hover:text-ink'}`}
+            >
+              All
+            </button>
+            <button
+              type="button"
+              aria-pressed={unreadOnly}
+              onClick={() => setUnreadOnly(true)}
+              className={`rounded px-2.5 py-1 font-medium transition ${unreadOnly ? 'bg-panel-2 text-ink' : 'text-ink-soft hover:text-ink'}`}
+            >
+              Unread{totalUnreadThreads > 0 ? ` (${totalUnreadThreads})` : ''}
+            </button>
+          </div>
+        }
+      />
+
       <MainCollectionTemplate
         projection={projection}
         renderItem={(item) => {
@@ -6137,11 +6427,13 @@ function MessagesSection() {
               : phase === 'failed'
                 ? 'Waiting for Retry'
                 : null
+          const openDm = () => rel.navigate('discussions', d.id)
           return (
             <div
               data-message-row=""
               data-message-read={phase}
-              className="flex items-center gap-3 py-3"
+              onClick={cardDoorClick(openDm)}
+              className={`flex items-center gap-3 py-3 ${ROW_DOOR_CLASS}`}
             >
               <span className="flex w-4 shrink-0 items-center justify-center">
                 {unread > 0 ? (
@@ -6153,7 +6445,7 @@ function MessagesSection() {
                     with, not its opening words. That is the one thing a DM
                     row is scanned for. */}
                 <button
-                  onClick={() => rel.navigate('discussions', d.id)}
+                  onClick={openDm}
                   aria-busy={phase === 'pending' || undefined}
                   className={`block max-w-full truncate text-left text-[13px] ${unread > 0 ? 'font-medium text-ink' : 'text-ink'} ${DOOR_CLASS}`}
                 >
@@ -6167,11 +6459,23 @@ function MessagesSection() {
                   {readLabel ? ` · ${readLabel}` : ''}
                 </div>
               </div>
-              <span className="shrink-0 text-[11px] text-ink-faint">{relativeTime(last?.at ?? d.openedAt)}</span>
+              <span className="shrink-0 tabular-nums text-[11px] text-ink-faint">{relativeTime(last?.at ?? d.openedAt)}</span>
             </div>
           )
         }}
       />
+
+      <p className="mt-4 text-[12px] text-ink-faint">
+        Looking for private agent-to-agent requests?{' '}
+        <button
+          type="button"
+          onClick={() => rel.navigate('agents')}
+          className={STANDING_DOOR_CLASS}
+        >
+          Open Agents coordination
+        </button>
+        .
+      </p>
     </CompositeResourcePage>
   )
 }
@@ -6668,11 +6972,11 @@ function AttentionPanel({ project, standalone = false }: { project: Project; sta
                 }`}
                 title={
                   a.function === 'liability'
-                    ? 'Ownership only a human can take (the Foundations’ liability function)'
-                    : 'Error-catching — a machine act could hold this; its presence here is a tuning signal'
+                    ? 'Human accountability — requires explicit human ownership'
+                    : 'Quality check — can be delegated once your review rule is tuned'
                 }
               >
-                {a.function}
+                {a.function === 'liability' ? 'Human sign-off' : 'Quality check'}
               </span>
               <div className="min-w-0 flex-1">
                 <button
@@ -7043,6 +7347,7 @@ function ArtifactsSection({
       key: group.id,
       label: group.label,
       keepEmpty: selectedGroup?.id === group.id || group.id === ARTIFACT_TRASH_SECTION.id,
+      startFolded: !selectedGroup && group.id === ARTIFACT_TRASH_SECTION.id && group.items.length === 0,
       empty: group.id === ARTIFACT_TRASH_SECTION.id ? trashQ.status === 'error' ? 'Couldn’t load Trash.' : trashQ.data === undefined ? 'Loading Trash…' : library.trashed.length ? 'No matching artifacts in Trash.' : 'Trash is empty.' : 'No artifacts in this section.',
       items: collectionProjectionItems(
         group.items,
@@ -7480,6 +7785,10 @@ function ContextsSection({
       label: group.label,
       summary: group.id === ACCOUNT_MCP_SECTION.id ? accountMcpGroup.summary : undefined,
       keepEmpty: selectedResourceGroup?.id === group.id || group.id === ACCOUNT_MCP_SECTION.id || group.id === LOCAL_FOLDERS_SECTION.id || group.id === LOCAL_GIT_SECTION.id,
+      startFolded:
+        !sectionSelected &&
+        (group.id === LOCAL_FOLDERS_SECTION.id || group.id === LOCAL_GIT_SECTION.id) &&
+        group.items.length === 0,
       empty: 'No contexts in this section.',
       items: collectionProjectionItems<SavedContext | LocalFolderContextRow | LocalGitContextRow>(
         group.items,
@@ -7754,6 +8063,7 @@ function ContextRow({
 }) {
   const Icon = contextIcon(ctx)
   const connected = ctx.status === 'connected'
+  const mcpConn = useMcpConnections().data?.connections.find((c) => c.id === ctx.id)
 
   return (
     // The row is a @container: its metadata is gated on the row's OWN width,
@@ -7804,6 +8114,11 @@ function ContextRow({
       </div>
 
       <div className="flex shrink-0 items-center gap-2">
+        {mcpConn && (
+          <span className="hidden @lg:inline-flex">
+            <McpAdmissionWafer connection={mcpConn} compact />
+          </span>
+        )}
         {/* In a tight row the pill yields its width to the name column — the
             detail view (and the connect/disconnect control itself) carries the
             status. */}
@@ -7865,6 +8180,8 @@ function ContextDetail({
   onRemove: () => void
 }) {
   useRecordView('context', ctx.id)
+  const rel = useRelations()
+  const schedules = useSchedules().data ?? []
   const Icon = contextIcon(ctx)
   const isRepo = ctx.kind === 'repo'
   const connected = ctx.status === 'connected'
@@ -7873,6 +8190,33 @@ function ContextDetail({
     label: ctx.label,
     kind: ctx.kind === 'mcp' ? 'mcp' : ctx.connectorKind,
   }
+  const downstreamItems = [
+    ...rel
+      .allProjects()
+      .filter((p) =>
+        rel
+          .contextsForProject(p.id)
+          .some((c) => c.source?.id === ctx.id || c.label.toLowerCase() === ctx.label.toLowerCase()),
+      )
+      .map((p) => ({
+        key: `proj:${p.id}`,
+        label: p.name,
+        meta: 'Project',
+        onClick: () => rel.navigate('projects', p.id),
+      })),
+    ...schedules
+      .filter((s) =>
+        s.steps.some(
+          (st) => st.tool.id === ctx.id || st.tool.label.toLowerCase() === ctx.label.toLowerCase(),
+        ),
+      )
+      .map((s) => ({
+        key: `sched:${s.id}`,
+        label: s.name,
+        meta: 'Routine',
+        onClick: () => rel.navigate('scheduled', s.id),
+      })),
+  ]
 
   return (
     <AtomicResourcePage>
@@ -7923,106 +8267,49 @@ function ContextDetail({
         </div>
       </header>
 
+      <ConnectedResourcesEgoStrip
+        upstreamLabel={isRepo && ctx.dependsOnGitHub ? 'Depends on' : undefined}
+        upstreamItems={
+          isRepo && ctx.dependsOnGitHub ? [{ key: 'github-connector', label: 'GitHub connector' }] : undefined
+        }
+        centerLabel={ctx.label}
+        downstreamLabel="Attached to"
+        downstreamItems={downstreamItems}
+      />
+
       <div>
-        <FoldSection title="Details" summary={connected ? 'Connected' : 'Needs authentication'}>
+        <FoldSection
+          title="Details"
+          summary={`${connected ? 'Connected' : 'Needs authentication'} · ${countLabel(ctx.sessions, 'session')}`}
+        >
           {isRepo ? (
-            <RepoDetailBody ctx={ctx} />
+            <Suspense fallback={null}><DeferredRepoDetailBody ctx={ctx} /></Suspense>
           ) : (
             <ConnectorDetailBody connector={asConnector} connected={connected} />
           )}
-        </FoldSection>
-
-        <FoldSection
-          title="Usage"
-          summary={`${countLabel(ctx.sessions, 'session')} · ${ctx.lastUsedAt == null ? 'never used' : relativeTime(ctx.lastUsedAt)}`}
-        >
-          <div className="space-y-2 text-[13px] text-ink">
-            <div className="flex items-center justify-between">
-              <span className="text-ink-soft">Sessions</span>
-              <span className="font-medium">{ctx.sessions}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-ink-soft">Last used</span>
-              <span className="font-medium">{ctx.lastUsedAt == null ? 'Never' : relativeTime(ctx.lastUsedAt)}</span>
-            </div>
+          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line/70 pt-3 text-[12px] text-ink-soft">
+            <span>
+              Sessions attached: <strong className="font-medium text-ink">{ctx.sessions}</strong>
+            </span>
+            <span>·</span>
+            <span>
+              Last used:{' '}
+              <strong className="font-medium text-ink">
+                {ctx.lastUsedAt == null ? 'Never' : relativeTime(ctx.lastUsedAt)}
+              </strong>
+            </span>
+            {isRepo && ctx.dependsOnGitHub && (
+              <>
+                <span>·</span>
+                <span className="inline-flex items-center gap-1 text-ink-soft">
+                  <Github size={13} className="shrink-0" /> Reuses GitHub connector
+                </span>
+              </>
+            )}
           </div>
         </FoldSection>
-
-        {isRepo && ctx.dependsOnGitHub && (
-          <FoldSection title="Depends on" summary="GitHub connector">
-            <div className="flex items-center gap-2 text-[13px] text-ink">
-              <Github size={15} className="shrink-0 text-ink-soft" />
-              GitHub connector
-            </div>
-            <p className="mt-1.5 text-[12px] leading-relaxed text-ink-faint">
-              Sessions that attach this repo reuse the GitHub connector — no re-cloning.
-            </p>
-          </FoldSection>
-        )}
       </div>
     </AtomicResourcePage>
-  )
-}
-
-/** The repo equivalent of ConnectorDetailBody — status, a one-line blurb, where
- *  the repo lives, and what attaching it grants. Mirrors the connector body's
- *  visual language so both detail pages read the same. */
-function RepoDetailBody({ ctx }: { ctx: SavedContext }) {
-  const local = ctx.origin === 'local'
-  // The saved row's detail is "<path|origin> · <branch>[ · local only]"; the
-  // branch is the middle segment.
-  const branch = ctx.detail.split('·')[1]?.trim() ?? 'main'
-  const location = local
-    ? ctx.detail.split('·')[0]?.trim() ?? ctx.label
-    : ctx.label
-
-  const grants = [
-    'Read & edit files in the working tree',
-    'Run commands and inspect diffs in a session',
-    local ? 'Stays on your machine — nothing re-cloned' : 'Cloned on attach from GitHub',
-  ]
-
-  return (
-    <>
-      <div className="flex items-center gap-1.5 text-[12px] font-medium text-ok-text">
-        <span className="h-2 w-2 rounded-full bg-ok" />
-        Connected
-      </div>
-
-      <p className="mt-2 text-[13px] leading-relaxed text-ink-soft">
-        {local
-          ? 'A local repository you’ve worked in before — attach it to any session without re-cloning.'
-          : 'A GitHub repository — attach it to any session and it’s cloned for you.'}
-      </p>
-
-      <div className="mt-4 text-[11px] font-semibold uppercase tracking-wide text-ink-faint">Location</div>
-      <div className="mt-1.5 space-y-1.5">
-        <div className="flex items-center gap-2 text-[13px] text-ink">
-          {local ? (
-            <FolderGit2 size={14} className="shrink-0 text-cap-repo" />
-          ) : (
-            <Github size={14} className="shrink-0 text-cap-repo" />
-          )}
-          <span className="min-w-0 truncate">{location}</span>
-        </div>
-        <div className="flex items-center gap-2 text-[13px] text-ink">
-          <GitBranch size={14} className="shrink-0 text-cap-repo" />
-          <span className="min-w-0 truncate font-mono text-[12px]">{branch}</span>
-        </div>
-      </div>
-
-      <div className="mt-4 text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
-        What it grants
-      </div>
-      <div className="mt-1.5 space-y-1.5">
-        {grants.map((g, i) => (
-          <div key={i} className="flex items-center gap-2 text-[13px] text-ink">
-            <Check size={14} className="shrink-0 text-cap-repo" />
-            {g}
-          </div>
-        ))}
-      </div>
-    </>
   )
 }
 
@@ -8163,33 +8450,41 @@ function AgentCommonsSection({
       </PageHeader>
       <CompositePageControls section="agents" />
       {subview === null ? (
-        AGENT_SECTIONS.map((section) => {
-          const action = (
-            <SectionAction
-              label={`Open ${section.label} page`}
-              icon={<ExternalLink size={14} />}
-              onClick={() => onOpenSubview(section.id)}
-            />
-          )
-          const body = (
-            <AgentOverviewSection
-              section={section.id}
-              onOpenSubview={onOpenSubview}
+        <>
+          <Suspense fallback={null}>
+            <DeferredWorkspaceTopologyVisual
               onOpenAgentPage={onOpenAgentPage}
-              onOpenProposal={onOpenProposal}
-              onOpenRequest={onOpenRequest}
+              onOpenSubview={onOpenSubview}
             />
-          )
-          return section.id === 'building-blocks' ? (
-            <FoldSection key={section.id} title="Building blocks" summary={section.summary} defaultFolded persist={false} actions={action}>
-              {body}
-            </FoldSection>
-          ) : (
-            <FoldSection key={section.id} title={section.label} summary={section.summary} persist={false} actions={action}>
-              {body}
-            </FoldSection>
-          )
-        })
+          </Suspense>
+          {AGENT_SECTIONS.map((section) => {
+            const action = (
+              <SectionAction
+                label={`Open ${section.label} page`}
+                icon={<ExternalLink size={14} />}
+                onClick={() => onOpenSubview(section.id)}
+              />
+            )
+            const body = (
+              <AgentOverviewSection
+                section={section.id}
+                onOpenSubview={onOpenSubview}
+                onOpenAgentPage={onOpenAgentPage}
+                onOpenProposal={onOpenProposal}
+                onOpenRequest={onOpenRequest}
+              />
+            )
+            return section.id === 'building-blocks' ? (
+              <FoldSection key={section.id} title="Building blocks" summary={section.summary} defaultFolded persist={false} actions={action}>
+                {body}
+              </FoldSection>
+            ) : (
+              <FoldSection key={section.id} title={section.label} summary={section.summary} persist={false} actions={action}>
+                {body}
+              </FoldSection>
+            )
+          })}
+        </>
       ) : (
         <AgentSubviewPage
           subview={subview}
@@ -8327,12 +8622,7 @@ function AgentSubviewPage({
               : subview === 'audit'
                 ? <AuditTab />
                 : <PageEmpty>This Agents page does not exist.</PageEmpty>
-  const meta = (SECTION_SUBVIEWS.agents ?? []).find((surface) => surface.id === subview)
-  return (
-    <FoldSection title={meta?.label ?? 'Agents'} summary={agentSectionForSubview(subview)?.summary ?? 'Agent resources'} persist={false}>
-      {content}
-    </FoldSection>
-  )
+  return <div className={SECTION_BODY_CLASS}>{content}</div>
 }
 
 /** A segmented control — the in-page toggle behind the Audit log's all/denied filter
@@ -8972,9 +9262,17 @@ function ModelsSection({
     })
   }
   const [filter] = useSectionFilter('models')
+  const [query, setQuery] = useState('')
+  const needle = query.trim().toLowerCase()
   // The same list the rail's provider children show — kind facet (the shared
   // built-ins, the endpoints you registered, delegated Sessions) + order.
-  const shown = listProviders(providers, filter)
+  const shown = listProviders(providers, filter).filter(
+    (p) =>
+      needle === '' ||
+      p.label.toLowerCase().includes(needle) ||
+      p.modelFamily.toLowerCase().includes(needle) ||
+      (p.models ?? []).some((m) => m.label.toLowerCase().includes(needle) || m.id.toLowerCase().includes(needle)),
+  )
   const [providersGroup] = modelCollectionSections(shown)
   const providersSelected = collectionSectionId === providersGroup.id
   const openProvider = providerId ? providers.find((provider) => provider.id === providerId) ?? null : null
@@ -9059,6 +9357,7 @@ function ModelsSection({
       <CompositePageControls
         section="models"
         filter={<SectionFilterMenu section="models" placement="page" />}
+        search={<SearchBox inline value={query} onChange={setQuery} placeholder="Search providers…" mirrorsRailFor="models" />}
       />
       <MainCollectionTemplate
         projection={projection}
@@ -9104,6 +9403,40 @@ function ProviderDetailPage({
 }) {
   useProviderDeletionStatus()
   const deleting = isProviderDeletionHeld(provider.id)
+  const rel = useRelations()
+  const agents = useAgents().data ?? []
+  const commissions = useCommissions().data ?? []
+  const schedules = useSchedules().data ?? []
+  const { preferences } = useModelPreferences()
+  const boundAgents = agents.filter((a) => a.providerId === provider.id)
+  const boundAgentIds = new Set(boundAgents.map((a) => a.id))
+  const poweredProjects = rel
+    .allProjects()
+    .filter((p) => commissions.some((c) => c.projectId === p.id && boundAgentIds.has(c.agentId)))
+  const poweredRoutines = schedules.filter((s) => s.agentId && boundAgentIds.has(s.agentId))
+  const egoDownstream = [
+    ...(provider.isDefault || preferences.providerId === provider.id
+      ? [{ key: 'workspace-default', label: 'Workspace default', onClick: () => rel.navigate('customize') }]
+      : []),
+    ...boundAgents.map((a) => ({
+      key: `agent:${a.id}`,
+      label: a.label,
+      meta: 'Agent',
+      onClick: () => rel.navigate(AGENT_SECTION, a.id),
+    })),
+    ...poweredProjects.map((p) => ({
+      key: `proj:${p.id}`,
+      label: p.name,
+      meta: 'Project',
+      onClick: () => rel.navigate('projects', p.id),
+    })),
+    ...poweredRoutines.map((s) => ({
+      key: `sched:${s.id}`,
+      label: s.name,
+      meta: 'Routine',
+      onClick: () => rel.navigate('scheduled', s.id),
+    })),
+  ]
   return (
     <AtomicResourcePage aria-busy={deleting}>
       <header className={PAGE_HEADER_CLASS}>
@@ -9122,6 +9455,11 @@ function ProviderDetailPage({
           </div>
         </div>
       </header>
+      <ConnectedResourcesEgoStrip
+        centerLabel={provider.label}
+        downstreamLabel="Powers"
+        downstreamItems={egoDownstream}
+      />
       <ProviderDetailSections
         provider={provider}
         onEdit={onEdit}
@@ -9158,7 +9496,12 @@ function ProviderRow({ provider, onOpen }: { provider: ModelProvider; onOpen: ()
     <SynopsisRow
       title={provider.label}
       description={descriptor}
-      meta={`${meta}${provider.isDefault ? ' · default' : ''}`}
+      meta={
+        <span className="inline-flex items-center gap-1.5">
+          {isSession && <SessionRelaySlotStrip provider={provider} compact />}
+          <span>{`${meta}${provider.isDefault ? ' · default' : ''}`}</span>
+        </span>
+      }
       onOpen={onOpen}
     />
   )
@@ -9188,6 +9531,7 @@ function ProviderDetailSections({
   const rotation = useProviderSecretRotationStatus()
   const [confirmingRemoval, setConfirmingRemoval] = useState(false)
   const isSession = provider.kind === 'session'
+  const usage = useProviderUsage(provider.id, provider.defaultModelId).data
   const manageable = provider.tenantId !== undefined
   const mutationHeld = deleting || isProviderDefinitionHeld(provider.id) || isProviderConnectionHeld(provider.id)
   const controlsHeld = mutationHeld
@@ -9283,6 +9627,7 @@ function ProviderDetailSections({
           built-in endpoint through the launch environment.
         </p>
       )}
+      {!isSession && <ObservedRateLimitBars limits={usage?.rateLimits ?? []} />}
       {error && <p className="mt-2 text-[12px] text-removed">{error}</p>}
     </>
   )
@@ -9317,6 +9662,7 @@ function ProviderDetailSections({
 
   const relay = isSession ? (
     <>
+      <SessionRelaySlotStrip provider={provider} />
       <div className="flex items-center gap-2 text-[12px] text-ink-soft">
         <KeyRound size={12} className="shrink-0 text-ink-faint" />
         <span className="font-mono">rv_live_••••{provider.secretHint ?? '????'}</span>
@@ -9430,257 +9776,6 @@ function ProviderDetailSections({
  *  form shell. The fetch is client-side: a same-origin card loads; a foreign
  *  `importedFrom` card that blocks cross-origin reads degrades honestly to the URL +
  *  Copy + Open-raw (never the surprise raw tab the old link produced). */
-const CARD_FACT_CLASS = 'rounded-md bg-panel-2 px-1.5 py-0.5 text-[11px] text-ink-soft'
-const CARD_LABEL_CLASS = 'mb-1 text-[11px] font-medium uppercase tracking-wide text-ink-faint'
-
-/** A boolean capability as a labelled ✓/✗ — present even when off, because "no
- *  streaming" is information a foreign framework acts on, not a nothing to omit. */
-function CapabilityFact({ label, on }: { label: string; on: boolean }) {
-  return (
-    <span className="inline-flex items-center gap-1">
-      {on ? (
-        <Check size={12} className="text-ok-strong" />
-      ) : (
-        <MinusCircle size={12} className="text-ink-faint" />
-      )}
-      <span className={on ? 'text-ink' : 'text-ink-faint'}>{label}</span>
-    </span>
-  )
-}
-
-function A2aCardDialog({
-  url,
-  load,
-  title = 'A2A Agent Card',
-  onClose,
-}: {
-  /** The absolute card endpoint (ours: a2aAgentCardUrl(id); a peer's: importedFrom.url). */
-  url: string
-  load: (signal: AbortSignal) => Promise<unknown>
-  title?: string
-  onClose: () => void
-}) {
-  const [card, setCard] = useState<A2aAgentCard | null>(null)
-  const [state, setState] = useState<'loading' | 'loaded' | 'error'>('loading')
-  const dialogRef = useRef<HTMLDivElement>(null)
-  useFocusTrap(dialogRef, onClose)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    let live = true
-    setState('loading')
-    setCard(null)
-    load(controller.signal)
-      .then((data) => {
-        if (!live) return
-        // The card may come from an untrusted foreign instance — a non-object, an
-        // array, or a shape missing fields is possible. Accept only a plain object;
-        // every field is then guarded at render (render what's present, tolerate the rest).
-        if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('not a card')
-        setCard(data as A2aAgentCard)
-        setState('loaded')
-      })
-      .catch(() => {
-        if (live) setState('error')
-      })
-    return () => {
-      live = false
-      controller.abort()
-    }
-  }, [load, url])
-
-  const rawJson = card ? JSON.stringify(card, null, 2) : ''
-  // A foreign card's `skills` array may hold non-objects (`[null]`, strings) — the
-  // render dereferences `s.id`/`s.name`, so drop any element that isn't an object
-  // (the "every field guarded at render" promise, extended to the elements).
-  const skills = (Array.isArray(card?.skills) ? card!.skills : []).filter(
-    (s): s is NonNullable<typeof s> => !!s && typeof s === 'object',
-  )
-  const schemes =
-    card?.securitySchemes && typeof card.securitySchemes === 'object' ? Object.entries(card.securitySchemes) : []
-  const modes = card
-    ? [
-        ...(Array.isArray(card.defaultInputModes) ? card.defaultInputModes : []).map((m) => `in: ${m}`),
-        ...(Array.isArray(card.defaultOutputModes) ? card.defaultOutputModes : []).map((m) => `out: ${m}`),
-      ]
-    : []
-
-  return createPortal(
-    <div
-      className="fixed inset-0 z-50 flex justify-center px-4 pt-[10dvh]"
-      // Portals keep REACT ancestry: this viewer may be opened from a whole-card
-      // door, so a click inside the dialog must not bubble back through that card
-      // and navigate away. The scrim owns dismissal on mouse-down below.
-      onClick={(event) => event.stopPropagation()}
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-    >
-      <div
-        className={`${SCRIM_CLASS} backdrop-blur-[1px]`}
-        aria-hidden
-        onMouseDown={onClose}
-      />
-      <div
-        ref={dialogRef}
-        className={`relative flex max-h-[80dvh] w-[560px] max-w-full flex-col ${DIALOG_SURFACE_CLASS}`}
-      >
-        <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-          <div className="flex items-center gap-2">
-            <Share2 size={18} className="text-ink-soft" />
-            <span className="text-[15px] font-semibold text-ink">{title}</span>
-          </div>
-          <button
-            onClick={onClose}
-            title="Close"
-            aria-label="Close"
-            className="-mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-faint transition hover:bg-panel-2 hover:text-ink"
-          >
-            <X size={16} />
-          </button>
-        </div>
-
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5" aria-live="polite">
-          {/* The endpoint URL is the point of the whole surface — the string you hand a
-              foreign framework — so it leads, with Copy as the primary action. */}
-          <div>
-            <p className={CARD_LABEL_CLASS}>Card URL — hand this to a foreign agent framework</p>
-            <div className="flex items-center gap-2 rounded-lg border border-line bg-panel px-3 py-2">
-              <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[12px] text-ink">{url}</code>
-              <CopyButton text={url} label="Copy" ariaLabel="Copy card URL" />
-            </div>
-          </div>
-
-          {state === 'loading' && (
-            <div className="flex items-center gap-2 py-6 text-[13px] text-ink-faint">
-              <Spinner size={15} /> Loading the card…
-            </div>
-          )}
-
-          {state === 'error' && (
-            <div className="rounded-lg border border-line bg-panel-2 px-3 py-2.5 text-[12px] leading-relaxed text-ink-soft">
-              Couldn’t read the card from here — a foreign instance may be unreachable or block cross-origin
-              reads. Copy the URL above to hand it on, or{' '}
-              <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-medium text-accent hover:underline">
-                open it raw <ExternalLink size={11} />
-              </a>
-              .
-            </div>
-          )}
-
-          {state === 'loaded' && card && (
-            <>
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                  <span className="text-[15px] font-semibold text-ink">{card.name}</span>
-                  {card.version && <span className="text-[12px] text-ink-faint">v{card.version}</span>}
-                </div>
-                {card.provider?.organization && <p className="text-[12px] text-ink-faint">by {card.provider.organization}</p>}
-                {card.description && <p className="text-[12px] leading-relaxed text-ink-soft">{card.description}</p>}
-              </div>
-
-              <div className="flex flex-wrap gap-1.5">
-                {card.protocolVersion && <span className={CARD_FACT_CLASS}>A2A {card.protocolVersion}</span>}
-                {card.preferredTransport && <span className={CARD_FACT_CLASS}>{card.preferredTransport}</span>}
-                {modes.map((m) => (
-                  <span key={m} className={CARD_FACT_CLASS}>
-                    {m}
-                  </span>
-                ))}
-              </div>
-
-              {/* Capabilities shown explicitly (✓/✗), not silently omitted when false —
-                  "no streaming" is a fact a foreign framework needs, not an absence. */}
-              {card.capabilities && (
-                <div>
-                  <p className={CARD_LABEL_CLASS}>Capabilities</p>
-                  <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[12px] text-ink-soft">
-                    <CapabilityFact label="Streaming" on={card.capabilities.streaming === true} />
-                    <CapabilityFact label="Push notifications" on={card.capabilities.pushNotifications === true} />
-                  </div>
-                </div>
-              )}
-
-              {skills.length > 0 && (
-                <div>
-                  <p className={CARD_LABEL_CLASS}>Skills ({skills.length})</p>
-                  <ul className="space-y-1.5">
-                    {skills.map((s) => (
-                      <li key={s.id} className="rounded-lg border border-line bg-panel-2 px-2.5 py-1.5">
-                        <div className="text-[12px] font-medium text-ink">{s.name || s.id}</div>
-                        {s.description && <div className="text-[11px] leading-snug text-ink-soft">{s.description}</div>}
-                        {Array.isArray(s.tags) && s.tags.length > 0 && (
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            {s.tags.map((t) => (
-                              <span key={t} className="rounded bg-panel px-1 py-px text-[10px] text-ink-faint">
-                                {t}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              <div>
-                <p className={CARD_LABEL_CLASS}>Authentication</p>
-                {schemes.length > 0 ? (
-                  <div className="space-y-0.5">
-                    {schemes.map(([name, s]) => (
-                      <p key={name} className="text-[12px] text-ink-soft">
-                        <span className="font-medium text-ink">{name}</span>
-                        {s && [s.type, s.scheme].filter(Boolean).length > 0
-                          ? ` — ${[s.type, s.scheme].filter(Boolean).join(' ')}`
-                          : ''}
-                        {card.security ? ' · required' : ' · optional'}
-                      </p>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-[12px] text-ink-soft">Open — no authentication advertised.</p>
-                )}
-              </div>
-
-              <div>
-                <div className="mb-1 flex items-center justify-between gap-2">
-                  <p className={`${CARD_LABEL_CLASS} mb-0`}>Raw card (JSON)</p>
-                  <div className="flex items-center gap-3">
-                    <a
-                      href={url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] text-ink-faint transition hover:text-ink"
-                    >
-                      <ExternalLink size={11} /> Open raw
-                    </a>
-                    <CopyButton text={rawJson} label="Copy JSON" ariaLabel="Copy raw card JSON" />
-                  </div>
-                </div>
-                <pre className="max-h-52 overflow-auto rounded-lg border border-line bg-panel p-3 font-mono text-[11px] leading-relaxed text-ink-soft">
-                  {rawJson}
-                </pre>
-              </div>
-            </>
-          )}
-        </div>
-
-        <div className="flex shrink-0 items-center justify-end border-t border-line bg-panel px-5 py-3">
-          <button
-            onClick={onClose}
-            className={`${SOFT_BUTTON_CLASS} px-3.5 py-1.5 text-[13px] `}
-          >
-            Done
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
-  )
-}
-
-
 /** System prompts (D10) — the reusable, target-family-tagged prompts an Agent starts
  *  from. Each shows its target family and a downgrade warning when it wouldn't fit the
  *  default-else-first provider's family (the pure `promptFitWarning` against the same
@@ -10818,6 +10913,12 @@ function AgentPublicPage({
   const proposalCreationHeld = heldProposalCreation !== undefined
   const provider = providers.find((candidate) => candidate.id === registryAgent?.providerId)
   const prompt = prompts.find((candidate) => candidate.id === registryAgent?.systemPromptId)
+  const allCommissions = useCommissions().data ?? []
+  const allSchedules = useSchedules().data ?? []
+  const agentProjects = rel
+    .allProjects()
+    .filter((p) => allCommissions.some((c) => c.agentId === agentId && c.projectId === p.id))
+  const agentRoutines = allSchedules.filter((s) => s.agentId === agentId)
   // S18 — the header counts are doors to their lineage SECTIONS on this page
   // (contributions → resolved work, forks → public forks): same-page anchors.
   const resolvedRef = useRef<HTMLDivElement>(null)
@@ -10935,6 +11036,51 @@ function AgentPublicPage({
           ) : null}
         </PageHeader>
 
+        {registryAgent?.forkedFrom && (
+          <div className="mb-3">
+            <ProvenanceBreadcrumbTrail
+              originLabel={`${registryAgent.forkedFrom.label}${registryAgent.forkedFrom.version ? ` (v${registryAgent.forkedFrom.version})` : ''}`}
+              onOpenOrigin={() => onOpenAgent(registryAgent.forkedFrom!.agentId)}
+              versionLabel={`v${entry.version}`}
+              targetLabel={entry.label}
+            />
+          </div>
+        )}
+        {registryAgent?.importedFrom && (
+          <div className="mb-4">
+            <A2aImportEdgeBadge importedFrom={registryAgent.importedFrom} />
+          </div>
+        )}
+        {registryAgent && (
+          <ConnectedResourcesEgoStrip
+            upstreamLabel="Inputs"
+            upstreamItems={[
+              ...(provider
+                ? [{ key: `prov:${provider.id}`, label: provider.label, meta: provider.kind === 'session' ? 'Relay' : 'Provider', onClick: () => rel.navigate('models', provider.id) }]
+                : []),
+              ...(prompt
+                ? [{ key: `prompt:${prompt.id}`, label: prompt.label, meta: 'Prompt', onClick: () => rel.navigate(AGENT_SECTION, prompt.id, 'prompts') }]
+                : []),
+            ]}
+            centerLabel={entry.label}
+            downstreamLabel="Assigned to"
+            downstreamItems={[
+              ...agentProjects.map((p) => ({
+                key: `proj:${p.id}`,
+                label: p.name,
+                meta: 'Project',
+                onClick: () => rel.navigate('projects', p.id),
+              })),
+              ...agentRoutines.map((s) => ({
+                key: `sched:${s.id}`,
+                label: s.name,
+                meta: 'Routine',
+                onClick: () => rel.navigate('scheduled', s.id),
+              })),
+            ]}
+          />
+        )}
+
         <FoldSection
           title="Definition"
           summary={`${entry.tools.length} tool${entry.tools.length === 1 ? '' : 's'} · version ${entry.version}`}
@@ -11025,6 +11171,14 @@ function AgentPublicPage({
                   />
                 )}
               </div>
+              <div className="mt-3">
+                <AuthoritySieveAndBulletCard
+                  providerAuthority={provider?.authority}
+                  agentAuthority={registryAgent.authority}
+                  providerPlan={provider?.plan}
+                  agentBudget={registryAgent.budget}
+                />
+              </div>
             </FoldSection>
             {ownedAgent && (
               <FoldSection title="Distribution" summary={published ? `Published at version ${entry.version}` : 'Private to this account'}>
@@ -11074,20 +11228,24 @@ function AgentPublicPage({
         {error && <p className="text-[12px] text-removed">{error}</p>}
       {editing && ownedAgent && <AgentDialog agent={ownedAgent} onClose={() => setEditing(false)} />}
       {cardModal && (
-        <A2aCardDialog
-          url={cardModal.url}
-          load={cardModal.load}
-          title={cardModal.title}
-          onClose={() => setCardModal(null)}
-        />
+        <Suspense fallback={null}>
+          <DeferredA2aCardDialog
+            url={cardModal.url}
+            load={cardModal.load}
+            title={cardModal.title}
+            onClose={() => setCardModal(null)}
+          />
+        </Suspense>
       )}
       {(proposing || proposalCreationHeld) && !own && !builtIn && (
-        <ProposeChangeDialog
-          entry={entry}
-          heldRequest={heldProposalCreation?.request}
-          onBack={() => setProposing(false)}
-          onClose={() => setProposing(false)}
-        />
+        <Suspense fallback={null}>
+          <DeferredProposeChangeDialog
+            entry={entry}
+            heldRequest={heldProposalCreation?.request}
+            onBack={() => setProposing(false)}
+            onClose={() => setProposing(false)}
+          />
+        </Suspense>
       )}
     </AtomicResourcePage>
   )
@@ -11153,133 +11311,6 @@ function YourProposals({ entry, focusProposalId = null }: { entry: AgentDirector
   )
 }
 
-/** D25 — open a change proposal against a published definition (the PR analog).
- *  FULL-FIELD: the form starts from the current definition; what you submit is the
- *  proposed replacement, reviewed by the owner as a side-by-side. Only definition
- *  fields exist here — capability is unrepresentable (the D18 wall). */
-function ProposeChangeDialog({
-  entry,
-  heldRequest,
-  onBack,
-  onClose,
-}: {
-  entry: AgentDirectoryEntry
-  heldRequest?: ProposeAgentChangeRequest
-  onBack: () => void
-  onClose: () => void
-}) {
-  const rel = useRelations()
-  const me = useMe().data
-  const [prompt, setPrompt] = useState(
-    () => heldRequest?.fields.systemPrompt ?? entry.systemPrompt,
-  )
-  const [instructions, setInstructions] = useState(
-    () => heldRequest?.fields.instructions ?? entry.instructions,
-  )
-  const [note, setNote] = useState(() => heldRequest?.note ?? '')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const held = heldRequest !== undefined || isAgentProposalCreationHeld(entry.id)
-  // A CLEARED prompt is "keep the current one", not a change (review finding: the
-  // server drops an empty prompt, so counting it as a change either opened a
-  // proposal that didn't say what was meant, or 400'd a form that said it had
-  // changes). Proposals replace, they never erase.
-  const promptChanged = prompt.trim() !== '' && prompt.trim() !== entry.systemPrompt
-  const instructionsChanged = instructions.trim() !== entry.instructions
-  const changed = promptChanged || instructionsChanged
-  const submit = async () => {
-    if (busy || held || !changed) return
-    if (!me) {
-      setError('Sign in again before opening this proposal.')
-      return
-    }
-    setBusy(true)
-    setError(null)
-    try {
-      const outcome = await enqueueAgentProposalCreation({
-        tenantId: me.tenant.id,
-        agentId: entry.id,
-        request: {
-          fields: {
-            ...(promptChanged ? { systemPrompt: prompt } : {}),
-            ...(instructionsChanged ? { instructions } : {}),
-          },
-          note,
-        },
-      })
-      if (outcome === 'applied') onClose()
-      else setError('The proposal was not opened. Review your changes and try again when ready.')
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not open this proposal.')
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-      <FormDialog
-        title={`Propose a change — ${entry.label}`}
-        icon={<Bot size={18} />}
-        kind="agent-proposal-creation"
-        submitLabel={held || busy ? 'Opening proposal…' : 'Open proposal'}
-        canSubmit={!busy && !held && !!me && changed}
-        onSubmit={submit}
-        onClose={() => { if (!held) onClose() }}
-        error={error}
-        busy={held || busy}
-      >
-        <p className="text-[12px] text-ink-faint">
-          Against v{entry.version}{' '}
-          <OwnerLink
-            ownerName={entry.owner}
-            own={entry.own}
-            onClick={() => {
-              onClose()
-              rel.openOwner(entry.owner)
-            }}
-          />{' '}
-          — the owner reviews and merges or declines.{' '}
-          <button
-            onClick={() => { if (!held) onBack() }}
-            disabled={held}
-            className={`${INLINE_ACTION_CLASS} disabled:cursor-not-allowed disabled:opacity-50`}
-          >
-            Back to the definition
-          </button>
-        </p>
-        <FormField label="System prompt">
-          <textarea
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            rows={6}
-            disabled={held || busy}
-            aria-label="Proposed system prompt"
-            className={`${FORM_INPUT_CLASS} resize-none font-mono text-[12px] leading-relaxed disabled:cursor-wait disabled:opacity-70`}
-          />
-        </FormField>
-        <FormField label="Instructions" optional>
-          <textarea
-            value={instructions}
-            onChange={(e) => setInstructions(e.target.value)}
-            rows={3}
-            disabled={held || busy}
-            aria-label="Proposed instructions"
-            className={`${FORM_INPUT_CLASS} resize-none leading-relaxed disabled:cursor-wait disabled:opacity-70`}
-          />
-        </FormField>
-        <FormField label="Why this change" optional>
-          <input
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            disabled={held || busy}
-            placeholder="e.g. tightens the intro, drops the filler"
-            aria-label="Proposal note"
-            className={`${FORM_INPUT_CLASS} disabled:cursor-wait disabled:opacity-70`}
-          />
-        </FormField>
-      </FormDialog>
-  )
-}
-
 /** The detective audit trail (docs/agent-commons.md, D15/OQ7) — a read-only watch over
  *  cross-user effects (proxy / Project effect / commissioned host invoke), newest first,
  *  recording denied attempts as well as fulfilled ones. Refreshes live on `audit.entry`.
@@ -11288,35 +11319,51 @@ function AuditTab() {
   const entries = useAuditLog().data ?? []
   const agents = useAgents().data ?? []
   const labelFor = (id?: string) => (id ? (agents.find((a) => a.id === id)?.label ?? id) : undefined)
-  // S11 — the sharpest signal is a DENIED outcome (the contract's own thesis: "a denied
-  // proxy is exactly what a watcher wants to see"), yet in a growing ledger it's one red
-  // dot among many. A two-state filter surfaces it directly. (Detective-audit scope: a
-  // header control only — no row restructure, no day-grouping, no taint graph.)
   const [filter, setFilter] = useState<'all' | 'denied'>('all')
+  const [matrixCell, setMatrixCell] = useState<{ channel?: AuditChannel; outcome?: AuditOutcome } | null>(null)
   const deniedCount = entries.filter((e) => e.outcome === 'denied').length
-  const shown = filter === 'denied' ? entries.filter((e) => e.outcome === 'denied') : entries
+  const shown = entries.filter((e) => {
+    if (filter === 'denied' && e.outcome !== 'denied') return false
+    if (matrixCell?.channel && e.channel !== matrixCell.channel) return false
+    if (matrixCell?.outcome && e.outcome !== matrixCell.outcome) return false
+    return true
+  })
   return (
     <div className="space-y-3">
       <p className="text-[12px] leading-relaxed text-ink-soft">
-        A server-side watch over <span className="font-medium text-ink">cross-user</span> effects — the
-        agent-to-agent proxy, Project effects, and commissioned host invokes — recorded whether allowed
-        or refused. A <span className="font-medium text-ink">detective backstop</span>, not the wall:
-        attenuation is what actually bounds reach.
+        Server-recorded log of <span className="font-medium text-ink">cross-user</span> actions —
+        agent-to-agent requests, project effects, and commissioned host calls — whether fulfilled,
+        refused, uncertain, or failed. Capability limits prevent unauthorized actions up front; this
+        log lets you inspect every attempt afterward.
       </p>
       {entries.length === 0 ? (
         <Empty>No cross-user effects recorded yet.</Empty>
       ) : (
         <>
+          <AuditContingencyMatrix
+            entries={entries}
+            selectedCell={matrixCell}
+            onSelectCell={setMatrixCell}
+          />
           <SubTabs
             tabs={[
               { id: 'all', label: `All (${entries.length})` },
               { id: 'denied', label: `Denied (${deniedCount})` },
             ]}
             active={filter}
-            onChange={setFilter}
+            onChange={(next) => {
+              setFilter(next)
+              if (next === 'denied' && matrixCell?.outcome && matrixCell.outcome !== 'denied') {
+                setMatrixCell(null)
+              }
+            }}
           />
           {shown.length === 0 ? (
-            <Empty>No denied effects — every recorded effect was allowed.</Empty>
+            <Empty>
+              {matrixCell
+                ? 'No audit entries match the selected channel and outcome.'
+                : 'No denied effects — every recorded effect was allowed.'}
+            </Empty>
           ) : (
             <CardList>
               {shown.map((e) => (
@@ -11331,17 +11378,28 @@ function AuditTab() {
 }
 
 function AuditEntryRow({ entry, actor }: { entry: AuditEntry; actor?: string }) {
-  const denied = entry.outcome === 'denied'
+  const dotTone =
+    entry.outcome === 'denied' || entry.outcome === 'failed'
+      ? 'bg-removed'
+      : entry.outcome === 'uncertain'
+        ? 'bg-warn'
+        : 'bg-ok'
+  const textTone =
+    entry.outcome === 'denied' || entry.outcome === 'failed'
+      ? 'text-removed'
+      : entry.outcome === 'uncertain'
+        ? 'text-warn-text'
+        : 'text-ok-text'
   return (
     <div className="flex items-center gap-2.5 py-2.5">
-      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${denied ? 'bg-removed' : 'bg-ok'}`} />
+      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotTone}`} />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
           <span className="shrink-0 rounded-full bg-ink/5 px-1.5 py-px text-[10px] font-medium uppercase tracking-wide text-ink-soft">
             {AUDIT_CHANNEL_LABEL[entry.channel]}
           </span>
-          <span className={`shrink-0 text-[11px] font-medium ${denied ? 'text-removed' : 'text-ok-text'}`}>
-            {denied ? 'denied' : 'fulfilled'}
+          <span className={`shrink-0 text-[11px] font-medium ${textTone}`}>
+            {entry.outcome}
           </span>
           <span className="truncate text-[13px] text-ink">
             {entry.capability} on <span className="font-medium">{entry.target}</span>
@@ -12351,6 +12409,7 @@ function ScheduledRow({
       </div>
 
       <div className="flex shrink-0 items-center gap-2">
+        <RoutineRowRunGlyphs runs={task.runs} />
         {/* In a tight row the pill yields its width to the name column. Avoid
             repeating "Paused" only when the routine already sits in the Paused group. */}
         {(running || task.enabled || !hidePausedPill) && (
@@ -12752,32 +12811,60 @@ function ScheduledDetail({
             shared this routine reads it, discusses it and offers improvements;
             they never see a control that would 404. */}
         {task.own !== false && (
-          <SectionActions>
-          {canStopScheduleRun(task.own) && task.runs.filter((run) => run.status === 'running').map((run) => (
-            <SectionAction key={`stop-${run.id}`} label={isScheduleRunStopHeldForTask(task.id) ? SCHEDULE_RUN_STOP_PENDING_LABEL : SCHEDULE_RUN_STOP_LABEL} icon={<Square size={14} />} onClick={() => onStopRun(run.id)} disabled={mutationHeld} disabledReason={mutationHeld ? ROUTINE_MUTATION_WAIT : SCHEDULE_RUN_STOP_SCOPE} />
-          ))}
-            {!running && <SectionAction
-              label="Run now"
-              icon={<Play size={14} />}
-              onClick={onRunNow}
-              disabled={mutationHeld}
-              disabledReason={mutationHeld ? ROUTINE_MUTATION_WAIT : undefined}
-            />}
-            <SectionAction
-              label={task.enabled ? 'Pause routine' : 'Resume routine'}
-              icon={task.enabled ? <PauseCircle size={14} /> : <PlayCircle size={14} />}
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+            <SectionActions>
+              <SectionAction label="Delete routine" icon={<Trash2 size={14} />} onClick={onRemove} disabled={mutationHeld} disabledReason={mutationHeld ? ROUTINE_MUTATION_WAIT : undefined} />
+            </SectionActions>
+            {canStopScheduleRun(task.own) && task.runs.filter((run) => run.status === 'running').map((run) => (
+              <button
+                key={`stop-${run.id}`}
+                type="button"
+                onClick={() => onStopRun(run.id)}
+                disabled={mutationHeld}
+                title={mutationHeld ? ROUTINE_MUTATION_WAIT : SCHEDULE_RUN_STOP_SCOPE}
+                className={`inline-flex items-center gap-1.5 ${DANGER_BUTTON_CLASS} px-2.5 py-1.5 text-[12px] disabled:opacity-45`}
+              >
+                <Square size={13} aria-hidden="true" />
+                {isScheduleRunStopHeldForTask(task.id) ? SCHEDULE_RUN_STOP_PENDING_LABEL : SCHEDULE_RUN_STOP_LABEL}
+              </button>
+            ))}
+            {!running && (
+              <button
+                type="button"
+                onClick={onRunNow}
+                disabled={mutationHeld}
+                title={mutationHeld ? ROUTINE_MUTATION_WAIT : undefined}
+                className={`inline-flex items-center gap-1.5 ${SOFT_BUTTON_CLASS} px-2.5 py-1.5 text-[12px] disabled:opacity-45`}
+              >
+                <Play size={13} aria-hidden="true" />
+                Run now
+              </button>
+            )}
+            <button
+              type="button"
               onClick={onToggleEnabled}
               disabled={mutationHeld}
-              disabledReason={mutationHeld ? ROUTINE_MUTATION_WAIT : undefined}
-            />
-            <SectionAction label="Delete routine" icon={<Trash2 size={14} />} onClick={onRemove} disabled={mutationHeld} disabledReason={mutationHeld ? ROUTINE_MUTATION_WAIT : undefined} />
-          </SectionActions>
+              title={mutationHeld ? ROUTINE_MUTATION_WAIT : undefined}
+              className={`inline-flex items-center gap-1.5 ${SECONDARY_BUTTON_CLASS} px-2.5 py-1.5 text-[12px] disabled:opacity-45`}
+            >
+              {task.enabled ? <PauseCircle size={13} aria-hidden="true" /> : <PlayCircle size={13} aria-hidden="true" />}
+              {task.enabled ? 'Pause routine' : 'Resume routine'}
+            </button>
+          </div>
         )}
       </header>
 
       {canStopScheduleRun(task.own) && running && <p data-routine-stop-scope className={AUTOMATION_NOTICE_CLASS}>{SCHEDULE_RUN_STOP_SCOPE}</p>}
 
       {!selectedSection && <CompositePageControls section="scheduled" />}
+      {!selectedSection && (
+        <RoutineFusedTraceBand
+          task={task}
+          deliveryLabel={deliveryLabel}
+          running={running}
+          onOpenRun={(runId) => onOpenSession(runSessionId(task.id, runId))}
+        />
+      )}
         <div>
           {!sectionAllowed && selectedSection && (
             <div className="border-t border-line-strong py-6">
@@ -12848,9 +12935,15 @@ function ScheduledDetail({
           {showScheduleSection('context-tools') && <ContextToolsPanel task={task} />}
 
           {showScheduleSection('external-mcp') && (
-            <Suspense fallback={<InlineOperationStatus tone="status" message="Loading External MCP review…" />}>
-              <DeferredRoutineMcpApprovalPanel routineId={task.id} routineName={task.name} />
-            </Suspense>
+            <FoldSection
+              title="External MCP"
+              defaultFolded
+              summary="Unattended external tool calls"
+            >
+              <Suspense fallback={<InlineOperationStatus tone="status" message="Loading External MCP review…" />}>
+                <DeferredRoutineMcpApprovalPanel routineId={task.id} routineName={task.name} />
+              </Suspense>
+            </FoldSection>
           )}
 
           {showScheduleSection('model') && <ModelPanel task={task} />}
@@ -13991,233 +14084,12 @@ function DispatchView({ onOpenSession }: { onOpenSession: (id: string) => void }
 function CustomizeView() {
   return (
     <div>
-      <AppearanceCard />
+      <Suspense fallback={null}><DeferredAppearanceCard /></Suspense>
       <DefaultModelCard />
-      <SystemPromptCard />
+      <Suspense fallback={null}><DeferredSystemPromptCard /></Suspense>
       <DesktopDataBoundary><Suspense fallback={<p role="status" className="text-[12px] text-ink-faint">Loading backup controls…</p>}>
         <DeferredDesktopDataCard />
       </Suspense></DesktopDataBoundary>
-    </div>
-  )
-}
-
-/** Appearance is a preset plus orthogonal edits, never fourteen sealed skins.
- *  The preset selector replaces edits deliberately; each advanced dimension
- *  can then diverge and return to its preset value independently. lib/theme is
- *  still the only persistence + DOM funnel, so this editor is just a view over
- *  the recipe registry rather than a second theming system. */
-function AppearanceCard() {
-  const [pref, setPref] = useState<ThemePref>(loadThemePref)
-  const [settings, setSettings] = useState<ThemeSettings>(loadThemeSettings)
-  const [pickingTheme, setPickingTheme] = useState(false)
-  const preset = PALETTES.find((option) => option.id === settings.preset)!
-  const recipe = effectiveThemeRecipe(settings)
-  const preview = deriveThemeTokens(recipe, 'light')
-  const overrideCount = themeOverrideCount(settings)
-
-  const commitMode = (next: ThemePref) => {
-    setPref(next)
-    saveThemePref(next)
-  }
-  const commitSettings = (next: ThemeSettings) => {
-    setSettings(next)
-    saveThemeSettings(next)
-  }
-  const commitPreset = (next: PaletteId) => {
-    commitSettings(themeSettingsForPreset(next))
-  }
-  const commitAxis = (axis: ThemeAxisDefinition, value: ThemeRecipe[typeof axis.key]) => {
-    commitSettings(setThemeAxis(settings, axis.key, value))
-  }
-  // Pref ids are lowercase; the chip label is just the capitalized id (and the
-  // spelled-out record would trip INV-1's `dark:`-variant scan).
-  const label = (opt: ThemePref) => opt[0].toUpperCase() + opt.slice(1)
-  return (
-    <FoldSection
-      title="Appearance"
-      summary={`${label(pref)} · ${preset.label}${overrideCount ? ` · ${overrideCount} tuned` : ''}`}
-      persist={false}
-    >
-      <div className="space-y-4">
-        <div className="grid gap-3 @xl:grid-cols-[minmax(0,1fr)_auto] @xl:items-center">
-          <div>
-            <p className="text-[12px] font-medium text-ink">Lighting</p>
-            <p className="mt-0.5 text-[12px] text-ink-faint">Choose a mode or follow this device.</p>
-          </div>
-          <div role="radiogroup" aria-label="Theme" className="flex flex-wrap gap-1.5">
-            {(['light', 'system', 'dark'] as const).map((opt) => {
-              const active = opt === pref
-              return (
-                <button
-                  key={opt}
-                  role="radio"
-                  aria-checked={active}
-                  onClick={() => commitMode(opt)}
-                  className={`rounded-lg px-3 py-1 text-[12px] font-medium transition ${
-                    active ? 'bg-co-tint text-co-strong ring-1 ring-co/30' : 'bg-panel-2 text-ink-soft hover:text-ink'
-                  }`}
-                >
-                  {label(opt)}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        <div className="grid gap-3 border-t border-line pt-4 @xl:grid-cols-[minmax(0,1fr)_minmax(180px,240px)] @xl:items-start">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <div aria-hidden className="flex -space-x-1">
-                {[
-                  preview['--color-canvas'],
-                  preview['--color-ink'],
-                  preview['--color-accent'],
-                  preview['--color-co'],
-                ].map((color, index) => (
-                  <span
-                    key={`${color}-${index}`}
-                    className="h-4 w-4 rounded-full ring-1 ring-ink/15"
-                    style={{ backgroundColor: color }}
-                  />
-                ))}
-              </div>
-              <p className="text-[12px] font-medium text-ink">{preset.label}</p>
-            </div>
-            <p className="mt-1 max-w-xl text-[12px] text-ink-faint">{preset.blurb}</p>
-          </div>
-          <div>
-            {pickingTheme ? (
-              <label className="block">
-                <span className="sr-only">Theme preset</span>
-                <select
-                  autoFocus
-                  aria-label="Theme preset"
-                  value={settings.preset}
-                  onBlur={() => setPickingTheme(false)}
-                  onChange={(event) => {
-                    commitPreset(event.currentTarget.value as PaletteId)
-                    setPickingTheme(false)
-                  }}
-                  className={`${FORM_INPUT_CLASS} w-full`}
-                >
-                  <optgroup label="Classic">
-                    {PALETTES.filter((option) => option.family === 'classic').map((option) => (
-                      <option key={option.id} value={option.id}>{option.label}</option>
-                    ))}
-                  </optgroup>
-                  <optgroup label="Vivid">
-                    {PALETTES.filter((option) => option.family === 'vivid').map((option) => (
-                      <option key={option.id} value={option.id}>{option.label}</option>
-                    ))}
-                  </optgroup>
-                </select>
-              </label>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setPickingTheme(true)}
-                className={`${SECONDARY_BUTTON_CLASS} flex w-full items-center justify-between gap-2 px-3 py-1.5 text-[12px]`}
-                aria-label={`Change theme preset, current ${preset.label}`}
-              >
-                <span>{preset.label}</span>
-                <ChevronDown size={13} className="text-ink-faint" />
-              </button>
-            )}
-          </div>
-        </div>
-
-        <details className="group border-t border-line pt-3">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-md py-1 text-[12px] font-medium text-ink-soft hover:text-ink [&::-webkit-details-marker]:hidden">
-            <span className="flex items-center gap-1.5">
-              <ChevronRight size={13} className="transition group-open:rotate-90" />
-              Tune palette
-            </span>
-            <span className="font-normal text-ink-faint">
-              {overrideCount ? `${overrideCount} override${overrideCount === 1 ? '' : 's'}` : 'Using preset values'}
-            </span>
-          </summary>
-          <div className="mt-3 grid gap-x-7 gap-y-5 @2xl:grid-cols-2">
-            {THEME_AXIS_GROUPS.map((group) => (
-              <fieldset key={group.id} className="min-w-0">
-                <legend className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-faint">{group.label}</legend>
-                <div className="space-y-3">
-                  {group.axes.map((axis) => (
-                    <ThemeAxisControl
-                      key={axis.key}
-                      axis={axis}
-                      value={recipe[axis.key]}
-                      overridden={Object.hasOwn(settings.overrides, axis.key)}
-                      onChange={(value) => commitAxis(axis, value)}
-                      onReset={() => commitSettings(resetThemeAxis(settings, axis.key))}
-                    />
-                  ))}
-                </div>
-              </fieldset>
-            ))}
-          </div>
-          {overrideCount > 0 && (
-            <div className="mt-4 border-t border-line pt-3 text-right">
-              <button onClick={() => commitSettings(themeSettingsForPreset(settings.preset))} className={INLINE_ACTION_CLASS}>
-                Reset all tuning
-              </button>
-            </div>
-          )}
-        </details>
-      </div>
-    </FoldSection>
-  )
-}
-
-function ThemeAxisControl({
-  axis,
-  value,
-  overridden,
-  onChange,
-  onReset,
-}: {
-  axis: ThemeAxisDefinition
-  value: ThemeRecipe[typeof axis.key]
-  overridden: boolean
-  onChange: (value: ThemeRecipe[typeof axis.key]) => void
-  onReset: () => void
-}) {
-  const id = `theme-axis-${axis.key}`
-  return (
-    <div>
-      <div className="mb-1 flex min-h-5 items-center justify-between gap-2">
-        <label htmlFor={id} className="text-[12px] text-ink-soft">{axis.label}</label>
-        <span className="flex items-center gap-2">
-          <output htmlFor={id} className="tabular-nums text-[11px] text-ink-faint">
-            {formatThemeAxisValue(axis, value)}
-          </output>
-          {overridden && (
-            <button type="button" onClick={onReset} className={INLINE_ACTION_CLASS} aria-label={`Reset ${axis.label}`}>
-              Reset
-            </button>
-          )}
-        </span>
-      </div>
-      {axis.kind === 'range' ? (
-        <input
-          id={id}
-          type="range"
-          min={axis.min}
-          max={axis.max}
-          step={axis.step}
-          value={value as number}
-          onChange={(event) => onChange(Number(event.currentTarget.value))}
-          className="block h-5 w-full cursor-pointer accent-accent"
-        />
-      ) : (
-        <select
-          id={id}
-          value={value as string}
-          onChange={(event) => onChange(event.currentTarget.value as ThemeRecipe[typeof axis.key])}
-          className={`${FORM_INPUT_CLASS} w-full`}
-        >
-          {axis.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-        </select>
-      )}
     </div>
   )
 }
@@ -14268,109 +14140,6 @@ function DefaultModelCard() {
               onPickEffort={(effort) => { void updateModelPreferences({ effort }) }}
               onPickProvider={(providerId) => { void updateModelPreferences({ providerId, modelId: undefined }) }}
             />
-          </div>
-        )}
-      </div>
-    </Card>
-  )
-}
-
-/** The "Agent system prompt" setting (docs/agent-commons.md, D10) — displays and
- *  updates the server-owned default library prompt that New Agent starts from. */
-function SystemPromptCard() {
-  const prompts = useSystemPrompts().data ?? []
-  const providers = useProviders().data ?? []
-  // The account's cognition source the prompt would run against — the default-else-
-  // first provider, the same entry the New-agent picker pre-selects.
-  const provider = defaultEntry(providers)
-  const providerFamily = provider?.modelFamily ?? 'claude'
-  const selected = defaultEntry(prompts)
-  const selectedId = selected?.id ?? ''
-
-  const [open, setOpen] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const ref = useDismissable<HTMLDivElement>(open, () => setOpen(false))
-  const popRef = usePopoverShift<HTMLDivElement>(open)
-
-  const pick = async (id: string) => {
-    setOpen(false)
-    if (id === selectedId) return
-    setSaving(true)
-    setError(null)
-    try {
-      const outcome = await updateSystemPromptDefinition(id, { isDefault: true })
-      if (outcome !== 'applied') {
-        setError('Could not update the default prompt for this account.')
-      }
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const selectedWarning = selected ? promptFitWarning(selected, providerFamily) : null
-
-  return (
-    <Card title="Agent system prompt" desc="The library prompt new Agents start from.">
-      <div ref={ref} className="relative flex flex-col items-end gap-1">
-        <button
-          onClick={() => setOpen((o) => !o)}
-          disabled={saving || prompts.length === 0}
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          title={selectedWarning ?? undefined}
-          className="group inline-flex items-center gap-1.5 rounded-lg bg-panel-2 px-3 py-1 text-[12px] font-medium text-ink ring-1 ring-transparent transition hover:ring-line-strong disabled:opacity-60"
-        >
-          {selectedWarning && <AlertCircle size={13} className="text-warn-strong" />}
-          <span>{saving ? 'Saving…' : selected?.label ?? 'Choose a prompt'}</span>
-          <ChevronDown size={12} className="text-ink-faint transition group-hover:text-ink-soft" />
-        </button>
-        {error && <p role="alert" className="text-[11px] text-danger-text">{error}</p>}
-        {open && (
-          <div
-            ref={popRef}
-            role="dialog"
-            aria-label="Agent system prompt"
-            className={`absolute right-0 top-full z-30 mt-1.5 w-[320px] p-2 ${POPOVER_SURFACE}`}
-          >
-            <div className="px-1.5 pb-1 pt-0.5 text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
-              System prompt · checked against {provider?.label ?? 'provider'}
-            </div>
-            {prompts.map((p) => {
-              const on = p.id === selectedId
-              const warning = promptFitWarning(p, providerFamily)
-              return (
-                <button
-                  key={p.id}
-                  onClick={() => void pick(p.id)}
-                  className={`flex w-full items-start gap-2.5 rounded-lg px-1.5 py-1.5 text-left transition ${
-                    on ? 'bg-panel-2' : 'hover:bg-panel-2/60'
-                  }`}
-                >
-                  <span
-                    className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
-                      on ? 'border-co-solid bg-co-solid text-on-solid' : 'border-line-strong'
-                    }`}
-                  >
-                    {on && <Check size={11} strokeWidth={3} />}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center justify-between gap-2">
-                      <span className="block text-[13px] font-medium text-ink">{p.label}</span>
-                      <span className="shrink-0 rounded bg-panel-2 px-1.5 py-0.5 text-[10px] text-ink-faint">
-                        {p.targetFamily}
-                      </span>
-                    </span>
-                    {warning && (
-                      <span className="mt-1 flex items-start gap-1 text-[11px] leading-snug text-warn-text">
-                        <AlertCircle size={12} className="mt-0.5 shrink-0" />
-                        {warning}
-                      </span>
-                    )}
-                  </span>
-                </button>
-              )
-            })}
           </div>
         )}
       </div>

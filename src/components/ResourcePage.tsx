@@ -363,6 +363,7 @@ export function ResourcePageSection({
   projectionKey,
   actions,
   defaultFolded,
+  initialFolded,
   heldOpen = false,
   reveal = false,
   persist = true,
@@ -374,6 +375,8 @@ export function ResourcePageSection({
   projectionKey?: string
   actions?: ReactNode
   defaultFolded?: boolean
+  /** Initial fold posture for non-persistent runtime collection bands. */
+  initialFolded?: boolean
   /** A submitted child draft cannot be unmounted while its outcome is unknown. */
   heldOpen?: boolean
   /** Navigation reveals this mounted section without changing its global fold
@@ -386,7 +389,10 @@ export function ResourcePageSection({
   children: ReactNode
 }) {
   const [storedFolded, setStoredFolded] = useSectionFold(title, defaultFolded)
-  const [localFolded, setLocalFolded] = useState(defaultFolded === true)
+  const [localFolded, setLocalFolded] = useState((defaultFolded ?? initialFolded) === true)
+  useEffect(() => {
+    if (!persist && initialFolded !== undefined) setLocalFolded(initialFolded)
+  }, [persist, initialFolded])
   const [revealed, setRevealed] = useState(reveal)
   useEffect(() => { if (reveal) setRevealed(true) }, [reveal])
   const folded = reveal || revealed ? false : persist ? storedFolded : localFolded
@@ -560,6 +566,7 @@ export function MainCollectionTemplate<T>({
             title={group.label}
             projectionKey={group.key}
             summary={group.summary}
+            initialFolded={group.startFolded}
             persist={false}
             listPartition={group.role === 'partition'}
           >

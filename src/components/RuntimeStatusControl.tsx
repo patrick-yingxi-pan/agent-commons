@@ -5,19 +5,10 @@ import { useDismissable } from '../lib/useDismissable'
 import { POPOVER_SURFACE } from '../lib/popover'
 import { usePopoverShift } from '../lib/usePopoverShift'
 import { DeferredLoadBoundary } from './DeferredLoadBoundary'
-import type { Runner } from '../../contract/index.ts'
 
 const ProvidersControlBody = lazy(() =>
   import('./ProvidersControlBody').then((module) => ({ default: module.ProvidersControlBody })),
 )
-
-const CAP_LABEL: Record<string, string> = {
-  'fs.read': 'fs read',
-  'fs.list': 'fs list',
-  'fs.write': 'fs write',
-  terminal: 'terminal',
-  process: 'process',
-}
 
 /** Unified composer status popover for standing account runtime fabric:
  *  model providers (read-only details loaded on demand) and connected hosts.
@@ -71,61 +62,9 @@ export function RuntimeStatusControl() {
                 </p>
               }
             >
-              <ProvidersControlBody providers={providers} />
+              <ProvidersControlBody providers={providers} runners={runners} onlineCount={online.length} runnersError={runnersQ.status === 'error'} />
             </Suspense>
           </DeferredLoadBoundary>
-
-          <div className="mt-3 border-t border-line pt-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[12px] text-ink-faint">Connected hosts</span>
-              <span className="text-[12px] text-ink">{online.length} online</span>
-            </div>
-            <div className="mt-2 space-y-2">
-              {runnersQ.status === 'error' ? (
-                <p role="alert" className="text-[12px] leading-snug text-danger">
-                  Couldn’t load connected hosts.
-                </p>
-              ) : runners.length === 0 ? (
-                <p className="text-[12px] leading-snug text-ink-faint">
-                  No hosts connected. A desktop runner appears here with the capabilities it offers.
-                </p>
-              ) : (
-                runners.map((runner) => <RunnerSummaryRow key={runner.id} runner={runner} />)
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  )
-}
-
-function RunnerSummaryRow({ runner }: { runner: Runner }) {
-  return (
-    <div>
-      <div className="flex items-center justify-between gap-2 text-[12px]">
-        <span className="flex min-w-0 items-center gap-1.5 text-ink">
-          <span
-            aria-hidden="true"
-            className={`inline-block h-2 w-2 shrink-0 rounded-full ${
-              runner.status === 'online' ? 'bg-ok' : 'bg-ink-faint'
-            }`}
-          />
-          <span className="truncate" title={runner.label}>{runner.label}</span>
-        </span>
-        <span className="shrink-0 text-[11px] text-ink-faint" title={runner.host}>{runner.host}</span>
-      </div>
-      {runner.capabilities.length > 0 && (
-        <div className="mt-1 flex flex-wrap gap-1">
-          {runner.capabilities.map((capability) => (
-            <span
-              key={capability.type}
-              className="rounded bg-panel-2 px-1.5 py-0.5 text-[10px] text-ink-faint"
-              title={`scopes: ${capability.scopes.join(', ')}`}
-            >
-              {CAP_LABEL[capability.type] ?? capability.type}
-            </span>
-          ))}
         </div>
       )}
     </div>
