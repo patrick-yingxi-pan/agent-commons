@@ -352,6 +352,7 @@ export function ConversationView({
                 message={m}
                 sessionId={sessionId}
                 tenantId={tenantId}
+                own={canControlTurn}
                 onOpenSession={onOpenSession}
               />
             ))}

@@ -101,27 +101,26 @@ function PanelShellBody({
 
   if (!admittedAtMount) return null
 
+  const closeAction = chrome.embedded ? chrome.onClosePane : onClose
   const header = (
-    <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-1.5">
-      <span className="flex min-w-0 items-center gap-1.5 text-[15px] font-semibold text-ink">
+    <div className="flex min-w-0 shrink-0 items-center gap-2 border-b border-line px-3 py-1.5">
+      <span className="flex min-w-0 flex-1 items-center gap-1.5 text-[15px] font-semibold text-ink">
         <span className="shrink-0">{icon}</span>
         {/* A squeezed pane truncates the title — keep the full value reachable
             (A-7: truncate with the value on `title`, string titles only). */}
-        <span className="truncate" title={typeof title === 'string' ? title : undefined}>
+        <span className="min-w-0 truncate" title={typeof title === 'string' ? title : undefined}>
           {title}
         </span>
       </span>
       {count != null && <span className="shrink-0 text-[11px] text-ink-faint">{count}</span>}
       <div className="ml-auto flex shrink-0 items-center gap-1">
         {headerRight}
-        {/* Close: the docked / takeover shell carries its own X (it IS the panel's
-            chrome). An embedded panel (a universal-tree context pane) renders no
-            per-pane X — the rail cluster closes the focused pane, homogeneously
-            with every other pane. */}
-        {!chrome.embedded && (
+        {closeAction && (
           <button
-            onClick={onClose}
-            className={`flex items-center justify-center rounded-lg text-ink-soft transition hover:bg-surface hover:text-ink ${
+            type="button"
+            onClick={closeAction}
+            aria-label="Close"
+            className={`flex shrink-0 items-center justify-center rounded-lg text-ink-soft transition hover:bg-panel-2 hover:text-ink ${
               takeover ? 'h-9 w-9' : 'h-7 w-7'
             }`}
             title="Close"
@@ -153,10 +152,10 @@ function PanelShellBody({
         animate={{ x: 0 }}
         exit={{ x: '100%' }}
         transition={{ type: 'spring', stiffness: 260, damping: 30 }}
-        className="relative flex h-full w-full flex-col overflow-hidden border-l border-line bg-panel"
+        className="relative flex h-full w-full min-w-0 flex-col overflow-hidden border-l border-line bg-panel"
       >
         {header}
-        <div data-panel-body className="flex min-h-0 flex-1 flex-col">{children}</div>
+        <div data-panel-body className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
         {chrome.footer}
       </motion.div>
     )

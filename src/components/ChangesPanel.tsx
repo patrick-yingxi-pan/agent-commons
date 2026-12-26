@@ -110,7 +110,7 @@ export function ChangesPanel({ project, own, onOpenSession, onOpenContribution, 
         </div>
         {contributionError && <p className="text-[11px] text-danger">{contributionError}</p>}
       </div>}
-      {rows.length === 0 && composing === null ? <p className="text-[12px] text-ink-faint">Nothing yet. A contribution is declared before the work; a proposal is a typed change the owner lands by consent. Both land as numbered entries — one history, L1 up.</p> : rows.length > 0 ? (
+      {rows.length === 0 && composing === null ? <p className="text-[12px] text-ink-faint">Nothing yet. Declare work before starting, or offer a typed change for review. Landed changes appear here in order.</p> : rows.length > 0 ? (
         <ResourcePageList>
           {rows.map((row) => {
             if (row.c) return <div key={row.key} className="flex items-center gap-2.5 py-3">

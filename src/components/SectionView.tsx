@@ -1235,10 +1235,10 @@ function ProjectsSection({
           New project
         </PageActionButton>
       </PageHeader>
-      <SearchBox value={query} onChange={setQuery} placeholder="Search projects…" mirrorsRailFor="projects" />
       <CompositePageControls
         section="projects"
         filter={<SectionFilterMenu section="projects" placement="page" />}
+        search={<SearchBox inline value={query} onChange={setQuery} placeholder="Search projects…" mirrorsRailFor="projects" />}
       />
       {/* Relationship bands and their row placement are instantiated by the
           same projection grammar the rail consumes. */}
@@ -1566,9 +1566,9 @@ function ProjectDetail({
           project IS, and neither belongs to any one section below. "New
           session" failed that test this morning and moved down. */}
       <header className={`${PAGE_HEADER_CLASS} ${SECTION_REVEAL_GROUP}`}>
-        <div className="flex min-w-0 items-start gap-3">
+        <div className="flex min-w-0 flex-1 items-start gap-2">
           <BackButton to={backTo} onBack={onBack} />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
           <h1 className={PAGE_TITLE_CLASS}>{project.name}</h1>
           {selectedSection && (
             <p className="mt-0.5 text-[13px] font-medium text-ink-soft">{selectedSection.label}</p>
@@ -2146,7 +2146,7 @@ function ProjectInstructions({ project }: { project: Project }) {
               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save()
             }}
             rows={7}
-            placeholder="How should Claude work inside this project?"
+            placeholder="How should agents work inside this project?"
             className="w-full resize-none rounded-md border border-line bg-surface px-2.5 py-2 text-[13px] leading-relaxed text-ink outline-none transition placeholder:text-ink-faint focus:border-co"
           />
           <div className="mt-2 flex items-center justify-end gap-2">
@@ -2691,7 +2691,10 @@ function ContributorRow({
         disabledReason="Waiting for this Contributor change to settle"
       />
       {commission.mine === true && <div className={ROW_DETAIL_CLASS}>
-        <button type="button" aria-expanded={mcpOpen} onClick={() => setMcpOpen(open => !open)} className="mt-2 text-[11px] font-medium text-ink-soft hover:text-ink">{mcpOpen ? 'Hide unattended MCP' : 'Unattended MCP…'}</button>
+        <button type="button" aria-expanded={mcpOpen} onClick={() => setMcpOpen(open => !open)} className={`mt-1.5 ${INLINE_ACTION_CLASS}`}>
+          <ChevronRight size={12} className={`shrink-0 transition ${mcpOpen ? 'rotate-90' : ''}`} aria-hidden />
+          {mcpOpen ? 'Hide unattended MCP' : 'Unattended MCP…'}
+        </button>
         {mcpOpen && <DeferredCommissionMcpApprovalPanel commissionId={commission.id} agentLabel={agentLabel} />}
       </div>}
       {editing && project && (
@@ -5688,7 +5691,7 @@ function DiscussionPage({
             aria-busy={launchHeld || undefined}
             className={INLINE_ACTION_CLASS}
           >
-            {launchHeld ? 'Starting conversation…' : 'Discuss with Claude'}
+            {launchHeld ? 'Starting conversation…' : 'Discuss with an agent'}
           </button>
           {/* `canResolve`, not `mine`: standing is the opener OR the anchor's
               owner, so gating on `mine` denied the owner a control they hold. */}
@@ -7061,13 +7064,21 @@ function ArtifactsSection({
           New artifact
         </PageActionButton>
       </PageHeader>
-      <SearchBox value={query} onChange={setQuery} placeholder="Search artifacts…" mirrorsRailFor="artifacts" />
       <CompositePageControls
         section="artifacts"
         filter={<SectionFilterMenu section="artifacts" placement="page" />}
+        search={<SearchBox inline value={query} onChange={setQuery} placeholder="Search artifacts…" mirrorsRailFor="artifacts" />}
       />
       {trashQ.status === 'error' && <InlineOperationStatus tone="alert" message="Couldn’t refresh Trash. Previously loaded items may be out of date." action={{ label: 'Retry', onClick: () => retryResourceQueries([keys.artifactTrash]) }} />}
       {collectionSectionId === ARTIFACT_TRASH_SECTION.id && <p className="mb-3 text-[12px] text-ink-soft">Artifacts in Trash are hidden from shared readers. Restore an artifact to make it available again with its current sharing settings.</p>}
+      {artifactsQ.status === 'success' && !selectedGroup && !needle && artifacts.length === 0 && (
+        <div className="mb-6 rounded-lg border border-line bg-panel/40 px-5 py-8 text-center">
+          <p className="text-[13px] font-medium text-ink">No artifacts yet</p>
+          <p className="mt-1 text-[12px] text-ink-faint">
+            Create a document, spreadsheet, or slide deck to author and share across projects.
+          </p>
+        </div>
+      )}
 
       <MainCollectionTemplate
         projection={projection}
@@ -7495,10 +7506,10 @@ function ContextsSection({
             pendingLabel={creationLabel}
           />
         </PageHeader>
-        <SearchBox value={query} onChange={setQuery} placeholder="Search contexts…" mirrorsRailFor="contexts" />
         <CompositePageControls
           section="contexts"
           filter={<SectionFilterMenu section="contexts" placement="page" />}
+          search={<SearchBox inline value={query} onChange={setQuery} placeholder="Search contexts…" mirrorsRailFor="contexts" />}
         />
         {localFolders.available && <LocalFolderStatus />}
         {localGit.available && <LocalGitStatus />}
@@ -7592,13 +7603,13 @@ function McpAccessCard() {
     <div className="space-y-3 py-3.5 text-[13px] leading-relaxed text-ink-soft">
         {localDesktop ? (
           <p>
-            Any device-local MCP client — another Claude, an agent, a script — can drive everything
+            Any device-local MCP client — another agent, editor, or script — can drive everything
             this UI can through the loopback endpoint. No access token is required; browser requests
             remain pinned to this desktop app's exact origin.
           </p>
         ) : (
           <p>
-            Any MCP client — another Claude, an agent, a script — can drive everything this UI can:
+            Any MCP client — another agent, editor, or script — can drive everything this UI can:
             same account, same walls, by construction. Point it at the endpoint and authenticate with
             a minted token.
           </p>
@@ -8249,8 +8260,8 @@ function AgentNestedGroup({
   children: ReactNode
 }) {
   return (
-    <div>
-      <div className={`min-w-0 pb-2 ${LEDGER_RULE_CLASS}`}>
+    <div className="border-l-2 border-line pl-3">
+      <div className="min-w-0 border-b border-line pb-1.5">
         <button onClick={onOpen} className={`text-[13px] font-semibold text-ink ${DOOR_CLASS}`}>
           {title}
         </button>
@@ -12236,11 +12247,10 @@ function ScheduledSection({
     <CompositeResourcePage section="scheduled">
       <PageHeader
         title="Routines"
-        subtitle="Recurring workflows — Claude runs their steps on a cadence and delivers the result."
+        subtitle="Recurring workflows your agents run on a cadence and deliver the result."
       >
         <NewScheduleControl onAdd={addFromTemplate} />
       </PageHeader>
-      <SearchBox value={query} onChange={setQuery} placeholder="Search routines…" mirrorsRailFor="scheduled" />
       <CompositePageControls
         section="scheduled"
         filter={
@@ -12251,6 +12261,7 @@ function ScheduledSection({
             placement="page"
           />
         }
+        search={<SearchBox inline value={query} onChange={setQuery} placeholder="Search routines…" mirrorsRailFor="scheduled" />}
       />
 
       <MainCollectionTemplate
@@ -12260,6 +12271,7 @@ function ScheduledSection({
             task={item.value}
             running={isScheduleRunHeld(item.value.id) || item.value.runs.some((run) => run.status === 'running')}
             mutationHeld={scheduleMutationHeld(item.value.id)}
+            hidePausedPill={routineFilter.groupBy === 'status'}
             onOpen={() => onOpenSchedule(item.value.id)}
             onToggle={() => toggleEnabled(item.value.id)}
             onRunNow={() => runNow(item.value.id)}
@@ -12278,6 +12290,7 @@ function ScheduledRow({
   task,
   running,
   mutationHeld,
+  hidePausedPill,
   onOpen,
   onToggle,
   onRunNow,
@@ -12287,6 +12300,7 @@ function ScheduledRow({
   task: ScheduledTask
   running: boolean
   mutationHeld: boolean
+  hidePausedPill: boolean
   onOpen: () => void
   onToggle: () => void
   onRunNow: () => void
@@ -12336,11 +12350,13 @@ function ScheduledRow({
       </div>
 
       <div className="flex shrink-0 items-center gap-2">
-        {/* In a tight row the pill yields its width to the name column. The
-            labeled state band carries health without a second dot signal. */}
-        <span className="hidden @sm:block">
-          <StatusPill tone={pill.tone} label={pill.label} />
-        </span>
+        {/* In a tight row the pill yields its width to the name column. Avoid
+            repeating "Paused" only when the routine already sits in the Paused group. */}
+        {(running || task.enabled || !hidePausedPill) && (
+          <span className="hidden @sm:block">
+            <StatusPill tone={pill.tone} label={pill.label} />
+          </span>
+        )}
 
         <div className={`flex items-center gap-1 focus-within:opacity-100 ${HOVER_REVEAL}`}>
           {running ? (canStopScheduleRun(task.own) ? <Tooltip label={SCHEDULE_RUN_STOP_SCOPE}>
@@ -14368,23 +14384,29 @@ function SearchBox({
   onChange,
   placeholder,
   mirrorsRailFor,
+  inline = false,
 }: {
   value: string
   onChange: (v: string) => void
   placeholder: string
   mirrorsRailFor?: SectionId
+  inline?: boolean
 }) {
   const input = useRef<HTMLInputElement>(null)
   useCompositeCommand(mirrorsRailFor, 'focus-search', () => input.current?.focus())
   return (
-    <div className="mb-5 flex items-center gap-2.5 rounded-md border border-line bg-surface px-3.5 py-2.5 transition focus-within:border-co">
-      <Search size={17} className="shrink-0 text-ink-faint" />
+    <div
+      className={`${
+        inline ? 'h-9 px-3' : 'mb-5 px-3.5 py-2.5'
+      } flex items-center gap-2 rounded-md border border-line bg-surface transition focus-within:border-co`}
+    >
+      <Search size={15} className="shrink-0 text-ink-faint" />
       <input
         ref={input}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-faint"
+        className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-faint"
       />
     </div>
   )

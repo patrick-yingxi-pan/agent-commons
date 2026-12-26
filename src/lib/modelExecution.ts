@@ -80,6 +80,6 @@ export function composerExecutionState(
   }
   return {
     blocked: false,
-    note: 'Prototype · the model is a local mock, but every turn is a real round-trip through the tool interface.',
+    note: 'Development local mock · tool actions still run real round-trips.',
   }
 }

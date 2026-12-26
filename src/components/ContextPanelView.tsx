@@ -36,6 +36,7 @@ export function ContextPanelView({
   sessionId,
   panel,
   onGone,
+  onClose,
 }: {
   sessionId: string
   panel: PaneContent
@@ -45,6 +46,8 @@ export function ContextPanelView({
    *  closes this pane; hosts without a tree omit it and keep the quiet
    *  placeholder. */
   onGone?: () => void
+  /** Explicit user dismissal from the panel's own close button. */
+  onClose?: () => void
 }) {
   // Ensure the OWNING session's live is loaded (the pane's open recipe — guarded
   // and deduped, so it never stomps a conversation pane already showing it).
@@ -109,6 +112,7 @@ export function ContextPanelView({
 
   const chrome: PaneChrome = {
     embedded: true,
+    onClosePane: onClose,
     footer: (
       <ContextMutationNotice
         state={contextMutation}

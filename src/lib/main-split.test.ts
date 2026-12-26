@@ -352,14 +352,19 @@ test('LIVE PRUNE: deleting a session evicts EVERY pane it hosts — conversation
   assert.equal(prunePanes(untouched, (c) => !hostsSession(c, 'gone-id')), untouched)
 })
 
-test('the focus cue is recession, not decoration (owner directive 2026-07-21)', async () => {
+test('the focus cue is recession plus a quiet top hairline on multi-pane focus', async () => {
   const { join } = await import('node:path')
   const { read, stripComments, ROOT } = await import('../../tests/helpers/source.ts')
   const src = stripComments(read(join(ROOT, 'src/components/MainSplit.tsx')))
   assert.ok(!src.includes('ring-accent'), 'the focused pane wears no accent ring (it read as noise, especially solo)')
   assert.match(
     src,
-    /solo \|\| focused \? 'bg-canvas' : 'bg-sidebar'/,
-    'focused and solo panes sit on the bright canvas; unfocused panes recede to the sidebar tone',
+    /solo \|\| focused \? 'bg-canvas' : 'bg-panel\/60'/,
+    'focused and solo panes sit on the bright canvas; unfocused panes recede visibly off the flush canvas',
+  )
+  assert.match(
+    src,
+    /border-t-2 border-t-co/,
+    'multi-pane focus carries a quiet top focus hairline',
   )
 })

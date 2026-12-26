@@ -66,7 +66,7 @@ export function EscalationPrompt({
           role="dialog"
           aria-label={
             kind === 'workspace'
-              ? 'Cowork in a folder'
+              ? 'Work in a folder'
               : kind === 'project'
                 ? `Create ${projectName} project`
                 : `Connect ${connectorLabel}`
@@ -89,7 +89,7 @@ export function EscalationPrompt({
               icon={<FolderPlus size={16} />}
               title={
                 <>
-                  Claude would like to create the{' '}
+                  This agent would like to create the{' '}
                   <b className="font-semibold text-ink">{projectName}</b> project
                 </>
               }
@@ -112,10 +112,10 @@ export function EscalationPrompt({
                 icon={<Folder size={16} />}
                 title={
                   <>
-                    Claude would like to <b className="font-semibold text-ink">Cowork</b> in a folder
+                    This agent would like to <b className="font-semibold text-ink">work in a folder</b>
                   </>
                 }
-                subtitle="Pick a root folder to work in. Claude reads and writes inside it — nothing outside is touched."
+                subtitle="Pick a root folder to work in. The agent reads and writes inside it — nothing outside is touched."
                 primaryLabel="Choose folder"
                 primaryRef={primaryRef}
                 onDeny={() => setDenied(true)}
@@ -127,11 +127,11 @@ export function EscalationPrompt({
               icon={<Github size={16} />}
               title={
                 <>
-                  Claude would like to connect{' '}
+                  This agent would like to connect{' '}
                   <b className="font-semibold text-ink">{connectorLabel}</b>
                 </>
               }
-              subtitle="Connects the GitHub connector and your repository to this session, so Claude can branch, diff, and run."
+              subtitle="Connects the GitHub connector and your repository to this session, so the agent can branch, diff, and run."
               primaryLabel="Connect"
               primaryRef={primaryRef}
               onDeny={() => setDenied(true)}
@@ -211,7 +211,7 @@ function FolderPicker({
     <div className="px-3.5 py-3">
       <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">
         <FolderOpen size={15} className="text-accent-strong" />
-        Choose a folder to Cowork in
+        Choose a folder to work in
       </div>
       <div className="mt-2 flex flex-col gap-1">
         {rootChoices.map((path, i) => (
@@ -266,10 +266,10 @@ function DeniedView({
         <div className="text-[13px] font-medium leading-snug text-ink">Access denied</div>
         <p className="mt-0.5 text-[12px] leading-relaxed text-ink-faint">
           {kind === 'workspace'
-            ? 'Claude can’t open a workspace without a folder to work in.'
+            ? 'The agent can’t open a workspace without a folder to work in.'
             : kind === 'project'
-              ? `Claude can’t create the ${projectName} project without your approval.`
-              : `Claude can’t connect ${connectorLabel} without your approval.`}{' '}
+              ? `The agent can’t create the ${projectName} project without your approval.`
+              : `The agent can’t connect ${connectorLabel} without your approval.`}{' '}
           The escalation waits here until you grant access.
         </p>
         <div className="mt-2.5 flex items-center justify-end">

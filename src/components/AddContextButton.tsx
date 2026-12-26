@@ -135,7 +135,7 @@ export function AddContextButton({
       ) : (
         <button
           onClick={toggle}
-          className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+          className={`inline-flex h-7 items-center justify-center gap-1 rounded-lg px-2 text-[12px] font-medium transition ${
             open ? 'bg-panel-2 text-ink' : 'text-ink-soft hover:bg-panel-2 hover:text-ink'
           }`}
           title="Add context — files, folders, repos, connectors, MCP servers"
@@ -143,7 +143,8 @@ export function AddContextButton({
           aria-haspopup="dialog"
           aria-expanded={open}
         >
-          <Plus size={18} />
+          <Plus size={15} aria-hidden />
+          <span>Add context</span>
         </button>
       )}
 
@@ -177,7 +178,7 @@ export function AddContextButton({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[13px] font-medium text-ink">{t.label}</span>
-                    <span className="block truncate text-[11px] text-ink-faint">{t.desc}</span>
+                    <span className="block text-[11px] leading-snug text-ink-faint">{t.desc}</span>
                   </span>
                   <ChevronRight size={15} className="shrink-0 text-ink-faint" />
                 </button>

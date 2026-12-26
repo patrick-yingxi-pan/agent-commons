@@ -10,5 +10,5 @@ export const COMPOSER_MODEL_LAYOUT = {
 /** Recovery is task content, not optional chrome. Keep exact identifiers
  * readable even when the model name is an unbroken provider-issued string. */
 export function composerExecutionNoteClass(blocked: boolean): string {
-  return `mt-2 min-w-0 text-center text-[11px] text-ink-faint [overflow-wrap:anywhere]${blocked ? '' : ' short:hidden'}`
+  return `mt-1.5 min-w-0 text-center text-[11px] text-ink-faint [overflow-wrap:anywhere]${blocked ? '' : ' short:hidden'}`
 }

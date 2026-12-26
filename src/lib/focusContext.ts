@@ -45,6 +45,32 @@ export const FOCUS_FLASH_CLASS = 'bg-co-tint ring-1 ring-co/40 [&_.text-ink-fain
  *  has faded. */
 const SCROLL_SETTLE_MS = [0, 60, 160, 320, 640]
 
+/** Intersect the viewport with every clipping/scrolling ancestor vertically so
+ *  elements hidden behind fixed chrome (like the conversation title bar or
+ *  composer) register as clipped instead of falsely "in view". */
+export function isClippedVertically(
+  rect: { top: number; bottom: number },
+  bounds: { top: number; bottom: number },
+): boolean {
+  return rect.bottom <= bounds.top || rect.top >= bounds.bottom
+}
+
+function visibleVerticalBounds(el: HTMLElement): { top: number; bottom: number } {
+  let top = 0
+  let bottom = window.innerHeight
+  let parent = el.parentElement
+  while (parent) {
+    const overflowY = getComputedStyle(parent).overflowY
+    if (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'hidden' || overflowY === 'clip') {
+      const box = parent.getBoundingClientRect()
+      top = Math.max(top, box.top)
+      bottom = Math.min(bottom, box.bottom)
+    }
+    parent = parent.parentElement
+  }
+  return { top, bottom }
+}
+
 /** The ONE focus-flash behavior every notification-door target shares (a work item
  *  row, an agent card): when `active` flips true, run the optional side effect (e.g.
  *  open a thread), scroll the element into view, flash a highlight for
@@ -88,11 +114,11 @@ export function useFocusFlash(
       // bug — a routine's run row read as landed, then dropped 1100px.)
       if (el) {
         const r = el.getBoundingClientRect()
-        // "Landed" means VISIBLE, not fully contained: a target taller than the
-        // viewport can never be contained, so demanding it would re-center on
-        // every tick forever — and re-centering a tall row pushes its lower half
-        // (where a gutter lives) back off-screen.
-        if (r.bottom <= 0 || r.top >= window.innerHeight) {
+        // "Landed" means VISIBLE inside its clipped scroll bounds, not merely
+        // inside [0, window.innerHeight] and not fully contained: a target
+        // clipped behind a 52px title bar or bottom composer is still off-screen,
+        // while a target taller than the scroller is already visible.
+        if (isClippedVertically(r, visibleVerticalBounds(el))) {
           // Smooth for the first move (a visible glide from where you were);
           // instant for corrections, so they don't fight the animation.
           el.scrollIntoView({ block: 'center', behavior: attempt === 0 ? 'smooth' : 'auto' })

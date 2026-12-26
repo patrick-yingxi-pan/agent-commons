@@ -36,7 +36,7 @@ import { ResizeHandle } from './ResizeHandle'
 import { SessionFilterMenu } from './SessionFilterMenu'
 import { ScheduledFilterMenu } from './ScheduledFilterMenu'
 import { RowMenu, projectMenuItems, type RowMenuItem } from './RowMenu'
-import { SECTION_CHILDREN, SECTION_META, SECTION_ORDER, sectionAvailable } from '../lib/sections'
+import { SECTION_CHILDREN, SECTION_GROUPS, SECTION_META, SECTION_ORDER, sectionAvailable } from '../lib/sections'
 import { SECTION_INSTANCE_KEY } from '../lib/subviews'
 import { SECTION_FILTERS } from '../lib/sectionFilter'
 import {
@@ -297,6 +297,15 @@ export function Sidebar({
   const visibleSections = useMemo(
     () => SECTION_ORDER.filter((id) => sectionAvailable(id, { instanceAdmin })),
     [instanceAdmin],
+  )
+  const visibleSectionSet = useMemo(() => new Set(visibleSections), [visibleSections])
+  const visibleGroups = useMemo(
+    () =>
+      SECTION_GROUPS.map((group) => ({
+        ...group,
+        sections: group.sections.filter((id) => visibleSectionSet.has(id)),
+      })).filter((group) => group.sections.length > 0),
+    [visibleSectionSet],
   )
   // Organize pane follows focus. Main focus uses the page registry; a selected
   // rail entry owns its complete subtree; rail focus with no selected entry
@@ -619,7 +628,12 @@ export function Sidebar({
           renderPane={(path, content) => (
             <RailRootScope ancestorKeys={content.root?.ancestors ?? []} rootKey={content.root?.key}>
             <div data-rail-forest>
-              {visibleSections.map((id) => {
+              {visibleGroups.map((group, groupIndex) => (
+                <div key={group.id} data-rail-group={group.id}>
+                  <div className={`px-2 pb-1 ${groupIndex === 0 ? 'pt-1' : 'pt-3'} text-[10px] font-semibold uppercase tracking-wide text-ink-faint`}>
+                    {group.label}
+                  </div>
+                  {group.sections.map((id) => {
           const { label, Icon, beta } = SECTION_META[id]
           const children = SECTION_CHILDREN[id]
           const instanceKey = SECTION_INSTANCE_KEY[id]
@@ -810,7 +824,9 @@ export function Sidebar({
               )}
             </div>
           )
-              })}
+                  })}
+                </div>
+              ))}
             </div>
             </RailRootScope>
           )}

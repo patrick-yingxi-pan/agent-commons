@@ -49,7 +49,7 @@ async function appProviderRead(page: Page) {
 }
 
 function providerTrigger(page: Page) {
-  return page.getByRole('button', { name: /^Model providers — \d+ registered$/u })
+  return page.getByRole('button', { name: /^Environment — \d+ providers?, \d+ hosts? online$/u })
 }
 
 async function expectContained(page: Page, surface: Locator, label: string) {
@@ -100,7 +100,7 @@ test('provider gauge defers its detail body until opened and contains loading th
     const providers = await appProviderRead(page)
     expect(providers.some(provider => provider.id === own.id && provider.label === own.label)).toBe(true)
     const trigger = providerTrigger(page)
-    await expect(trigger).toHaveAccessibleName(`Model providers — ${providers.length} registered`)
+    await expect(trigger).toHaveAccessibleName(new RegExp(`^Environment — ${providers.length} providers?, \\d+ hosts? online$`, 'u'))
     expect(chunkRequests, 'opening the composer does not request the deferred provider body').toBe(0)
     const draft = page.getByRole('textbox', { name: 'Message', exact: true })
     const model = page.getByRole('button', { name: 'Model and effort', exact: true })
@@ -162,7 +162,7 @@ test('failed provider detail import preserves the draft until warned Reload fetc
   const providers = await appProviderRead(page)
   expect(providers.some(provider => provider.id === own.id && provider.label === own.label)).toBe(true)
   const trigger = providerTrigger(page)
-  await expect(trigger).toHaveAccessibleName(`Model providers — ${providers.length} registered`)
+  await expect(trigger).toHaveAccessibleName(new RegExp(`^Environment — ${providers.length} providers?, \\d+ hosts? online$`, 'u'))
   expect(chunkRequests, 'the lazy body is not requested until the gauge is explicitly opened').toBe(0)
   const draft = page.getByRole('textbox', { name: 'Message', exact: true })
   const model = page.getByRole('button', { name: 'Model and effort', exact: true })
@@ -192,7 +192,7 @@ test('failed provider detail import preserves the draft until warned Reload fetc
   await pageReloaded
   await expect(page.getByRole('heading', { name: 'What should we work on?' })).toBeVisible()
   await expect(trigger).toBeVisible()
-  await expect(trigger).toHaveAccessibleName(`Model providers — ${providers.length} registered`)
+  await expect(trigger).toHaveAccessibleName(new RegExp(`^Environment — ${providers.length} providers?, \\d+ hosts? online$`, 'u'))
   await expect(draft).toHaveValue('')
   await expect(model).toHaveText(selectedModel)
   expect(chunkRequests, 'page reload leaves the gauge body unopened').toBe(1)

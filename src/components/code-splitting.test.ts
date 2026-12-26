@@ -33,6 +33,18 @@ test('provider gauge keeps its registry count eager and defers read-only details
   const gauge = stripComments(read(join(ROOT, 'src/components/GaugePopover.tsx')))
   assert.match(gauge, /open &&[\s\S]*ref=\{popRef\}[\s\S]*\{children\}/,
     'the shared eager shell mounts the lazy read-only body only while open')
+
+  const composer = stripComments(read(join(ROOT, 'src/components/Composer.tsx')))
+  assert.match(composer, /<RuntimeStatusControl \/>/,
+    'Composer mounts the unified runtime status popover')
+  const runtime = stripComments(read(join(ROOT, 'src/components/RuntimeStatusControl.tsx')))
+  assert.match(runtime, /const ProvidersControlBody = lazy\(\(\) =>\s*import\('\.\/ProvidersControlBody'\)/)
+  assert.match(runtime, /useDismissable<HTMLDivElement>\(open, \(\) => setOpen\(false\)\)/)
+  assert.match(runtime, /usePopoverShift<HTMLDivElement>\(open\)/)
+  assert.match(runtime, /open && \([\s\S]*ref=\{popRef\}[\s\S]*POPOVER_SURFACE[\s\S]*<DeferredLoadBoundary[\s\S]*<Suspense[\s\S]*<ProvidersControlBody providers=\{providers\}/)
+  assert.doesNotMatch(runtime, /agentCommonsLabels|function ProviderRow|providers\.map/)
+  assert.match(runtime, /data-provider-details-loading[\s\S]*role="status"/)
+  assert.match(runtime, /data-provider-details-error[\s\S]*role="alert"[\s\S]*Copy unsent workspace text before reloading[\s\S]*window\.location\.reload\(\)[\s\S]*Reload provider details/)
 })
 
 test('proposal review loads only for proposal messages and failure grants no decision authority', () => {

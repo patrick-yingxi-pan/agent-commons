@@ -16,6 +16,7 @@
  *  tree but hide every branch outside the focused path, so the focused pane
  *  fills the surface without losing in-flight pane state on a tier hop. */
 import { Component, lazy, Suspense, useCallback, useMemo, useRef, type ReactNode } from 'react'
+import { Columns2, X } from 'lucide-react'
 import { ResizeHandle } from './ResizeHandle'
 import { ConversationPane } from './ConversationPane'
 import { ContextPanelView } from './ContextPanelView'
@@ -78,6 +79,9 @@ export interface MainPaneNav {
    *  projection directly would just be re-projected). Undefined on hosts
    *  without a tree (the overlay dock hides via `focus` already). */
   onPaneSubjectGone?: (path: string, content: MainPaneContent) => void
+  /** Quiet per-pane split/close actions synchronized with the shell toolbar. */
+  onSplitPaneRow?: (path: string) => void
+  onClosePane?: (path: string, content: MainPaneContent) => void
 }
 
 /** The empty BACKGROUND — what shows when the last page closes (the owner's
@@ -265,6 +269,7 @@ function PaneBody({
   onFillPane,
   onReportAt,
   focused,
+  solo,
 }: {
   content: MainPaneContent
   path: string
@@ -275,6 +280,7 @@ function PaneBody({
   onFillPane: (path: string, content: MainPaneContent) => void
   onReportAt: (path: string, at: PaneAt, hist: PaneSeed[], rev: number) => void
   focused: boolean
+  solo: boolean
 }) {
   const fillWith = useCallback(
     (target: MainPaneContent) => onFillPane(path, withBackPush(c, target, nav.sessionLabel)),
@@ -311,47 +317,100 @@ function PaneBody({
     return { loc: top, go: () => onFillPane(path, contentForLoc(top, stack.slice(0, -1))) }
   }, [c, path, onFillPane])
 
+  const paneActions = useMemo(
+    () =>
+      nav.onSplitPaneRow || nav.onClosePane
+        ? {
+            solo,
+            onSplitRow: nav.onSplitPaneRow ? () => nav.onSplitPaneRow!(path) : undefined,
+            onClose: nav.onClosePane ? () => nav.onClosePane!(path, c) : undefined,
+          }
+        : undefined,
+    [nav, path, c, solo],
+  )
+
   const body = c.kind === 'msection' ? (
-    <SectionLoadBoundary
-      key={`${c.id}:${c.sub ?? ''}:${c.seed ? JSON.stringify(c.seed) : ''}:${rev ?? 0}`}
-      section={c.id}
-    >
-      <Suspense fallback={<SectionLoadingState section={c.id} />}>
-        <SectionPane
-          // Keyed on the full seed + the leaf revision so ANY re-route (a rail
-          // facet, a cross-section retarget, a same-section re-click) resets the
-          // pane-local nav cleanly. `at` (the pane's REPORTED live location) is
-          // deliberately NOT in the key — the pane must not remount from
-          // describing itself; a fresh mount initializes from it instead (a
-          // reload restores the pane to the same deep spot). `back` stays out
-          // too: history changes never remount the page carrying them.
-          key={`${c.id}:${c.sub ?? ''}:${c.seed ? JSON.stringify(c.seed) : ''}:${rev ?? 0}`}
-          section={c.id}
-          initialSub={c.at ? (c.at.sub ?? null) : (c.sub ?? null)}
-          initialFocus={c.at ? seedOfAt(c.at) : c.seed}
-          // A RESTORE mount (the reported `at` present — reload or tree restore)
-          // rehydrates the persisted in-section stack too, so the back walk
-          // survives; tier hops keep this instance mounted. A door-seeded mount
-          // starts with an empty local stack.
-          initialStack={c.at ? c.hist : undefined}
-          nav={paneNav}
-          onRetarget={fillWith}
-          // Reports are stamped with the leaf revision this instance rendered
-          // under, so a stale instance's late report can't overwrite a route
-          // that already replaced the leaf (reportPaneAt drops mismatches).
-          onAt={(at, hist) => onReportAt(path, at, hist, rev ?? 0)}
-          backOut={backOut}
-          focused={focused}
-        />
-      </Suspense>
-    </SectionLoadBoundary>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {!solo && paneActions && (
+        <div
+          data-pane-bar
+          className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-line px-3 text-[12px]"
+        >
+          <span
+            title={SECTION_META[c.id].label}
+            className={`truncate font-medium ${focused ? 'text-ink' : 'text-ink-faint'}`}
+          >
+            {SECTION_META[c.id].label}
+          </span>
+          <div className="flex shrink-0 items-center gap-0.5">
+            {paneActions.onSplitRow && (
+              <button
+                type="button"
+                onClick={paneActions.onSplitRow}
+                aria-label={`Split ${SECTION_META[c.id].label} pane right`}
+                title="Split right"
+                className="flex h-7 w-7 items-center justify-center rounded-md text-ink-faint transition hover:bg-panel-2 hover:text-ink"
+              >
+                <Columns2 size={14} />
+              </button>
+            )}
+            {paneActions.onClose && (
+              <button
+                type="button"
+                data-pane-close
+                onClick={paneActions.onClose}
+                aria-label={`Close ${SECTION_META[c.id].label} pane`}
+                title="Close pane"
+                className="flex h-7 w-7 items-center justify-center rounded-md text-ink-faint transition hover:bg-panel-2 hover:text-ink"
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      <SectionLoadBoundary
+        key={`${c.id}:${c.sub ?? ''}:${c.seed ? JSON.stringify(c.seed) : ''}:${rev ?? 0}`}
+        section={c.id}
+      >
+        <Suspense fallback={<SectionLoadingState section={c.id} />}>
+          <SectionPane
+            // Keyed on the full seed + the leaf revision so ANY re-route (a rail
+            // facet, a cross-section retarget, a same-section re-click) resets the
+            // pane-local nav cleanly. `at` (the pane's REPORTED live location) is
+            // deliberately NOT in the key — the pane must not remount from
+            // describing itself; a fresh mount initializes from it instead (a
+            // reload restores the pane to the same deep spot). `back` stays out
+            // too: history changes never remount the page carrying them.
+            key={`${c.id}:${c.sub ?? ''}:${c.seed ? JSON.stringify(c.seed) : ''}:${rev ?? 0}`}
+            section={c.id}
+            initialSub={c.at ? (c.at.sub ?? null) : (c.sub ?? null)}
+            initialFocus={c.at ? seedOfAt(c.at) : c.seed}
+            // A RESTORE mount (the reported `at` present — reload or tree restore)
+            // rehydrates the persisted in-section stack too, so the back walk
+            // survives; tier hops keep this instance mounted. A door-seeded mount
+            // starts with an empty local stack.
+            initialStack={c.at ? c.hist : undefined}
+            nav={paneNav}
+            onRetarget={fillWith}
+            // Reports are stamped with the leaf revision this instance rendered
+            // under, so a stale instance's late report can't overwrite a route
+            // that already replaced the leaf (reportPaneAt drops mismatches).
+            onAt={(at, hist) => onReportAt(path, at, hist, rev ?? 0)}
+            backOut={backOut}
+            focused={focused}
+          />
+        </Suspense>
+      </SectionLoadBoundary>
+    </div>
   ) : c.kind === 'msession' ? (
-    <ConversationPane sessionId={c.id} nav={paneNav} backOut={backOut} />
+    <ConversationPane sessionId={c.id} nav={paneNav} backOut={backOut} paneActions={paneActions} />
   ) : (
     <ContextPanelView
       sessionId={c.sessionId}
       panel={c.panel}
       onGone={nav.onPaneSubjectGone ? () => nav.onPaneSubjectGone!(path, c) : undefined}
+      onClose={nav.onClosePane ? () => nav.onClosePane!(path, c) : undefined}
     />
   )
   // Every pane content resolves the relations nav bridge against ITSELF
@@ -399,8 +458,8 @@ function Branch(props: BranchProps) {
         // focused pane keeps the bright canvas — the inactive-window idiom,
         // quieter than the accent ring it replaces.
         className={`relative flex min-h-0 min-w-0 flex-1 flex-col transition-colors ${
-          solo || focused ? 'bg-canvas' : 'bg-sidebar'
-        }`}
+          solo || focused ? 'bg-canvas' : 'bg-panel/60'
+        } ${!solo && !overlay ? (focused ? 'border-t-2 border-t-co' : 'border-t-2 border-t-transparent') : ''}`}
         data-main-pane={path || 'root'}
         data-focused={focused || undefined}
         onPointerDownCapture={() => onFocusPane(path)}
@@ -410,6 +469,7 @@ function Branch(props: BranchProps) {
           path={path}
           rev={node.rev}
           focused={focused}
+          solo={solo || overlay}
           nav={props.nav}
           onFillPane={props.onFillPane}
           onReportAt={props.onReportAt}
