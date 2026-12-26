@@ -98,19 +98,19 @@
      text = readable copy on tinted chips · tint(-strong) = soft backgrounds. */
   --color-ok: #10b981;
   --color-ok-strong: #059669;
-  --color-ok-text: #047857;
+  --color-ok-text: #065f46;
   --color-ok-tint: #ecfdf5;
   --color-ok-tint-strong: #d1fae5;
 
   --color-warn: #f59e0b;
   --color-warn-strong: #d97706;
-  --color-warn-text: #b45309;
+  --color-warn-text: #92400e;
   --color-warn-tint: #fffbeb;
   --color-warn-tint-strong: #fef3c7;
 
   --color-danger: #ef4444;
   --color-danger-strong: #dc2626;
-  --color-danger-text: #b91c1c;
+  --color-danger-text: #991b1b;
   --color-danger-tint: #fef2f2;
   --color-danger-tint-strong: #fee2e2;
 
@@ -212,19 +212,19 @@
 
   --color-ok: #10b981;
   --color-ok-strong: #34d399;
-  --color-ok-text: #52d6a5;
+  --color-ok-text: #6ee7b7;
   --color-ok-tint: #203329;
   --color-ok-tint-strong: #294237;
 
   --color-warn: #f59e0b;
   --color-warn-strong: #fbbf24;
-  --color-warn-text: #f5c064;
+  --color-warn-text: #fcd34d;
   --color-warn-tint: #3a3122;
   --color-warn-tint-strong: #48402c;
 
   --color-danger: #ef4444;
   --color-danger-strong: #f87171;
-  --color-danger-text: #f09090;
+  --color-danger-text: #fca5a5;
   --color-danger-tint: #3d2727;
   --color-danger-tint-strong: #4a302f;
 

@@ -223,7 +223,7 @@ test('muted ink remains readable on every neutral surface in every palette and m
   assert.deepEqual(failures, [], `muted ink below WCAG AA 4.5:1:\n  ${failures.join('\n  ')}`)
 })
 
-test('semantic and capability text clears AA on its paired tint', () => {
+test('semantic and capability text clears AA on its paired tint and neutral surfaces', () => {
   const pairs = [
     ['--color-added', '--color-added-bg'],
     ['--color-removed', '--color-removed-bg'],
@@ -243,6 +243,15 @@ test('semantic and capability text clears AA on its paired tint', () => {
     for (const [foreground, background] of pairs) {
       const measured = contrast(t[foreground], t[background])
       if (measured < 4.5) failures.push(`${mode} ${foreground} on ${background} = ${measured.toFixed(2)}:1`)
+    }
+  }
+  for (const [palette, mode] of COMBOS) {
+    const t = resolve(palette, mode)
+    for (const foreground of ['--color-ok-text', '--color-warn-text', '--color-danger-text']) {
+      for (const background of ['--color-canvas', '--color-surface', '--color-panel', '--color-panel-2']) {
+        const measured = contrast(t[foreground], t[background])
+        if (measured < 4.5) failures.push(`${palette}/${mode} ${foreground} on ${background} = ${measured.toFixed(2)}:1`)
+      }
     }
   }
   assert.deepEqual(failures, [], `semantic text below WCAG AA 4.5:1:\n  ${failures.join('\n  ')}`)
