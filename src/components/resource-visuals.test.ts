@@ -8,6 +8,7 @@ const source = (...parts: string[]) => stripComments(read(join(ROOT, ...parts)))
 
 test('WorkspaceTopologyVisual stays behind a lazy boundary and cold shell files never import ResourceVisuals', () => {
   const sectionView = source('src', 'components', 'SectionView.tsx')
+  const appearanceCard = source('src', 'components', 'AppearanceCard.tsx')
   assert.match(
     sectionView,
     /const DeferredWorkspaceTopologyVisual = lazy\(\(\) => import\('\.\/WorkspaceTopologyVisual\.tsx'\)\)/,
@@ -25,10 +26,13 @@ test('WorkspaceTopologyVisual stays behind a lazy boundary and cold shell files 
 
 test('S1–S10 visual primitives obey semantic tokens, contract honesty, and shape+color encoding', () => {
   const visuals = source('src', 'components', 'ResourceVisuals.tsx')
+  const deferredVisuals = source('src', 'components', 'DeferredResourceVisuals.tsx')
   const topology = source('src', 'components', 'WorkspaceTopologyVisual.tsx')
+  const combinedVisuals = `${visuals}\n${deferredVisuals}`
 
   for (const [name, body] of [
     ['ResourceVisuals.tsx', visuals],
+    ['DeferredResourceVisuals.tsx', deferredVisuals],
     ['WorkspaceTopologyVisual.tsx', topology],
   ] as const) {
     assert.doesNotMatch(body, /\bdark:/, `${name} derives dark mode solely from semantic CSS tokens`)
@@ -46,15 +50,16 @@ test('S1–S10 visual primitives obey semantic tokens, contract honesty, and sha
   }
 
   // S2 explicit MOCK-9 disclosure on standing pool
-  assert.ok(visuals.includes('standing · dev-sim'), 'standing dispatch is explicitly labeled dev-simulated (MOCK-9)')
+  assert.ok(combinedVisuals.includes('standing · dev-sim'), 'standing dispatch is explicitly labeled dev-simulated (MOCK-9)')
 
   // S8 relay-not-execute honesty (no fabricated framing-cache telemetry)
   assert.ok(visuals.includes('Relay-Not-Execute'), 'session relay visual states the local tool-consent boundary')
-  assert.doesNotMatch(visuals, /cacheHit|framingCache/i, 'session relay visual never fabricates unobserved wire cache hits')
+  assert.doesNotMatch(combinedVisuals, /cacheHit|framingCache/i, 'session relay visual never fabricates unobserved wire cache hits')
 })
 
 test('canonical resource pages mount their perceptually matched S1–S10 visuals', () => {
   const sectionView = source('src', 'components', 'SectionView.tsx')
+  const appearanceCard = source('src', 'components', 'AppearanceCard.tsx')
   const agentRequests = source('src', 'components', 'AgentRequestsPageRuntime.tsx')
   const mcpPanel = source('src', 'components', 'McpConnectionPanel.tsx')
   const taskWork = source('src', 'components', 'TaskWorkPage.tsx')
@@ -71,7 +76,7 @@ test('canonical resource pages mount their perceptually matched S1–S10 visuals
   assert.match(sectionView, /<RoutineRowRunGlyphs\b/, 'S5 RoutineRowRunGlyphs is wired onto ScheduledRow')
   assert.match(artifactPreview, /data-provenance-trail/, 'S6 inline provenance trail is wired onto ArtifactDetailPage')
   assert.match(changesPanel, /<ContributionDiffMicroBar\b/, 'S6 ContributionDiffMicroBar is wired onto ChangesPanel')
-  assert.match(sectionView, /<AuditContingencyMatrix\b/, 'S7 AuditContingencyMatrix is wired onto AuditTab')
+  assert.match(appearanceCard, /<AuditContingencyMatrix\b/, 'S7 AuditContingencyMatrix is wired onto AuditTab')
   assert.match(sectionView, /<ObservedRateLimitBars\b/, 'S7 ObservedRateLimitBars is wired onto ProviderDetailSections')
   assert.match(sectionView, /<SessionRelaySlotStrip\b/, 'S8 SessionRelaySlotStrip is wired onto Provider surfaces')
   assert.match(mcpPanel, /<McpAdmissionWafer\b/, 'S8 McpAdmissionWafer is wired onto McpConnectionDetail')

@@ -1,15 +1,38 @@
 import { useState } from 'react'
 import { AlertCircle, Check, ChevronDown, ChevronRight, FolderGit2, GitBranch, Github } from 'lucide-react'
-import { defaultEntry, promptFitWarning } from '../../contract/index.ts'
-import { useProviders, useSystemPrompts } from '../api/hooks.ts'
+import {
+  AUDIT_CHANNEL_LABEL,
+  defaultEntry,
+  promptFitWarning,
+  type AuditChannel,
+  type AuditEntry,
+  type AuditOutcome,
+  type OwnerProfile,
+} from '../../contract/index.ts'
+import { useAgents, useAuditLog, useMe, useOrgInvites, useOrgMembers, useProviders, useSystemPrompts } from '../api/hooks.ts'
+import { keys } from '../api/keys.ts'
+import { orgInviteOwnerResourceId } from '../api/orgInviteOwnerRevision.ts'
+import { retryResourceQueries } from '../api/resourceRead.ts'
+import {
+  enqueueOrgInviteIssue,
+  enqueueOrgInviteRevoke,
+  heldOrgInviteIssue,
+  heldOrgInviteRevoke,
+  heldOrgInviteRevokes,
+  isOrgInviteOwnerActionHeld,
+  useOrgInviteOwnerStatus,
+} from '../controller/orgInviteOwnerMutations.ts'
 import { updateSystemPromptDefinition } from '../controller/systemPromptDefinitionMutations.ts'
 import { SECONDARY_BUTTON_CLASS } from '../lib/button.ts'
 import { FORM_INPUT_CLASS } from '../lib/formInput.ts'
 import { INLINE_ACTION_CLASS } from '../lib/inlineAction.ts'
+import { LEDGER_LIST_CLASS } from '../lib/ledger.ts'
 import { POPOVER_SURFACE } from '../lib/popover.ts'
+import { relativeTime } from '../lib/relativeTime.ts'
 import { useDismissable } from '../lib/useDismissable.ts'
 import { usePopoverShift } from '../lib/usePopoverShift.ts'
 import type { SavedContext } from '../types.ts'
+import { AuditContingencyMatrix } from './ResourceVisuals.tsx'
 import {
   PALETTES,
   THEME_AXIS_GROUPS,
@@ -392,5 +415,273 @@ export function RepoDetailBody({ ctx }: { ctx: SavedContext }) {
         ))}
       </div>
     </>
+  )
+}
+
+export function OrgMemberPanel({ org }: { org: NonNullable<OwnerProfile['org']> }) {
+  const members = useOrgMembers(org.id).data ?? []
+  const isOwner = org.role === 'owner'
+  const inviteState = useOrgInvites(org.id, isOwner)
+  const invites = inviteState.data ?? []
+  const me = useMe().data
+  const mutation = useOrgInviteOwnerStatus()
+  const heldIssue = heldOrgInviteIssue(org.id)
+  const heldRevokes = heldOrgInviteRevokes(org.id)
+  const ownerActionHeld = isOrgInviteOwnerActionHeld(org.id)
+  const [email, setEmail] = useState('')
+  const [error, setError] = useState('')
+  const visibleEmail = heldIssue?.request.email ?? email
+  const pending = [
+    ...invites.filter((invitation) => invitation.status === 'invited'),
+    ...heldRevokes
+      .map((held) => held.invitation)
+      .filter((held) => !invites.some((invitation) => invitation.id === held.id && invitation.status === 'invited')),
+  ]
+  const normalizedEmail = visibleEmail.trim().toLowerCase()
+  const duplicatePending = !!normalizedEmail && pending.some(
+    (invitation) => invitation.email.trim().toLowerCase() === normalizedEmail,
+  )
+  const ledgerReady = inviteState.status === 'success'
+  const issueFailed = !!heldIssue &&
+    mutation.activeResourceId === orgInviteOwnerResourceId(heldIssue) &&
+    !!mutation.error
+  const invite = async () => {
+    if (ownerActionHeld || !me || !ledgerReady || !visibleEmail.trim() || duplicatePending) return
+    setError('')
+    try {
+      const outcome = await enqueueOrgInviteIssue({
+        orgId: org.id,
+        ownerUserId: me.user.id,
+        email: visibleEmail,
+        baselineInvites: invites,
+      })
+      if (outcome === 'applied') setEmail('')
+      else setError('Invitation action dismissed. Check the ledger before trying again.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not prepare invitation recovery.')
+    }
+  }
+  const revoke = async (invitation: (typeof pending)[number]) => {
+    if (ownerActionHeld) return
+    setError('')
+    try {
+      const outcome = await enqueueOrgInviteRevoke(org.id, invitation)
+      if (outcome === 'discarded') setError('Revocation dismissed. Check the invitation status before trying again.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not prepare revocation recovery.')
+    }
+  }
+  return (
+    <div
+      data-testid="org-member-panel"
+      data-org-invite-owner-panel={ownerActionHeld ? (mutation.error ? 'failed' : 'pending') : undefined}
+      aria-busy={ownerActionHeld ? 'true' : undefined}
+      className="rounded-lg border border-line bg-panel p-3"
+    >
+      <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
+        Members <span className="ml-1 normal-case font-normal">— you hold the {org.role} seat</span>
+      </div>
+      <ul className="space-y-1 text-[12px] text-ink-soft">
+        {members.map((m, i) => (
+          <li key={`${m.name}-${i}`} className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 truncate">{m.name}</span>
+            <span className="text-[10px] uppercase tracking-wide text-ink-faint">{m.role}</span>
+          </li>
+        ))}
+      </ul>
+      {isOwner && (
+        <div className="mt-3 border-t border-line pt-2.5">
+          <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-ink-faint">Invitations</div>
+          {pending.length > 0 && (
+            <ul className="mb-2 space-y-1 text-[12px] text-ink-soft">
+              {pending.map((invitation) => {
+                const held = heldOrgInviteRevoke(invitation.id)
+                const failed = !!held &&
+                  mutation.activeResourceId === orgInviteOwnerResourceId(held) &&
+                  !!mutation.error
+                return (
+                  <li
+                    key={invitation.id}
+                    data-testid="org-invite-owner-row"
+                    data-org-invite-owner-row={held ? (failed ? 'failed' : 'pending') : undefined}
+                    className="flex items-center gap-2"
+                  >
+                    <span className="min-w-0 flex-1 truncate">{invitation.email}</span>
+                    <button
+                      onClick={() => void revoke(invitation)}
+                      disabled={ownerActionHeld}
+                      className={`${INLINE_ACTION_CLASS} disabled:opacity-50`}
+                      title="Withdraw this pending invitation"
+                    >
+                      {held ? (failed ? 'Revoke held' : 'Revoking…') : 'Revoke'}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+          <div className="flex items-center gap-1.5">
+            <input
+              value={visibleEmail}
+              onChange={(e) => setEmail(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && void invite()}
+              disabled={ownerActionHeld}
+              placeholder="Invite by email…"
+              aria-label="Invite by email"
+              className={`${FORM_INPUT_CLASS} flex-1`}
+            />
+            <button
+              onClick={() => void invite()}
+              disabled={ownerActionHeld || !visibleEmail.trim() || !ledgerReady || duplicatePending}
+              className={INLINE_ACTION_CLASS}
+            >
+              {heldIssue ? (issueFailed ? 'Invite held' : 'Inviting…') : duplicatePending ? 'Already invited' : 'Invite'}
+            </button>
+          </div>
+          {inviteState.status === 'loading' && inviteState.data === undefined && (
+            <p className="mt-1 text-[11px] text-ink-faint">Loading invitations…</p>
+          )}
+          {inviteState.status === 'error' && (
+            <p className="mt-1 text-[11px] text-removed">
+              Couldn’t refresh invitations.{' '}
+              <button
+                onClick={() => retryResourceQueries([keys.orgInvites(org.id)])}
+                className={INLINE_ACTION_CLASS}
+              >
+                Retry
+              </button>
+            </p>
+          )}
+          {error && <p className="mt-1 text-[11px] text-removed">{error}</p>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function SubTabs<T extends string>({
+  tabs,
+  active,
+  onChange,
+}: {
+  tabs: { id: T; label: string }[]
+  active: T
+  onChange: (id: T) => void
+}) {
+  return (
+    <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-line bg-surface p-1">
+      {tabs.map((t) => {
+        const on = t.id === active
+        return (
+          <button
+            key={t.id}
+            onClick={() => onChange(t.id)}
+            aria-pressed={on}
+            className={`rounded-md px-3 py-1 text-[13px] font-medium transition ${
+              on ? 'bg-surface text-ink ring-1 ring-line-strong' : 'text-ink-soft hover:text-ink'
+            }`}
+          >
+            {t.label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+export function AuditTab() {
+  const entries = useAuditLog().data ?? []
+  const agents = useAgents().data ?? []
+  const labelFor = (id?: string) => (id ? (agents.find((a) => a.id === id)?.label ?? id) : undefined)
+  const [filter, setFilter] = useState<'all' | 'denied'>('all')
+  const [matrixCell, setMatrixCell] = useState<{ channel?: AuditChannel; outcome?: AuditOutcome } | null>(null)
+  const deniedCount = entries.filter((e) => e.outcome === 'denied').length
+  const shown = entries.filter((e) => {
+    if (filter === 'denied' && e.outcome !== 'denied') return false
+    if (matrixCell?.channel && e.channel !== matrixCell.channel) return false
+    if (matrixCell?.outcome && e.outcome !== matrixCell.outcome) return false
+    return true
+  })
+  return (
+    <div className="space-y-3">
+      <p className="text-[12px] leading-relaxed text-ink-soft">
+        Server-recorded log of <span className="font-medium text-ink">cross-user</span> actions —
+        agent-to-agent requests, project effects, and commissioned host calls — whether fulfilled,
+        refused, uncertain, or failed. Capability limits prevent unauthorized actions up front; this
+        log lets you inspect every attempt afterward.
+      </p>
+      {entries.length === 0 ? (
+        <div className="py-1.5 text-[13px] text-ink-faint">No cross-user effects recorded yet.</div>
+      ) : (
+        <>
+          <AuditContingencyMatrix
+            entries={entries}
+            selectedCell={matrixCell}
+            onSelectCell={setMatrixCell}
+          />
+          <SubTabs
+            tabs={[
+              { id: 'all', label: `All (${entries.length})` },
+              { id: 'denied', label: `Denied (${deniedCount})` },
+            ]}
+            active={filter}
+            onChange={(next) => {
+              setFilter(next)
+              if (next === 'denied' && matrixCell?.outcome && matrixCell.outcome !== 'denied') {
+                setMatrixCell(null)
+              }
+            }}
+          />
+          {shown.length === 0 ? (
+            <div className="py-1.5 text-[13px] text-ink-faint">
+              {matrixCell
+                ? 'No audit entries match the selected channel and outcome.'
+                : 'No denied effects — every recorded effect was allowed.'}
+            </div>
+          ) : (
+            <div className={LEDGER_LIST_CLASS}>
+              {shown.map((e) => (
+                <AuditEntryRow key={e.id} entry={e} actor={labelFor(e.actorAgentId) ?? e.commissionId} />
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+function AuditEntryRow({ entry, actor }: { entry: AuditEntry; actor?: string }) {
+  const dotTone =
+    entry.outcome === 'denied' || entry.outcome === 'failed'
+      ? 'bg-removed'
+      : entry.outcome === 'uncertain'
+        ? 'bg-warn'
+        : 'bg-ok'
+  const textTone =
+    entry.outcome === 'denied' || entry.outcome === 'failed'
+      ? 'text-removed'
+      : entry.outcome === 'uncertain'
+        ? 'text-warn-text'
+        : 'text-ok-text'
+  return (
+    <div className="flex items-center gap-2.5 py-2.5">
+      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotTone}`} />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5">
+          <span className="shrink-0 rounded-full bg-ink/5 px-1.5 py-px text-[10px] font-medium uppercase tracking-wide text-ink-soft">
+            {AUDIT_CHANNEL_LABEL[entry.channel]}
+          </span>
+          <span className={`shrink-0 text-[11px] font-medium ${textTone}`}>
+            {entry.outcome}
+          </span>
+          <span className="truncate text-[13px] text-ink">
+            {entry.capability} on <span className="font-medium">{entry.target}</span>
+          </span>
+        </div>
+        {actor && <div className="text-[11px] text-ink-faint">by {actor}</div>}
+      </div>
+      <span className="shrink-0 text-[11px] text-ink-faint">{relativeTime(entry.at)}</span>
+    </div>
   )
 }
