@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ComponentType } from 'react'
+import { lazy, Suspense, type ComponentType, type ReactNode } from 'react'
 import { Lock, Play } from 'lucide-react'
 import type {
   AttentionLedger,
@@ -246,17 +246,23 @@ export function CoordinationGovernanceStrip({
 /* ── Deferred heavy resource visuals ('resource-visuals' chunk) ───────────── */
 
 const load = () => import('./ResourceVisuals.tsx')
-function defer<K extends keyof typeof RV>(key: K) {
+function defer<K extends keyof typeof RV>(key: K, fallback: ReactNode = null) {
   const Comp = lazy(() => load().then((m) => ({ default: m[key] as unknown as ComponentType<any> })))
-  return ((props: any) => <Suspense fallback={null}><Comp {...props} /></Suspense>) as (typeof RV)[K]
+  return ((props: any) => <Suspense fallback={fallback}><Comp {...props} /></Suspense>) as (typeof RV)[K]
 }
 
 export const RoutineRowRunGlyphs = defer('RoutineRowRunGlyphs')
-export const RoutineFusedTraceBand = defer('RoutineFusedTraceBand')
+export const RoutineFusedTraceBand = defer(
+  'RoutineFusedTraceBand',
+  <div className="mb-6 min-h-[138px] rounded-xl border border-line bg-surface p-3.5" aria-hidden="true" />,
+)
 export const AuthoritySieveAndBulletCard = defer('AuthoritySieveAndBulletCard')
 export const ProvenanceBreadcrumbTrail = defer('ProvenanceBreadcrumbTrail')
 export const ObservedRateLimitBars = defer('ObservedRateLimitBars')
 export const SessionRelaySlotStrip = defer('SessionRelaySlotStrip')
 export const McpAdmissionWafer = defer('McpAdmissionWafer')
 export const A2aImportEdgeBadge = defer('A2aImportEdgeBadge')
-export const ConnectedResourcesEgoStrip = defer('ConnectedResourcesEgoStrip')
+export const ConnectedResourcesEgoStrip = defer(
+  'ConnectedResourcesEgoStrip',
+  <div className="mb-5 min-h-[42px] rounded-xl border border-line bg-surface px-3.5 py-2.5" aria-hidden="true" />,
+)

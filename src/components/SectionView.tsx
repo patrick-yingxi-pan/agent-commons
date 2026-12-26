@@ -8441,12 +8441,6 @@ function AgentCommonsSection({
       <CompositePageControls section="agents" />
       {subview === null ? (
         <>
-          <Suspense fallback={null}>
-            <DeferredWorkspaceTopologyVisual
-              onOpenAgentPage={onOpenAgentPage}
-              onOpenSubview={onOpenSubview}
-            />
-          </Suspense>
           {AGENT_SECTIONS.map((section) => {
             const action = (
               <SectionAction
@@ -8474,6 +8468,14 @@ function AgentCommonsSection({
               </FoldSection>
             )
           })}
+          <div className="mt-6">
+            <Suspense fallback={null}>
+              <DeferredWorkspaceTopologyVisual
+                onOpenAgentPage={onOpenAgentPage}
+                onOpenSubview={onOpenSubview}
+              />
+            </Suspense>
+          </div>
         </>
       ) : (
         <AgentSubviewPage
