@@ -1,9 +1,9 @@
 # F4 · Capability broker & runner protocol
 
 > **Foundation.** How the web server safely brokers effects on hosts it doesn't run —
-> the production form of the runner registry (`server/registry.ts`), the effect journal
-> (`server/journal.ts`), the guardian (`server/guardian.ts`), and the runner runtime
-> (`server/runner-runtime.ts`). Serves spec BROKER-1..5 and promotes the exploration
+> the production form of the runner registry (`server/bridgeRegistry.ts`), the effect journal
+> (`server/bridgeJournal.ts`), the guardian (`server/guardian.ts`), and the runner runtime
+> (`server/bridgeRuntime.ts`). Serves spec BROKER-1..5 and promotes the exploration
 > in [`docs/capability-broker-architecture.md`](../capability-broker-architecture.md)
 > + [`docs/shared-resource-coordination.md`](../shared-resource-coordination.md).
 
@@ -26,7 +26,7 @@ runners dialing in, brokered with **relay** as the default.
 
 - **Enrollment** — a runner is bound to a user/org and registered with a scoped,
   revocable enrollment token (F2 PD12), not user credentials. First enrollment mints a
-  **durable id** (broker-doc D4; already in `contract/agents.ts` — identity persists
+  **durable id** (broker-doc D4; already in `contract/bridges.ts` — identity persists
   across reconnect so "my laptop" stays stable). Runner ids are validated to a safe
   slug (already enforced at `POST /runners`).
 - **Transport** — the runner **dials out** to the broker over an authenticated,
@@ -59,7 +59,7 @@ Idempotent by `commandId` (F3 PD15): a retried invoke replays the recorded effec
 
 ### 2.3 Journal as a durable event log
 
-Each runner's authoritative effect log (`server/journal.ts`) becomes a **durable,
+Each runner's authoritative effect log (`server/bridgeJournal.ts`) becomes a **durable,
 append-only event log in shared storage** (so any API instance can read/project it and
 survive failover). The server projection is a rebuildable cache. The **outbox/sync**
 path (already present: `POST /runners/:id/sync`) lets a runner replay effects it ran

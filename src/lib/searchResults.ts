@@ -47,6 +47,7 @@ export function searchHitDestination(hit: SearchHit): SearchDestination | undefi
     case 'prompt': return { kind: 'section', section: 'agents', id: hit.id, subId: 'prompts' }
     case 'model': return { kind: 'section', section: 'models', id: hit.id }
     case 'context': return { kind: 'section', section: 'contexts', id: hit.id }
+    case 'bridge': return { kind: 'section', section: 'bridges', id: hit.id }
     case 'owner': return { kind: 'section', section: OWNER_SECTION, id: hit.id }
     case 'openWork': return hit.ref ? { kind: 'section', section: 'projects', id: hit.ref, subId: hit.id } : undefined
   }

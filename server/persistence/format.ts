@@ -76,6 +76,7 @@ import type {
 } from '../accounts.ts'
 import type { InitialWorld } from '../initialWorld.ts'
 import { parseMcpConnectionState, type McpConnectionState } from '../mcpConnections.ts'
+import { parseBridgeRegistryState, type BridgeRegistryState } from '../bridgePersistence.ts'
 import { parseMcpActivityAuthorities, validateMcpActivityAuthorities, type McpActivityAuthority } from '../mcpActivityAuthority.ts'
 import { parseAgentOwnership, validateAgentOwnershipJoins, type AgentOwnership } from '../agentOwnership.ts'
 import { parseProxyRequests, validateProxyRequestJoins } from '../proxyRequestRegistry.ts'
@@ -501,6 +502,9 @@ export interface PersistedState {
    * snapshots boot with an empty registry; present malformed state refuses
    * startup rather than silently discarding a connection. */
   mcpConnections?: McpConnectionState
+  /** Durable Layer-1 Bridge definitions, offerings cache, provisions, and
+   * retirement tombstones. Transient liveness stays in BridgeRuntime memory. */
+  bridges?: BridgeRegistryState
   /** Person authority for OAuth-backed MCP activities. Private and never
    * projected into Session/Message wire rows; older non-OAuth snapshots omit it. */
   mcpActivityAuthorities?: McpActivityAuthority[]
@@ -639,6 +643,7 @@ export const SLICE_KIND: Record<keyof PersistedState, SliceKind> = {
   agentProposals: 'mapEntries',
   a2aPeers: 'mapEntries',
   mcpConnections: 'singleton',
+  bridges: 'singleton',
   mcpActivityAuthorities: 'array',
   mcpInputFlows: 'array',
   routineMcp: 'singleton',
@@ -1137,6 +1142,9 @@ export function hasCorePersistedShape(state: PersistedState | null): state is Pe
   }
   if (state?.mcpConnections !== undefined) {
     try { parseMcpConnectionState(state.mcpConnections) } catch { return false }
+  }
+  if (state?.bridges !== undefined) {
+    try { parseBridgeRegistryState(state.bridges) } catch { return false }
   }
   try {
     const authorities = parseMcpActivityAuthorities(state?.mcpActivityAuthorities)

@@ -1,4 +1,4 @@
-import { Bell, Bot, Box, Briefcase, Cable, Clock, Cpu, Mail, MessageSquareText, MessagesSquare, Newspaper, Palette, SendHorizontal, Shapes, Wrench } from 'lucide-react'
+import { Bell, Bot, Box, Briefcase, Cable, Clock, Cpu, Mail, MessageSquareText, MessagesSquare, Network, Newspaper, Palette, SendHorizontal, Shapes, Wrench } from 'lucide-react'
 import type { SectionId } from '../types'
 
 /** The cross-cutting tools in the sidebar nav. One source of truth for the
@@ -34,6 +34,10 @@ export const SECTION_META: Record<
   contexts: {
     label: 'Contexts',
     Icon: Cable,
+  },
+  bridges: {
+    label: 'Bridges',
+    Icon: Network,
   },
   models: {
     label: 'Models',
@@ -121,7 +125,7 @@ export const SECTION_GROUPS: readonly {
   {
     id: 'configure',
     label: 'Configure',
-    sections: ['agents', 'models', 'contexts'],
+    sections: ['agents', 'models', 'contexts', 'bridges'],
   },
   {
     id: 'system',
@@ -146,6 +150,7 @@ export const SECTION_ORDER: SectionId[] = [
   'agents',
   'models',
   'contexts',
+  'bridges',
   'customize',
   'admin',
 ]

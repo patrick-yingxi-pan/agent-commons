@@ -20,6 +20,7 @@ import {
   Children,
   Fragment,
   createContext,
+  lazy,
   useContext,
   useEffect,
   useId,
@@ -35,11 +36,9 @@ import {
   useCommissions,
   useContributions,
   useDiscussions,
-  useMyDiscussions,
   useMyOrgs,
   useOpenSubGoals,
   useOwnerProfile,
-  useProviders,
   useSystemPrompts,
 } from '../api'
 import { useAgentRequests } from '../api/agentRequestList.ts'
@@ -59,7 +58,7 @@ import {
 } from '../lib/sidebar'
 import { RAIL_INSTANCE_CAP, SECTION_INSTANCE_KEY } from '../lib/subviews'
 import { useSectionFilter } from '../lib/useSectionFilter'
-import { groupProjects, listDiscussions, listProjects, listProviders } from '../lib/sectionLists'
+import { groupProjects, listProjects } from '../lib/sectionLists'
 import {
   OWNER_PROFILE_SECTIONS,
   PROJECT_SECTIONS,
@@ -69,9 +68,14 @@ import {
   type ProjectSectionId,
 } from '../lib/compositeSections'
 import { AGENT_SECTIONS, agentSectionForSubview, agentToolLabel } from '../lib/agentStructure'
-import { modelCollectionSections, type CollectionSection } from '../lib/collectionSections'
+import { type CollectionSection } from '../lib/collectionSections'
 import { DeferredContextChildren } from './DeferredContextChildren.tsx'
 import { DeferredArtifactChildren } from './DeferredArtifactChildren.tsx'
+import { DeferredRailChildrenBoundary } from './DeferredRailChildren.tsx'
+
+const LazyProviderChildren = lazy(() => import('./InfraRailChildren.tsx').then((m) => ({ default: m.InfraProviderChildren })))
+const LazyBridgeChildren = lazy(() => import('./InfraRailChildren.tsx').then((m) => ({ default: m.InfraBridgeChildren })))
+const LazyDiscussionChildren = lazy(() => import('./InfraRailChildren.tsx').then((m) => ({ default: m.InfraDiscussionChildren })))
 import { railFoldAffects, type RailFoldSignal } from '../lib/railSplit'
 import {
   capCollectionProjection,
@@ -1142,6 +1146,8 @@ export function SectionInstanceChildren({
       return <ContextChildren foldSignal={foldSignal} {...props} />
     case 'models':
       return <ProviderChildren foldSignal={foldSignal} {...props} />
+    case 'bridges':
+      return <BridgeChildren foldSignal={foldSignal} {...props} />
     case 'discussions':
       return <DiscussionChildren {...props} />
     default:
@@ -1152,17 +1158,19 @@ export function SectionInstanceChildren({
 /** The shared shape of every instance list: order by the section's filter, show
  *  the head, fold the tail into one row. Callers hand it rows already reduced
  *  to (id, label) so this stays free of every entity type. */
+export type InstanceRowsProps = {
+  section: SectionId
+  rows: { id: string; label: string }[]
+  empty: string
+} & InstanceChildProps
+
 function InstanceRows({
   section,
   rows,
   empty,
   activeId,
   onOpenDetail,
-}: {
-  section: SectionId
-  rows: { id: string; label: string }[]
-  empty: string
-} & InstanceChildProps) {
+}: InstanceRowsProps) {
   const key = SECTION_INSTANCE_KEY[section]
   const projection = flatCollectionProjection({
     section,
@@ -1524,7 +1532,14 @@ export function CollectionSectionRows({
     section,
     fallbackLabel: section,
     empty,
-    itemNoun: section === 'models' ? 'provider' : section === 'contexts' ? 'context' : 'artifact',
+    itemNoun:
+      section === 'models'
+        ? 'provider'
+        : section === 'bridges'
+          ? 'bridge'
+          : section === 'contexts'
+            ? 'context'
+            : 'artifact',
     groups: groups.map((group) => ({
       key: group.id,
       label: group.label,
@@ -1553,34 +1568,25 @@ function ContextChildren({ foldSignal, ...props }: InstanceChildProps & { foldSi
 }
 
 function ProviderChildren({ foldSignal, ...props }: InstanceChildProps & { foldSignal?: RailFoldSignal | null }) {
-  const [filter] = useSectionFilter('models')
-  const rows = listProviders(useProviders().data ?? [], filter)
-  const groups = modelCollectionSections(rows).map((group) => ({
-    ...group,
-    items: group.items.map((provider) => ({ id: provider.id, label: provider.label, seed: { providerId: provider.id } })),
-  }))
   return (
-    <CollectionSectionRows
-      section="models"
-      groups={groups}
-      empty="No providers here yet."
-      foldSignal={foldSignal}
-      {...props}
-    />
+    <DeferredRailChildrenBoundary label="models">
+      <LazyProviderChildren renderRows={CollectionSectionRows} foldSignal={foldSignal} {...props} />
+    </DeferredRailChildrenBoundary>
+  )
+}
+
+function BridgeChildren({ foldSignal, ...props }: InstanceChildProps & { foldSignal?: RailFoldSignal | null }) {
+  return (
+    <DeferredRailChildrenBoundary label="bridges">
+      <LazyBridgeChildren renderRows={CollectionSectionRows} foldSignal={foldSignal} {...props} />
+    </DeferredRailChildrenBoundary>
   )
 }
 
 function DiscussionChildren(props: InstanceChildProps) {
-  const [filter] = useSectionFilter('discussions')
-  const rows = listDiscussions(useMyDiscussions().data ?? [], filter)
   return (
-    <InstanceRows
-      section="discussions"
-      // The thread's opening post IS its title — through the shared trimmer, so
-      // the rail can't cut mid-word where the page doesn't (contract/social.ts).
-      rows={rows.map((d) => ({ id: d.id, label: discussionTitle(d.posts[0]?.body, 60) }))}
-      empty="No threads here yet."
-      {...props}
-    />
+    <DeferredRailChildrenBoundary label="discussions">
+      <LazyDiscussionChildren renderRows={InstanceRows} {...props} />
+    </DeferredRailChildrenBoundary>
   )
 }

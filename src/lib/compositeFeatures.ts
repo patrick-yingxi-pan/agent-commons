@@ -28,6 +28,7 @@ export const COMPOSITE_FEATURES: Record<SectionId, CompositeFeatureSpec> = {
   projects: { primaryAction: 'New project', search: 'Search projects', fold: true },
   artifacts: { primaryAction: 'New artifact', search: 'Search artifacts', fold: true },
   contexts: { primaryAction: 'Add context', search: 'Search contexts', fold: true },
+  bridges: { primaryAction: 'Pair bridge', fold: true },
   models: { primaryAction: 'New provider', fold: true },
   agents: { primaryAction: 'New agent', fold: true },
   scheduled: { primaryAction: 'New routine', search: 'Search routines', fold: true },

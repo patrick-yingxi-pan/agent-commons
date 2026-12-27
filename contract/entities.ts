@@ -25,6 +25,7 @@ export type SectionId =
   | 'contexts'
   | 'models'
   | 'agents'
+  | 'bridges'
   | 'scheduled'
   | 'discussions'
   | 'messages'
@@ -59,7 +60,7 @@ export interface Attachment {
   /** An immutable saved Artifact body, governed by the destination
    * conversation's sharing rather than the source's later access or deletion. */
   artifactSnapshot?: import('./artifactSnapshot.ts').ArtifactSnapshot
-  /** Which filesystem source it came from — UI host, a runner, or cloud storage
+  /** Which filesystem source it came from — UI host, a bridge, or cloud storage
    *  (contract/fs.ts). Drives where its content is read from. Absent on legacy /
    *  seeded attachments (no readable source until reattached). */
   source?: import('./fs.ts').FsSource

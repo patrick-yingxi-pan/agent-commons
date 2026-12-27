@@ -31,17 +31,15 @@ test('an unknown commission credits nothing — fail-quiet, never a gate', () =>
   assert.doesNotThrow(() => store.recordContribution('commission-ghost'))
 })
 
-test('a commissioned host invoke credits the Contributor on success (D13)', async () => {
-  // The seeded commission (agent-default on p-insights) admits ~/code/insights-web; a runner
-  // granting the broader ~/code lets the *commission* be the wall and the effect succeed.
-  await call('POST', '/runners', {
-    id: 'runner-rep', label: 'Rep', host: 'h',
+test('a commissioned bridge invoke credits the Contributor on success (D13)', async () => {
+  await call('POST', '/bridges/register', {
+    id: 'bridge-rep', label: 'Rep', host: 'h',
     capabilities: [{ type: 'fs.read', scopes: ['~/code'] }],
   })
   store.attachContext('rep', { id: 'ctx-rep', type: 'folder', label: 'code', scope: '~/code' })
   const before = store.getAgent('agent-default').contributions ?? 0
 
-  const ok = await call('POST', '/runners/runner-rep/invoke', {
+  const ok = await call('POST', '/bridges/bridge-rep/invoke', {
     sessionId: 'rep', contextId: 'ctx-rep', capability: 'fs.read',
     target: '~/code/insights-web/main.ts', commissionId: 'commission-insights-default',
   })
@@ -50,14 +48,14 @@ test('a commissioned host invoke credits the Contributor on success (D13)', asyn
 })
 
 test('a NON-commissioned (legacy single-tenant) invoke credits nobody', async () => {
-  await call('POST', '/runners', {
-    id: 'runner-rep2', label: 'Rep2', host: 'h',
+  await call('POST', '/bridges/register', {
+    id: 'bridge-rep2', label: 'Rep2', host: 'h',
     capabilities: [{ type: 'fs.read', scopes: ['~/code'] }],
   })
   store.attachContext('rep2', { id: 'ctx-rep2', type: 'folder', label: 'code', scope: '~/code' })
   const before = store.getAgent('agent-default').contributions ?? 0
 
-  const ok = await call('POST', '/runners/runner-rep2/invoke', {
+  const ok = await call('POST', '/bridges/bridge-rep2/invoke', {
     sessionId: 'rep2', contextId: 'ctx-rep2', capability: 'fs.read', target: '~/code/insights-web/main.ts',
   })
   assert.equal(ok.status, 200)

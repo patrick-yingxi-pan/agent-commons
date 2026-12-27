@@ -14,16 +14,17 @@ export function registerServedFileSnapshotRoutes(
   denyForeignSession: (req: IncomingMessage, res: ServerResponse, id: string) => boolean,
   accountTransitionSourceMatches: (req: IncomingMessage, res: ServerResponse) => boolean,
 ): void {
-  router.get('/fs/snapshot', ({ res, url }) => {
+  router.get('/fs/snapshot', ({ req, res, url }) => {
     const source = url.searchParams.get('source')
     const path = url.searchParams.get('path')
     if (!source || !path) return sendError(res, 'bad_request', 'source and path are required')
-    const snapshot = store.fsSnapshot(source, path)
+    const tenantId = store.identity(req.headers).tenant.id
+    const snapshot = store.fsSnapshot(source, path, undefined, tenantId)
     if (!snapshot) return sendError(res, 'not_found', 'A complete readable text file of 64 KB or less is unavailable on this source.')
     sendJson(res, snapshot)
   })
 
-  router.get('/fs/folder-snapshot', async ({ res, url }) => {
+  router.get('/fs/folder-snapshot', async ({ req, res, url }) => {
     const source = url.searchParams.get('source')
     const path = url.searchParams.get('path')
     const scopes = url.searchParams.getAll('scope')
@@ -31,13 +32,14 @@ export function registerServedFileSnapshotRoutes(
     if (scopes.length > 1 || (scopes.length === 1 && scopes[0] !== 'flat' && scopes[0] !== 'recursive')) {
       return sendError(res, 'bad_request', 'scope must be flat or recursive; omission means flat.')
     }
+    const tenantId = store.identity(req.headers).tenant.id
     const snapshot = scopes[0] === 'recursive'
-      ? await store.fsFolderSnapshot(source, path, undefined, 'recursive')
-      : await store.fsFolderSnapshot(source, path)
+      ? await store.fsFolderSnapshot(source, path, undefined, 'recursive', tenantId)
+      : await store.fsFolderSnapshot(source, path, undefined, 'flat', tenantId)
     if (!snapshot) return sendError(res, 'not_found', 'A readable folder within the capture limits is unavailable on this source.')
     sendJson(res, snapshot)
   }, { kind: 'product', session: 'tool', query: {
-    source: { type: 'string', description: 'Existing cloud or mapped-runner source identifier.' },
+    source: { type: 'string', description: 'Existing cloud or provisioned-bridge source identifier.' },
     path: { type: 'string', description: 'Exact visible source-relative folder path.' },
     scope: { type: 'string', enum: ['flat', 'recursive'], description: 'Omission or flat captures top-level files only. Recursive explicitly includes visible subfolders within fixed limits; it grants no future reads.' },
   } })

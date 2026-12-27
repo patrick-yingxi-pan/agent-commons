@@ -9,7 +9,7 @@
 
 /** The three cross-user channels an entry can come from. A const array so the store +
  *  UI iterate it and a `never` switch stays exhaustive as channels are added. */
-export const AUDIT_CHANNELS = ['proxy', 'project-effect', 'host-invoke'] as const
+export const AUDIT_CHANNELS = ['proxy', 'project-effect', 'bridge-invoke'] as const
 export type AuditChannel = (typeof AUDIT_CHANNELS)[number]
 
 /** Honest terminal knowledge about the effect — the detective signal. */
@@ -26,7 +26,7 @@ export interface AuditEntry {
   /** The Agent that performed the effect — the proxy's *acting* Agent (B), when known.
    *  Absent on a commission-attributed channel where only the Commission is named. */
   actorAgentId?: string
-  /** The Commission the effect was attributed to (Project-effect / host-invoke), when known. */
+  /** The Commission the effect was attributed to (Project-effect / bridge-invoke), when known. */
   commissionId?: string
   /** The capability / effect type (e.g. `connector.read`, `fs.write`, `mcp.query`). */
   capability: string
@@ -42,7 +42,7 @@ export interface AuditEntry {
 export const AUDIT_CHANNEL_LABEL: Record<AuditChannel, string> = {
   proxy: 'agent-to-agent proxy',
   'project-effect': 'Project effect',
-  'host-invoke': 'host capability',
+  'bridge-invoke': 'bridge capability',
 }
 
 /** A one-line description of an audit entry — the detective watch, in words. Pure, so the

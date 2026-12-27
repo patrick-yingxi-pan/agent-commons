@@ -394,14 +394,14 @@ test('served and UI-host text share one whole-file budget and previews cannot su
     version: 1 as const,
     snapshotId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
     capturedAt: '2026-10-04T12:00:00.000Z',
-    sourceId: 'runner:worker_1',
+    sourceId: 'bridge:worker_1',
     path: 'src/readme.md',
     text: 's'.repeat(64 * 1024),
   }
   const served = file('', {
-    id: 'runner:worker_1::src/readme.md',
+    id: 'bridge:worker_1::src/readme.md',
     label: 'src/readme.md',
-    source: { id: 'runner:worker_1', kind: 'runner', label: 'Worker', runnerId: 'worker_1' },
+    source: { id: 'bridge:worker_1', kind: 'bridge', label: 'Worker', bridgeId: 'worker_1' },
     textSnapshot: snapshot,
   })
   delete served.previewText

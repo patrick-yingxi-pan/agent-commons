@@ -19,15 +19,21 @@ test('collection grouping is one pure projection shared by rail and page', () =>
   const tree = stripComments(read(join(ROOT, 'src', 'components', 'SectionTreeChildren.tsx')))
   const contextRail = stripComments(read(join(ROOT, 'src', 'components', 'ContextChildren.tsx')))
   const artifactRail = stripComments(read(join(ROOT, 'src', 'components', 'ArtifactChildren.tsx')))
-  const rail = `${tree}\n${contextRail}\n${artifactRail}`
+  const infraRail = stripComments(read(join(ROOT, 'src', 'components', 'InfraRailChildren.tsx')))
+  const rail = `${tree}\n${contextRail}\n${artifactRail}\n${infraRail}`
   const contextDoor = stripComments(read(join(ROOT, 'src', 'components', 'DeferredContextChildren.tsx')))
   const artifactDoor = stripComments(read(join(ROOT, 'src', 'components', 'DeferredArtifactChildren.tsx')))
-  const page = stripComments(read(join(ROOT, 'src', 'components', 'SectionView.tsx')))
-  for (const fn of ['artifactCollectionSections', 'contextCollectionSections', 'modelCollectionSections']) {
+  const page = stripComments(
+    read(join(ROOT, 'src', 'components', 'SectionView.tsx')) +
+      '\n' +
+      read(join(ROOT, 'src', 'components', 'BridgesSection.tsx')),
+  )
+  for (const fn of ['artifactCollectionSections', 'contextCollectionSections', 'modelCollectionSections', 'bridgeCollectionSections']) {
     assert.ok(rail.includes(`${fn}(`), `rail calls ${fn}`)
     assert.ok(page.includes(`${fn}(`), `page calls ${fn}`)
   }
-  assert.match(tree, /<CollectionSectionRows/)
+  assert.match(tree, /renderRows=\{CollectionSectionRows\}/)
+  assert.match(infraRail, /<Rows/)
   assert.match(tree, /structuralCollectionProjection\(/, 'the shared rail row template enters the runtime projection')
   assert.match(page, /structuralCollectionProjection\(/, 'page groups enter the shared runtime projection')
   assert.match(tree, /<RailCollectionTemplate/, 'the rail projection owns structural group rendering')
@@ -94,6 +100,9 @@ test('each selected collection section becomes the sole forced-open main-page pr
     assert.match(page, /<CompositeResourcePage section="[^"]+" sectionPage=/, `${name} declares section-page mode`)
     assert.match(page, /collectionSectionId/, `${name} reads the canonical intermediate page id`)
   }
+  const bridgesPage = stripComments(read(join(ROOT, 'src', 'components', 'BridgesSection.tsx')))
+  assert.match(bridgesPage, /<CompositeResourcePage section="bridges" sectionPage=/, 'BridgesSection declares section-page mode')
+  assert.match(bridgesPage, /collectionSectionId/, 'BridgesSection reads the canonical intermediate page id')
   const page = stripComments(read(join(ROOT, 'src', 'components', 'ResourcePage.tsx')))
   assert.match(page, /const effectiveFolded = sectionPage \|\| heldOpen \? false : folded/,
     'selected section pages remain one of the shared primitive’s forced-open states')

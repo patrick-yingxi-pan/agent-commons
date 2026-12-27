@@ -100,8 +100,8 @@ export interface OpsSummary {
   backend: string
   /** True once a shutdown began (readyz would 503). */
   draining: boolean
-  /** Live runner registry, bucketed by status (transient — not persisted). */
-  runnersByStatus: Record<string, number>
+  /** Live Bridge registry, bucketed by status (transient — not persisted). */
+  bridgesByStatus: Record<string, number>
   /** Dispatch runs bucketed by status. */
   dispatchByStatus: Record<string, number>
   /** Model turns bucketed by outcome. */

@@ -54,7 +54,7 @@ test('explicit snapshot reads are uncached and validate exact source, path and w
   assert.equal(urls.length, 2, 'each explicit gesture reads once, with no query-cache reuse')
   assert.ok(urls.every((url) => url.endsWith('/fs/snapshot?source=cloud&path=notes%20%26%20tips.txt')))
   for (const bad of [
-    { ...snapshot, sourceId: 'runner:other' }, { ...snapshot, path: 'other.txt' },
+    { ...snapshot, sourceId: 'bridge:other' }, { ...snapshot, path: 'other.txt' },
     { ...snapshot, text: 'é'.repeat(32_769) }, { ...snapshot, capturedAt: 'yesterday' },
   ]) {
     response = bad
@@ -104,7 +104,7 @@ test('folder snapshot reads are uncached and validate exact source, path, and bo
   await assert.rejects(readFsFolderSnapshot('cloud', '../private'), /requested folder is invalid/)
   assert.equal(urls.length, 2, 'invalid source/path input is rejected before network I/O')
   for (const bad of [
-    { ...snapshot, sourceId: 'runner:other' },
+    { ...snapshot, sourceId: 'bridge:other' },
     { ...snapshot, path: 'docs/other' },
     { ...snapshot, files: [{ name: 'a.md', sizeBytes: 3, snapshot: { text: 'body' } }] },
     { ...snapshot, files: [{ name: 'a.md', sizeBytes: 4, snapshot: { text: 'body' }, extra: true }] },

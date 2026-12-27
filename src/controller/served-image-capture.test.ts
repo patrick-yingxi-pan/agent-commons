@@ -14,15 +14,15 @@ const oneByteRef = { ...ref, originalByteLength: 1 }
 
 test('image capture saves bounded normalized content once and publishes only its asset receipt', async () => {
   const calls: string[] = []
-  const capture = createServedImageCapture('runner:one', 'photos/a.svg', id, {
-    read: async (source, path, limit) => { calls.push('read'); assert.equal(source, 'runner:one'); assert.equal(path, 'photos/a.svg'); assert.equal(limit, 8 * 1024 * 1024); return new Uint8Array([1]) },
+  const capture = createServedImageCapture('bridge:one', 'photos/a.svg', id, {
+    read: async (source, path, limit) => { calls.push('read'); assert.equal(source, 'bridge:one'); assert.equal(path, 'photos/a.svg'); assert.equal(limit, 8 * 1024 * 1024); return new Uint8Array([1]) },
     normalize: async () => { calls.push('normalize'); return image },
     upload: async (value, _signal, original) => { calls.push('upload'); assert.deepEqual(value, image); assert.deepEqual(original, imageOriginal('a.svg', new Uint8Array([1]))); return oneByteRef },
   })
   const saved = await capture()
   assert.deepEqual(await capture(), saved)
   assert.deepEqual(calls, ['read', 'normalize', 'upload'])
-  assert.deepEqual({ ...saved, capturedAt: 'time' }, { version: 1, snapshotId: id, capturedAt: 'time', sourceId: 'runner:one', path: 'photos/a.svg', image: oneByteRef })
+  assert.deepEqual({ ...saved, capturedAt: 'time' }, { version: 1, snapshotId: id, capturedAt: 'time', sourceId: 'bridge:one', path: 'photos/a.svg', image: oneByteRef })
   assert.equal(JSON.stringify(saved).includes(image.data), false)
 })
 

@@ -381,11 +381,11 @@ leans the right way:
 > green.
 
 - **Slice 1 — agent registry, durable identity, test harness. ✅ Built.**
-  `contract/agents.ts` (`Agent`, `CapabilityType`, `AgentCapability`, register /
-  set-capabilities DTOs); `server/registry.ts` (`AgentRegistry` —
+  `contract/bridges.ts` (`Agent`, `CapabilityType`, `AgentCapability`, register /
+  set-capabilities DTOs); `server/bridgeRegistry.ts` (`AgentRegistry` —
   register / heartbeat / setCapabilities / deregister / find / list, durable
   offline identity per D4, ambient `agent.*` events, injectable clock); a
-  co-located agent seeded in native mode (`server/data/runners.ts`); the `/agents`
+  co-located agent seeded in native mode (`server/data/bridges.ts`); the `/agents`
   routes; and the `useAgents` cache hook + `agent.*` event invalidation (keeping
   the frontend-as-cache invariant). Tests: registry (unit), store spine
   (regression), agent routes (integration). *Caught a real bug:* TS parameter
@@ -393,7 +393,7 @@ leans the right way:
   would have broken server boot.
 - **Slice 2 — capability addressing + routing. ✅ Built.**
   `POST /agents/:id/invoke` with a `(capability, target, args)` body. The broker
-  (route) resolves the agent + checks liveness; `server/runner-runtime.ts` — which
+  (route) resolves the agent + checks liveness; `server/bridgeRuntime.ts` — which
   conceptually runs *inside the agent* — enforces the scoped grant (D3:
   `scopeMatches` with path/command boundaries) and fulfils (mock, real-shaped
   output per capability). Error mapping: `not_found` (unknown agent),
@@ -404,7 +404,7 @@ leans the right way:
   (integration: every error path). 35 tests total; verified live (in-scope 200,
   out-of-scope 403).
 - **Slice 3 — system of record (D2). ✅ Built.**
-  `server/journal.ts` — the `AgentJournal`: each agent's authoritative effect log
+  `server/bridgeJournal.ts` — the `AgentJournal`: each agent's authoritative effect log
   with **idempotency** by `commandId` (a retry replays the recorded effect, never
   re-executes), **monotonic per-agent `agentSeq`**, a **projection cursor** +
   `reconcile` (the relay path projects synchronously; emits `agent.effect` as
@@ -413,11 +413,11 @@ leans the right way:
   `invoke` now records + projects idempotently; `GET /agents/:id/effects?since=`
   (read-through log); `POST /agents/:id/sync` (outbox replay → projected delta +
   cursor). UI: `useAgentEffects`, `syncAgentEffects`, `agent.effect` invalidation.
-  Tests: `server/journal.test.ts` (unit: idempotency, ordering, cursor/reconcile,
+  Tests: `server/bridgeJournal.test.ts` (unit: idempotency, ordering, cursor/reconcile,
   merge) + `server/routes/effects.test.ts` (integration). 47 tests total; verified
   live (idempotent retry replays the original effect; sync projects the delta).
 - **Slice 4 — UI surface (the registry, made visible). ✅ Built.**
-  `src/components/HostsControl.tsx` — an ambient "Hosts" control in the composer's
+  `src/components/BridgesControl.tsx` — an ambient "Hosts" control in the composer's
   right group (beside the usage gauge), reading `useAgents()`: an online-count
   pill that opens a popover listing each connected host, its online/offline dot,
   origin, and capability chips (fs read / fs write / terminal / process). It is

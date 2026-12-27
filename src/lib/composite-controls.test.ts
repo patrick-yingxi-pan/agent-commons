@@ -97,7 +97,10 @@ test('only pages with filters or real sections mount composite controls', () => 
 })
 
 test('primary actions and local search are catalogued and projected from both surfaces', () => {
-  const sectionView = stripComments(read(join(ROOT, 'src', 'components', 'SectionView.tsx')))
+  const sectionView =
+    stripComments(read(join(ROOT, 'src', 'components', 'SectionView.tsx'))) +
+    '\n' +
+    stripComments(read(join(ROOT, 'src', 'components', 'BridgesSection.tsx')))
   const sidebar = stripComments(read(join(ROOT, 'src', 'components', 'Sidebar.tsx')))
   const rail = stripComments(read(join(ROOT, 'src', 'components', 'CompositeRailControls.tsx')))
   const action = stripComments(read(join(ROOT, 'src', 'components', 'PageActionButton.tsx')))

@@ -239,7 +239,7 @@ server.listen(PORT, HOST, () => {
     runSchedule: (id, options) => store.runSchedule(id, options),
     recordSkippedScheduleFire: (id, scheduledFor, at) => store.recordSkippedScheduleFire(id, scheduledFor, at),
     setScheduleNextFire: (id, nextFireAt, now) => store.setScheduleNextFire(id, nextFireAt, now),
-    reapStaleRunners: (ttlMs) => store.registry.reapStale(ttlMs),
+    reapStaleBridges: (ttlMs) => store.bridges.reapStale(ttlMs),
   })
   // Graceful shutdown (the dev --watch restart sends SIGTERM): begin draining so the load
   // balancer's /readyz probe fails (stops routing new traffic here), then stop accepting

@@ -1,5 +1,4 @@
 import { Component, lazy, Suspense, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react'
-import { createPortal } from 'react-dom'
 import { isExternalMcpId } from '../../contract/mcpConnections.ts'
 import { DeferredMcpConnectionDetail } from './DeferredMcpConnectionPanel.tsx'
 import { DeferredCadenceEditor } from './DeferredCadenceEditor.tsx'
@@ -9,6 +8,7 @@ import { DeferredWorkItemContributionPanel } from './DeferredWorkItemContributio
 import { DeferredWorkItemMcpProposalPanel } from './DeferredWorkItemMcpProposalPanel.tsx'
 import { DeferredChangesPanel } from './DeferredChangesPanel.tsx'
 import { DeferredProviderDialog, DeferredProviderConnectionDialog } from './DeferredProviderDialogs.tsx'
+import { DeferredLoadBoundary } from './DeferredLoadBoundary.tsx'
 import { AgentRequestsPage, AgentRequestsSummary } from './AgentRequestsPage.tsx'
 import { useContextRegistryProjection } from '../controller/useContextRegistryProjection.ts'
 import { useScheduleDraftCommit } from '../controller/useScheduleDraftCommit.ts'
@@ -63,7 +63,6 @@ import {
   Square,
   SendHorizontal,
   Server,
-  Share2,
   Sparkles,
   SquareKanban,
   ThumbsUp,
@@ -740,6 +739,34 @@ class DelegationPanelBoundary extends Component<{ children: ReactNode }, { faile
 }
 
 const TaskPartnersPage = lazy(() => import('./TaskPartnersPage'))
+const BridgesSection = lazy(() => import('./BridgesSection.tsx').then((module) => ({ default: module.BridgesSection })))
+const A2aCardDialog = lazy(() => import('./A2aCardDialog.tsx').then((module) => ({ default: module.A2aCardDialog })))
+
+function BridgeProvenanceDoor({
+  bridge,
+  onNavigate,
+}: {
+  bridge: { id: string; label: string; status: 'online' | 'offline' }
+  onNavigate: (id: string) => void
+}) {
+  return (
+    <button
+      type="button"
+      data-bridge-provenance={bridge.id}
+      onClick={(e) => {
+        e.stopPropagation()
+        onNavigate(bridge.id)
+      }}
+      className={`inline-flex min-h-6 min-w-6 shrink-0 items-center gap-1 rounded px-1 text-[11px] text-ink-soft hover:text-ink ${STANDING_DOOR_CLASS}`}
+    >
+      <span
+        aria-hidden="true"
+        className={`inline-block h-1.5 w-1.5 rounded-full ${bridge.status === 'online' ? 'bg-ok' : 'bg-ink-faint'}`}
+      />
+      via {bridge.label}
+    </button>
+  )
+}
 const TaskWorkList = lazy(() => import('./TaskWorkPage').then(module => ({default: module.TaskWorkList})))
 const TaskWorkDetail = lazy(() => import('./TaskWorkPage').then(module => ({default: module.TaskWorkDetail})))
 
@@ -780,6 +807,7 @@ export function SectionView({
   focusArtifactRevision = null,
   focusArtifactMatch = null,
   focusProviderId = null,
+  focusBridgeId = null,
   railProjectionActive = false,
   onOpenAgentPage,
   onOpenRequest,
@@ -862,6 +890,8 @@ export function SectionView({
   focusArtifactMatch?: string | null
   /** A provider expanded in the Models list (UI-19); null = the plain list. */
   focusProviderId?: string | null
+  /** A Layer-1 Bridge open on its canonical page (`/bridges/:id`); null = overview. */
+  focusBridgeId?: string | null
   /** True only for the focused split pane. Rail commands must never be
    * consumed by a second pane that happens to show the same section. */
   railProjectionActive?: boolean
@@ -905,6 +935,25 @@ export function SectionView({
       />
     ) : section === 'contexts' ? (
       <ContextsSection collectionSectionId={focusCollectionSectionId} contextId={focusContextId} onBack={onBack} backTo={backTo} />
+    ) : section === 'bridges' ? (
+      <DeferredLoadBoundary
+        fallback={
+          <InlineOperationStatus
+            tone="alert"
+            message="Couldn’t load Bridges. Copy unsent drafts before reloading."
+            action={{ label: 'Reload app', onClick: () => window.location.reload() }}
+          />
+        }
+      >
+        <Suspense fallback={<p role="status">Loading bridges…</p>}>
+          <BridgesSection
+            collectionSectionId={focusCollectionSectionId}
+            bridgeId={focusBridgeId}
+            onBack={onBack}
+            backTo={backTo}
+          />
+        </Suspense>
+      </DeferredLoadBoundary>
     ) : section === 'models' ? (
       <ModelsSection collectionSectionId={focusCollectionSectionId} providerId={focusProviderId} onBack={onBack} backTo={backTo} />
     ) : section === 'agents' ? (
@@ -7752,6 +7801,7 @@ function ContextRow({
   mutationHeld: boolean
   onRemove: () => void
 }) {
+  const rel = useRelations()
   const Icon = contextIcon(ctx)
   const connected = ctx.status === 'connected'
 
@@ -7789,6 +7839,7 @@ function ContextRow({
                 {ctx.origin === 'local' ? 'Local' : 'GitHub'}
               </span>
             )}
+            {ctx.bridge && <BridgeProvenanceDoor bridge={ctx.bridge} onNavigate={(id) => rel.navigate('bridges', id)} />}
           </div>
           <div className="truncate text-[12px] text-ink-faint">{ctx.detail}</div>
         </div>
@@ -7818,27 +7869,31 @@ function ContextRow({
 
         {/* Hover-revealed actions — same idiom as the panel's per-folder delete. */}
         {!isExternalMcpId(ctx.id) && <div className={`flex items-center gap-1 focus-within:opacity-100 ${HOVER_REVEAL}`}>
-          {ctx.kind !== 'repo' && (
-            <Tooltip label={connected ? 'Disconnect' : 'Connect'}>
+          {!ctx.bridge && (
+            <>
+              {ctx.kind !== 'repo' && (
+                <Tooltip label={connected ? 'Disconnect' : 'Connect'}>
+                  <button
+                    onClick={onToggle}
+                    disabled={mutationHeld}
+                    aria-label={connected ? `Disconnect ${ctx.label}` : `Connect ${ctx.label}`}
+                    className="flex h-7 w-7 items-center justify-center rounded-md text-ink-faint transition hover:bg-panel-2 hover:text-ink disabled:cursor-wait disabled:opacity-50"
+                  >
+                    {connected ? <Unplug size={14} /> : <Plug size={14} />}
+                  </button>
+                </Tooltip>
+              )}
               <button
-                onClick={onToggle}
+                onClick={onRemove}
                 disabled={mutationHeld}
-                aria-label={connected ? `Disconnect ${ctx.label}` : `Connect ${ctx.label}`}
-                className="flex h-7 w-7 items-center justify-center rounded-md text-ink-faint transition hover:bg-panel-2 hover:text-ink disabled:cursor-wait disabled:opacity-50"
+                title="Remove from contexts"
+                aria-label={`Remove ${ctx.label} from contexts`}
+                className="flex h-7 w-7 items-center justify-center rounded-md text-ink-faint transition hover:bg-removed-bg hover:text-removed disabled:cursor-wait disabled:opacity-50"
               >
-                {connected ? <Unplug size={14} /> : <Plug size={14} />}
+                <Trash2 size={14} />
               </button>
-            </Tooltip>
+            </>
           )}
-          <button
-            onClick={onRemove}
-            disabled={mutationHeld}
-            title="Remove from contexts"
-            aria-label={`Remove ${ctx.label} from contexts`}
-            className="flex h-7 w-7 items-center justify-center rounded-md text-ink-faint transition hover:bg-removed-bg hover:text-removed disabled:cursor-wait disabled:opacity-50"
-          >
-            <Trash2 size={14} />
-          </button>
         </div>}
       </div>
     </div>
@@ -7865,6 +7920,7 @@ function ContextDetail({
   onRemove: () => void
 }) {
   useRecordView('context', ctx.id)
+  const rel = useRelations()
   const Icon = contextIcon(ctx)
   const isRepo = ctx.kind === 'repo'
   const connected = ctx.status === 'connected'
@@ -7902,24 +7958,36 @@ function ContextDetail({
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          {!isRepo && (
+          {ctx.bridge ? (
             <button
-              onClick={onToggle}
-              disabled={mutationHeld}
-              className="flex items-center gap-1.5 rounded-md border border-line-strong bg-surface px-3 py-1.5 text-[13px] font-medium text-ink transition hover:border-accent disabled:cursor-wait disabled:opacity-50"
+              type="button"
+              onClick={() => rel.navigate('bridges', ctx.bridge!.id)}
+              className="flex items-center gap-1.5 rounded-md border border-line-strong bg-surface px-3 py-1.5 text-[13px] font-medium text-ink transition hover:border-accent"
             >
-              {connected ? <Unplug size={14} /> : <Plug size={14} />}
-              {connected ? 'Disconnect' : 'Connect'}
+              Manage on {ctx.bridge.label}
             </button>
+          ) : (
+            <>
+              {!isRepo && (
+                <button
+                  onClick={onToggle}
+                  disabled={mutationHeld}
+                  className="flex items-center gap-1.5 rounded-md border border-line-strong bg-surface px-3 py-1.5 text-[13px] font-medium text-ink transition hover:border-accent disabled:cursor-wait disabled:opacity-50"
+                >
+                  {connected ? <Unplug size={14} /> : <Plug size={14} />}
+                  {connected ? 'Disconnect' : 'Connect'}
+                </button>
+              )}
+              <button
+                onClick={onRemove}
+                disabled={mutationHeld}
+                className="flex items-center gap-1.5 rounded-md border border-line px-3 py-1.5 text-[13px] font-medium text-ink-soft transition hover:border-removed hover:bg-removed-bg hover:text-removed disabled:cursor-wait disabled:opacity-50"
+              >
+                <Trash2 size={14} />
+                Remove
+              </button>
+            </>
           )}
-          <button
-            onClick={onRemove}
-            disabled={mutationHeld}
-            className="flex items-center gap-1.5 rounded-md border border-line px-3 py-1.5 text-[13px] font-medium text-ink-soft transition hover:border-removed hover:bg-removed-bg hover:text-removed disabled:cursor-wait disabled:opacity-50"
-          >
-            <Trash2 size={14} />
-            Remove
-          </button>
         </div>
       </header>
 
@@ -9141,9 +9209,18 @@ function ProviderDetailPage({
  * provider page — repeating them here made the index a stack of configuration
  * cards rather than a list someone could scan. */
 function ProviderRow({ provider, onOpen }: { provider: ModelProvider; onOpen: () => void }) {
+  const rel = useRelations()
   const isSession = provider.kind === 'session'
   const modelCount = provider.models?.length ?? 0
-  const descriptor = isSession ? 'Session relay' : provider.modelFamily
+  const baseDescriptor = isSession ? 'Session relay' : provider.modelFamily
+  const descriptor = provider.bridge ? (
+    <>
+      {baseDescriptor} ·{' '}
+      <BridgeProvenanceDoor bridge={provider.bridge} onNavigate={(id) => rel.navigate('bridges', id)} />
+    </>
+  ) : (
+    baseDescriptor
+  )
   const meta = isSession
     ? provider.online
       ? 'connected'
@@ -9180,6 +9257,7 @@ function ProviderDetailSections({
   deleting: boolean
 }) {
   const [error, setError] = useState<string | null>(null)
+  const rel = useRelations()
   const me = useMe().data
   useProviderDefinitionMutationStatus()
   useProviderDeletionStatus()
@@ -9188,7 +9266,7 @@ function ProviderDetailSections({
   const rotation = useProviderSecretRotationStatus()
   const [confirmingRemoval, setConfirmingRemoval] = useState(false)
   const isSession = provider.kind === 'session'
-  const manageable = provider.tenantId !== undefined
+  const manageable = provider.tenantId !== undefined && !provider.bridge
   const mutationHeld = deleting || isProviderDefinitionHeld(provider.id) || isProviderConnectionHeld(provider.id)
   const controlsHeld = mutationHeld
   const requestRemoval = () => {
@@ -9272,6 +9350,11 @@ function ProviderDetailSections({
       </div>
       <p className="mt-2 text-[12px] text-ink-soft">Grants {authorityLabel(provider.authority)}</p>
       <p className="mt-0.5 text-[12px] text-ink-faint">{providerPlanLabel(provider)}</p>
+      {provider.bridge && (
+        <div className="mt-1.5">
+          <BridgeProvenanceDoor bridge={provider.bridge} onNavigate={(id) => rel.navigate('bridges', id)} />
+        </div>
+      )}
       {!isSession && provider.replyOutputTokens !== undefined && (
         <p data-provider-reply-output-limit className="mt-1 text-[11px] text-ink-faint">
           Reply output limit: {provider.replyOutputTokens.toLocaleString()} tokens per model call.
@@ -9418,268 +9501,6 @@ function ProviderDetailSections({
     </>
   )
 }
-
-/** ── The A2A Agent Card viewer (D20) ─────────────────────────────────────────
- *  A published Agent's (or an imported peer's) machine-readable front door,
- *  *presented* — not dumped. Clicking "A2A card" used to navigate the browser to the
- *  raw JSON endpoint; this fetches the card and lays it out instead: the endpoint URL
- *  (the artifact you hand a foreign agent framework) with Copy front-and-centre, a
- *  legible summary (identity · protocol · capabilities · skills · auth), and the raw
- *  JSON with its own Copy plus an "Open raw" escape hatch. It is a read-only viewer
- *  with copy affordances, so it mirrors RelaySecretPanel's shell — not the FormDialog
- *  form shell. The fetch is client-side: a same-origin card loads; a foreign
- *  `importedFrom` card that blocks cross-origin reads degrades honestly to the URL +
- *  Copy + Open-raw (never the surprise raw tab the old link produced). */
-const CARD_FACT_CLASS = 'rounded-md bg-panel-2 px-1.5 py-0.5 text-[11px] text-ink-soft'
-const CARD_LABEL_CLASS = 'mb-1 text-[11px] font-medium uppercase tracking-wide text-ink-faint'
-
-/** A boolean capability as a labelled ✓/✗ — present even when off, because "no
- *  streaming" is information a foreign framework acts on, not a nothing to omit. */
-function CapabilityFact({ label, on }: { label: string; on: boolean }) {
-  return (
-    <span className="inline-flex items-center gap-1">
-      {on ? (
-        <Check size={12} className="text-ok-strong" />
-      ) : (
-        <MinusCircle size={12} className="text-ink-faint" />
-      )}
-      <span className={on ? 'text-ink' : 'text-ink-faint'}>{label}</span>
-    </span>
-  )
-}
-
-function A2aCardDialog({
-  url,
-  load,
-  title = 'A2A Agent Card',
-  onClose,
-}: {
-  /** The absolute card endpoint (ours: a2aAgentCardUrl(id); a peer's: importedFrom.url). */
-  url: string
-  load: (signal: AbortSignal) => Promise<unknown>
-  title?: string
-  onClose: () => void
-}) {
-  const [card, setCard] = useState<A2aAgentCard | null>(null)
-  const [state, setState] = useState<'loading' | 'loaded' | 'error'>('loading')
-  const dialogRef = useRef<HTMLDivElement>(null)
-  useFocusTrap(dialogRef, onClose)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    let live = true
-    setState('loading')
-    setCard(null)
-    load(controller.signal)
-      .then((data) => {
-        if (!live) return
-        // The card may come from an untrusted foreign instance — a non-object, an
-        // array, or a shape missing fields is possible. Accept only a plain object;
-        // every field is then guarded at render (render what's present, tolerate the rest).
-        if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('not a card')
-        setCard(data as A2aAgentCard)
-        setState('loaded')
-      })
-      .catch(() => {
-        if (live) setState('error')
-      })
-    return () => {
-      live = false
-      controller.abort()
-    }
-  }, [load, url])
-
-  const rawJson = card ? JSON.stringify(card, null, 2) : ''
-  // A foreign card's `skills` array may hold non-objects (`[null]`, strings) — the
-  // render dereferences `s.id`/`s.name`, so drop any element that isn't an object
-  // (the "every field guarded at render" promise, extended to the elements).
-  const skills = (Array.isArray(card?.skills) ? card!.skills : []).filter(
-    (s): s is NonNullable<typeof s> => !!s && typeof s === 'object',
-  )
-  const schemes =
-    card?.securitySchemes && typeof card.securitySchemes === 'object' ? Object.entries(card.securitySchemes) : []
-  const modes = card
-    ? [
-        ...(Array.isArray(card.defaultInputModes) ? card.defaultInputModes : []).map((m) => `in: ${m}`),
-        ...(Array.isArray(card.defaultOutputModes) ? card.defaultOutputModes : []).map((m) => `out: ${m}`),
-      ]
-    : []
-
-  return createPortal(
-    <div
-      className="fixed inset-0 z-50 flex justify-center px-4 pt-[10dvh]"
-      // Portals keep REACT ancestry: this viewer may be opened from a whole-card
-      // door, so a click inside the dialog must not bubble back through that card
-      // and navigate away. The scrim owns dismissal on mouse-down below.
-      onClick={(event) => event.stopPropagation()}
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-    >
-      <div
-        className={`${SCRIM_CLASS} backdrop-blur-[1px]`}
-        aria-hidden
-        onMouseDown={onClose}
-      />
-      <div
-        ref={dialogRef}
-        className={`relative flex max-h-[80dvh] w-[560px] max-w-full flex-col ${DIALOG_SURFACE_CLASS}`}
-      >
-        <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-          <div className="flex items-center gap-2">
-            <Share2 size={18} className="text-ink-soft" />
-            <span className="text-[15px] font-semibold text-ink">{title}</span>
-          </div>
-          <button
-            onClick={onClose}
-            title="Close"
-            aria-label="Close"
-            className="-mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-faint transition hover:bg-panel-2 hover:text-ink"
-          >
-            <X size={16} />
-          </button>
-        </div>
-
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5" aria-live="polite">
-          {/* The endpoint URL is the point of the whole surface — the string you hand a
-              foreign framework — so it leads, with Copy as the primary action. */}
-          <div>
-            <p className={CARD_LABEL_CLASS}>Card URL — hand this to a foreign agent framework</p>
-            <div className="flex items-center gap-2 rounded-lg border border-line bg-panel px-3 py-2">
-              <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[12px] text-ink">{url}</code>
-              <CopyButton text={url} label="Copy" ariaLabel="Copy card URL" />
-            </div>
-          </div>
-
-          {state === 'loading' && (
-            <div className="flex items-center gap-2 py-6 text-[13px] text-ink-faint">
-              <Spinner size={15} /> Loading the card…
-            </div>
-          )}
-
-          {state === 'error' && (
-            <div className="rounded-lg border border-line bg-panel-2 px-3 py-2.5 text-[12px] leading-relaxed text-ink-soft">
-              Couldn’t read the card from here — a foreign instance may be unreachable or block cross-origin
-              reads. Copy the URL above to hand it on, or{' '}
-              <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-medium text-accent hover:underline">
-                open it raw <ExternalLink size={11} />
-              </a>
-              .
-            </div>
-          )}
-
-          {state === 'loaded' && card && (
-            <>
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                  <span className="text-[15px] font-semibold text-ink">{card.name}</span>
-                  {card.version && <span className="text-[12px] text-ink-faint">v{card.version}</span>}
-                </div>
-                {card.provider?.organization && <p className="text-[12px] text-ink-faint">by {card.provider.organization}</p>}
-                {card.description && <p className="text-[12px] leading-relaxed text-ink-soft">{card.description}</p>}
-              </div>
-
-              <div className="flex flex-wrap gap-1.5">
-                {card.protocolVersion && <span className={CARD_FACT_CLASS}>A2A {card.protocolVersion}</span>}
-                {card.preferredTransport && <span className={CARD_FACT_CLASS}>{card.preferredTransport}</span>}
-                {modes.map((m) => (
-                  <span key={m} className={CARD_FACT_CLASS}>
-                    {m}
-                  </span>
-                ))}
-              </div>
-
-              {/* Capabilities shown explicitly (✓/✗), not silently omitted when false —
-                  "no streaming" is a fact a foreign framework needs, not an absence. */}
-              {card.capabilities && (
-                <div>
-                  <p className={CARD_LABEL_CLASS}>Capabilities</p>
-                  <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[12px] text-ink-soft">
-                    <CapabilityFact label="Streaming" on={card.capabilities.streaming === true} />
-                    <CapabilityFact label="Push notifications" on={card.capabilities.pushNotifications === true} />
-                  </div>
-                </div>
-              )}
-
-              {skills.length > 0 && (
-                <div>
-                  <p className={CARD_LABEL_CLASS}>Skills ({skills.length})</p>
-                  <ul className="space-y-1.5">
-                    {skills.map((s) => (
-                      <li key={s.id} className="rounded-lg border border-line bg-panel-2 px-2.5 py-1.5">
-                        <div className="text-[12px] font-medium text-ink">{s.name || s.id}</div>
-                        {s.description && <div className="text-[11px] leading-snug text-ink-soft">{s.description}</div>}
-                        {Array.isArray(s.tags) && s.tags.length > 0 && (
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            {s.tags.map((t) => (
-                              <span key={t} className="rounded bg-panel px-1 py-px text-[10px] text-ink-faint">
-                                {t}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              <div>
-                <p className={CARD_LABEL_CLASS}>Authentication</p>
-                {schemes.length > 0 ? (
-                  <div className="space-y-0.5">
-                    {schemes.map(([name, s]) => (
-                      <p key={name} className="text-[12px] text-ink-soft">
-                        <span className="font-medium text-ink">{name}</span>
-                        {s && [s.type, s.scheme].filter(Boolean).length > 0
-                          ? ` — ${[s.type, s.scheme].filter(Boolean).join(' ')}`
-                          : ''}
-                        {card.security ? ' · required' : ' · optional'}
-                      </p>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-[12px] text-ink-soft">Open — no authentication advertised.</p>
-                )}
-              </div>
-
-              <div>
-                <div className="mb-1 flex items-center justify-between gap-2">
-                  <p className={`${CARD_LABEL_CLASS} mb-0`}>Raw card (JSON)</p>
-                  <div className="flex items-center gap-3">
-                    <a
-                      href={url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] text-ink-faint transition hover:text-ink"
-                    >
-                      <ExternalLink size={11} /> Open raw
-                    </a>
-                    <CopyButton text={rawJson} label="Copy JSON" ariaLabel="Copy raw card JSON" />
-                  </div>
-                </div>
-                <pre className="max-h-52 overflow-auto rounded-lg border border-line bg-panel p-3 font-mono text-[11px] leading-relaxed text-ink-soft">
-                  {rawJson}
-                </pre>
-              </div>
-            </>
-          )}
-        </div>
-
-        <div className="flex shrink-0 items-center justify-end border-t border-line bg-panel px-5 py-3">
-          <button
-            onClick={onClose}
-            className={`${SOFT_BUTTON_CLASS} px-3.5 py-1.5 text-[13px] `}
-          >
-            Done
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
-  )
-}
-
 
 /** System prompts (D10) — the reusable, target-family-tagged prompts an Agent starts
  *  from. Each shows its target family and a downgrade warning when it wouldn't fit the
@@ -11073,12 +10894,24 @@ function AgentPublicPage({
         {error && <p className="text-[12px] text-removed">{error}</p>}
       {editing && ownedAgent && <AgentDialog agent={ownedAgent} onClose={() => setEditing(false)} />}
       {cardModal && (
-        <A2aCardDialog
-          url={cardModal.url}
-          load={cardModal.load}
-          title={cardModal.title}
-          onClose={() => setCardModal(null)}
-        />
+        <DeferredLoadBoundary
+          fallback={
+            <InlineOperationStatus
+              tone="alert"
+              message="Couldn’t load the A2A card dialog."
+              action={{ label: 'Dismiss', onClick: () => setCardModal(null) }}
+            />
+          }
+        >
+          <Suspense fallback={null}>
+            <A2aCardDialog
+              url={cardModal.url}
+              load={cardModal.load}
+              title={cardModal.title}
+              onClose={() => setCardModal(null)}
+            />
+          </Suspense>
+        </DeferredLoadBoundary>
       )}
       {(proposing || proposalCreationHeld) && !own && !builtIn && (
         <ProposeChangeDialog
@@ -11937,7 +11770,7 @@ function AdminOpsPanel() {
     { label: 'Backend', value: ops.backend },
     { label: 'Uptime', value: uptime },
     { label: 'Store epoch', value: String(ops.epoch) },
-    { label: 'Runners', value: counts(ops.runnersByStatus) },
+    { label: 'Bridges', value: counts(ops.bridgesByStatus) },
     { label: 'Dispatch runs', value: counts(ops.dispatchByStatus) },
     { label: 'Model turns', value: counts(ops.turnsByOutcome) },
     { label: 'Requests', value: counts(ops.requestsByMethod) },

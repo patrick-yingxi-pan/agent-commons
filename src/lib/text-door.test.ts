@@ -67,7 +67,7 @@ test('no file under src/ re-hardcodes a door cue', () => {
  *  far too narrow to clear a file. */
 const MARKER_WINDOW = 3
 const NON_DOORS: Record<string, string[]> = {
-  'src/components/SectionView.tsx': [
+  'src/components/A2aCardDialog.tsx': [
     // Leaving the app is a different promise from opening a page in it — and these
     // say so in `text-accent`. Structurally distinct too: anchors, not buttons.
     '<a ',

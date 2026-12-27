@@ -19,7 +19,7 @@ then the connector source and the relevant relay route/store context.
 | CONNECTOR-A1 | architecture | The served connector and checked-in source are one self-contained Node program. | [`relay-connector.ts`](relay-connector.ts) · [`server/routes/index.ts`](../server/routes/index.ts) | [`server/routes/connector-serve.test.ts`](../server/routes/connector-serve.test.ts) | refines ROOT-A2 |
 | CONNECTOR-D1 | data-access | Relay onboarding, serving, freshness, and delegation use the authenticated mailbox protocol. | [`relay-connector.ts`](relay-connector.ts) · [`server/relay.ts`](../server/relay.ts) | [`server/relay.test.ts`](../server/relay.test.ts) · [`server/routes/relay-connector.test.ts`](../server/routes/relay-connector.test.ts) | refines ROOT-D2 |
 | CONNECTOR-V1 | verification | Primer claims are derived from source and update with behavior. | [`relay-connector.ts`](relay-connector.ts) · [`docs/session-relay-primer.md`](../docs/session-relay-primer.md) | [`tests/relay-primer.test.ts`](../tests/relay-primer.test.ts) | refines ROOT-V1 |
-| CONNECTOR-O1 | operations | Served bytes run on Node 18+ with only `node:` imports. | [`relay-connector.ts`](relay-connector.ts) | [`server/routes/connector-serve.test.ts`](../server/routes/connector-serve.test.ts) | requires CONNECTOR-A1 |
+| CONNECTOR-O1 | operations | Served bytes run on Node 18+ with only `node:` imports. | [`relay-connector.ts`](relay-connector.ts) · [`bridge-connector.ts`](bridge-connector.ts) | [`server/routes/connector-serve.test.ts`](../server/routes/connector-serve.test.ts) · [`server/routes/bridge-connector.test.ts`](../server/routes/bridge-connector.test.ts) | requires CONNECTOR-A1 |
 <!-- context-rules:end -->
 
 ## Details

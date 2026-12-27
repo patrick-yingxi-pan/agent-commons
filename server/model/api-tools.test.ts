@@ -69,7 +69,7 @@ test('the route-owned form and intrinsic classifications preserve the recursion 
     'POST /auth/login',
     'POST /a2a/peers',
     'POST /providers/:id/rotate',
-    'POST /runners',
+    'POST /bridges/register',
     'GET /events',
   ]) {
     const op = catalog.find((candidate) => `${candidate.method} ${candidate.pattern}` === mustBeForm)

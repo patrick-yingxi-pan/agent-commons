@@ -15,7 +15,7 @@
  *
  *  Pure (type-only entity imports), so `src/lib/section-lists.test.ts` can lock
  *  the orderings without a DOM. */
-import type { ArtifactItem, Discussion, ModelProvider, Project, SavedContext } from '../types'
+import type { ArtifactItem, Bridge, Discussion, ModelProvider, Project, SavedContext } from '../types'
 import { discussionTitle } from '../../contract/social.ts'
 import { facetMatches, sortSectionRows, type SectionFilterValue } from './sectionFilter.ts'
 
@@ -103,6 +103,11 @@ export function listProviders(rows: readonly ModelProvider[], filter: SectionFil
   // Providers carry no timestamp the client can read, so their catalog offers
   // name order only — `at` is never consulted for them.
   return sortSectionRows(kept, filter.sortBy, { name: (p) => p.label, at: () => 0 })
+}
+
+export function listBridges(rows: readonly Bridge[], filter: SectionFilterValue): Bridge[] {
+  const kept = rows.filter((b) => facetMatches(filter.facet, b.status))
+  return sortSectionRows(kept, filter.sortBy, { name: (b) => b.label, at: () => 0 })
 }
 
 /** A thread's last activity — the stamp its recency order means (a thread with

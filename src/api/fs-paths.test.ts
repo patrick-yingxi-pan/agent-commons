@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { paths } from './keys.ts'
 
 test('served entry operations share exact source/path encoding without changing their route or default scope', () => {
-  const source = 'runner:a/b?c&d#é'
+  const source = 'bridge:a/b?c&d#é'
   const path = 'folder/a +?&#😀.md'
   for (const [build, route] of [
     [paths.fsFolder, '/fs/folder'], [paths.fsText, '/fs/text'],

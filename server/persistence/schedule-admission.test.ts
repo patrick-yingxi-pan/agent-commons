@@ -31,7 +31,7 @@ const imports = `
     runSchedule: (...args) => store.runSchedule(...args),
     recordSkippedScheduleFire: (...args) => store.recordSkippedScheduleFire(...args),
     setScheduleNextFire: (...args) => store.setScheduleNextFire(...args),
-    reapStaleRunners: (...args) => store.reapStaleRunners(...args),
+    reapStaleBridges: (...args) => store.reapStaleBridges(...args),
   };
   let workerCalls = 0;
   configureScheduleExecutor(() => { workerCalls++; });

@@ -67,7 +67,7 @@ function harness(row: ScheduledTask) {
       row.nextFireAt = nextFireAt
       return row
     },
-    reapStaleRunners: () => {},
+    reapStaleBridges: () => {},
   }
   return { port, calls }
 }

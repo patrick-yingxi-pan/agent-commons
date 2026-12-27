@@ -234,7 +234,7 @@ for (const { dimension, allowed, denied, other } of axes) {
 }
 
 for (const capability of ['fs.read', 'fs.list'] as const) {
-  test(`mapped runner ${capability} refuses a scope omitted by partial Agent and Commission`, async () => {
+  test(`mapped bridge ${capability} refuses a scope omitted by partial Agent and Commission`, async () => {
     const f = await fixture({ scopes: ['~/projects/allowed'] })
     const a = await agent(f, { tools: ['read'] })
     const c = await commission(f, a.id, { connectors: [] })
@@ -243,25 +243,25 @@ for (const capability of ['fs.read', 'fs.list'] as const) {
     assert.equal(session.status, 200)
     const contextId = randomUUID()
     const attached = await call('PATCH', `/sessions/${session.json.id}/context-state`, {
-      operations: [{ action: 'attach', context: { id: contextId, type: 'folder', label: 'Test runner', scope: '~/projects' } }],
+      operations: [{ action: 'attach', context: { id: contextId, type: 'folder', label: 'Test bridge', scope: '~/projects' } }],
       workspace: { workspaces: [], repos: [], connectors: [], attachments: [] },
     }, f.headers)
     assert.equal(attached.status, 200)
     const target = (name: string) => `~/projects/${name}${capability === 'fs.read' ? '/note.txt' : ''}`
-    const invoke = (name: string, commandId: string) => call('POST', '/runners/runner-local/invoke', {
+    const invoke = (name: string, commandId: string) => call('POST', '/bridges/bridge-local/invoke', {
       sessionId: session.json.id, contextId, commissionId: c.id, capability, target: target(name), commandId,
     }, f.headers)
     const allowed = await invoke('allowed', randomUUID())
-    assert.equal(allowed.status, 200, 'the exact same mapped runner, session, Project and Commission can access its inherited scope')
+    assert.equal(allowed.status, 200, 'the exact same mapped bridge, session, Project and Commission can access its inherited scope')
     if (capability === 'fs.read') assert.equal(allowed.json.output.content, 'allowed test-owned bytes')
     else assert.deepEqual(allowed.json.output.entries.map((entry: { name: string }) => entry.name), ['note.txt'])
-    const beforeEffects = await call('GET', '/runners/runner-local/effects', undefined, f.headers)
+    const beforeEffects = await call('GET', '/bridges/bridge-local/effects', undefined, f.headers)
     assert.equal(beforeEffects.status, 200)
     const denied = await invoke('blocked', randomUUID())
-    assert.equal(denied.status, 403, 'Project/context/runner admission cannot erase the provider scope restriction')
+    assert.equal(denied.status, 403, 'Project/context/bridge admission cannot erase the provider scope restriction')
     assert.equal(denied.json.error.code, 'forbidden')
     assert.ok(!JSON.stringify(denied.json).includes('blocked test-owned bytes'))
-    const afterEffects = await call('GET', '/runners/runner-local/effects', undefined, f.headers)
+    const afterEffects = await call('GET', '/bridges/bridge-local/effects', undefined, f.headers)
     assert.deepEqual(afterEffects.json, beforeEffects.json, 'a refused read/list adds no successful effect')
   })
 }

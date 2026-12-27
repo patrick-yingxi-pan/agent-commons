@@ -20,11 +20,11 @@ test('GET /metrics exposes per-method counters, uptime, and the epoch in Prometh
   assert.match(res.body, /persistence_healthy 1/, 'the normal process reports durable writes healthy')
 })
 
-test('GET /metrics includes runner status gauges (F4 registry)', async () => {
+test('GET /metrics includes bridge status gauges', async () => {
   const res = await callRaw('GET', '/metrics')
-  assert.match(res.body, /# TYPE runners_total gauge/)
-  assert.match(res.body, /runners_total\{status="online"\} \d+/)
-  assert.match(res.body, /runners_total\{status="offline"\} \d+/)
+  assert.match(res.body, /# TYPE bridges_total gauge/)
+  assert.match(res.body, /bridges_total\{status="online"\} \d+/)
+  assert.match(res.body, /bridges_total\{status="offline"\} \d+/)
 })
 
 test('GET /metrics includes dispatch run status gauges (P7 automation)', async () => {

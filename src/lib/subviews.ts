@@ -142,6 +142,7 @@ export const SECTION_INSTANCE_KEY: Partial<Record<SectionId, keyof PaneSeed>> = 
   projects: 'projectId',
   artifacts: 'artifactId',
   contexts: 'contextId',
+  bridges: 'bridgeId',
   models: 'providerId',
   scheduled: 'scheduleId',
   discussions: 'discussionId',

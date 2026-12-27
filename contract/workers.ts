@@ -1,9 +1,9 @@
 /** ── Contract: worker Agents ─────────────────────────────────────────────────
  *  A *worker Agent* — the bare word "Agent" in Agent Commons (docs/agent-commons.md,
  *  decision D6). A user-configured bundle of cognition + tools + instructions that
- *  drives a Conversation. Strictly distinct from a **Runner** (the host-bound
- *  capability server in `agents.ts`): the Agent is the *who/how*, the Runner the
- *  *where*. The two never share the word again.
+ *  drives a Conversation. Strictly distinct from a **Bridge** (the Layer-1
+ *  resource connectivity server in `bridges.ts`): the Agent is the *who/how*,
+ *  the Bridge the *where*. The two never share the word again.
  *
  *  Agents are account-scoped persisted resources. The seeded default remains a
  *  usable baseline, while registered providers, prompts, budgets, commissions,

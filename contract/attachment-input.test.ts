@@ -115,8 +115,8 @@ test('applies the total limit without truncating a file', () => {
 test('only UI-host text files are model-ready; photos, remote files, and blob URLs stay preview-only', () => {
   const photo = uiFile('photo bytes', { id: 'photo', kind: 'photo', previewUrl: 'blob:https://example/photo' })
   const cloud = uiFile('remote text', { id: 'cloud', source: { id: 'cloud', kind: 'cloud', label: 'Cloud' }, previewUrl: 'blob:https://example/cloud' })
-  const runner = uiFile('runner text', { id: 'runner', source: { id: 'runner:one', kind: 'runner', label: 'Runner', runnerId: 'one' } })
-  const planned = planAttachmentInput([photo, cloud, runner])
+  const bridged = uiFile('bridge text', { id: 'bridge', source: { id: 'bridge:one', kind: 'bridge', label: 'Bridge', bridgeId: 'one' } })
+  const planned = planAttachmentInput([photo, cloud, bridged])
   assert.deepEqual(planned.map(({ status }) => status), ['preview-only', 'preview-only', 'preview-only'])
   assert.equal(planned.every(({ status }) => status !== 'ready'), true)
 })
@@ -147,7 +147,7 @@ test('served files use only an explicit bound saved snapshot, under the shared t
   assert.deepEqual(planAttachmentInput([file]).map(({ status, bytes }) => ({ status, bytes })), [{ status: 'ready', bytes: 10 }])
   assert.equal(isAttachmentInput({ ...file, id: 'cloud::different.txt' }), false)
   assert.equal(isAttachmentInput({ ...file, previewText: 'unrelated preview' }), false)
-  assert.equal(isAttachmentInput({ ...file, textSnapshot: { ...snapshot, sourceId: 'runner:other' } }), false)
+  assert.equal(isAttachmentInput({ ...file, textSnapshot: { ...snapshot, sourceId: 'bridge:other' } }), false)
   const full = { ...file, textSnapshot: { ...snapshot, text: 'x'.repeat(ATTACHMENT_TEXT_FILE_BYTES) } }
   assert.deepEqual(planAttachmentInput([uiFile('x'.repeat(ATTACHMENT_TEXT_FILE_BYTES)), full, file]).map(({ status }) => status), ['ready', 'ready', 'total-limit'])
 })

@@ -10,7 +10,7 @@ test('folder selection survives legacy ID migration but never crosses folder or 
   const legacy = { id: 'docs/a.txt', name: 'a.txt', source: { id: 'cloud::docs', label: 'docs' } }
   const key = workspaceArtifactKey(legacy)
   assert.equal(workspaceArtifactKey({ ...legacy, id: 'cloud::docs/a.txt' }), key)
-  assert.notEqual(workspaceArtifactKey({ ...legacy, source: { ...legacy.source, id: 'runner::docs' } }), key)
+  assert.notEqual(workspaceArtifactKey({ ...legacy, source: { ...legacy.source, id: 'bridge::docs' } }), key)
   assert.notEqual(workspaceArtifactKey({ ...legacy, source: undefined }), key)
   assert.notEqual(workspaceArtifactKey({ ...legacy, name: 'b.txt' }), key)
 })
@@ -35,7 +35,7 @@ test('legacy folder identity is unique across containers, including mixed explic
   assert.equal(validWorkspaceFolders([legacy, { ...legacy, id: 'other' }]), false)
   assert.equal(validWorkspaceFolders([legacy, { folders: [source] }]), false)
   assert.equal(validWorkspaceFolders([{ ...legacy, folders: [source] }]), true, 'explicit and legacy rows in one container coalesce')
-  assert.equal(validWorkspaceFolders([legacy, { folders: [{ ...source, id: 'runner:host::docs' }] }]), true)
+  assert.equal(validWorkspaceFolders([legacy, { folders: [{ ...source, id: 'bridge:host::docs' }] }]), true)
 })
 
 test('projects saved file rows and replaces only the chosen served folder', () => {

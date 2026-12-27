@@ -14,7 +14,7 @@ export interface SchedulerPort {
   runSchedule(id: string, options?: { scheduledFor?: number; startedAt?: number }): ScheduledRun | undefined
   recordSkippedScheduleFire(id: string, scheduledFor: number, at?: number): ScheduledRun | undefined
   setScheduleNextFire(id: string, nextFireAt: number, now?: number): ScheduledTask | undefined
-  reapStaleRunners(ttlMs: number): void
+  reapStaleBridges(ttlMs: number): void
 }
 
 export interface SchedulerPassOptions {
@@ -79,16 +79,16 @@ export function runSchedulerPass(port: SchedulerPort, options: SchedulerPassOpti
 export interface RoutineSchedulerOptions {
   now?: () => number
   maxPollMs?: number
-  runnerTtlMs?: number
+  bridgeTtlMs?: number
 }
 
 /** Recursive one-shot timing avoids `setInterval` overlap and sleeps until the
- *  earliest cursor (bounded by a health poll for runner liveness and blocked
+ *  earliest cursor (bounded by a health poll for bridge liveness and blocked
  *  scheduled fires). */
 export function startRoutineScheduler(port: SchedulerPort, options: RoutineSchedulerOptions = {}): () => void {
   const now = options.now ?? Date.now
   const maxPollMs = options.maxPollMs ?? 60_000
-  const runnerTtlMs = options.runnerTtlMs ?? positiveNumberEnv(process.env.RUNNER_TTL_MS, 120_000)
+  const bridgeTtlMs = options.bridgeTtlMs ?? positiveNumberEnv(process.env.BRIDGE_TTL_MS, 120_000)
   let stopped = false
   let booting = true
   let handle: ReturnType<typeof setTimeout> | undefined
@@ -96,7 +96,7 @@ export function startRoutineScheduler(port: SchedulerPort, options: RoutineSched
   const tick = () => {
     if (stopped) return
     const at = now()
-    port.reapStaleRunners(runnerTtlMs)
+    port.reapStaleBridges(bridgeTtlMs)
     const result = runSchedulerPass(port, { now: at, booting })
     booting = false
     const untilNext = result.nextWakeAt === undefined ? maxPollMs : Math.max(250, result.nextWakeAt - at)

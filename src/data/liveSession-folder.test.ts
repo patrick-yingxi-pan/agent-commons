@@ -10,14 +10,14 @@ const folder = (sourceId: string, path: string, label: string): WorkspaceFolder 
 })
 const context = (record: WorkspaceFolder, artifacts: Artifact[] = []): AddedContext => ({
   kind: 'folder', label: record.label, artifacts, folder: record,
-  source: { id: record.snapshot!.sourceId, kind: record.snapshot!.sourceId === 'cloud' ? 'cloud' : 'runner', label: record.snapshot!.sourceId },
+  source: { id: record.snapshot!.sourceId, kind: record.snapshot!.sourceId === 'cloud' ? 'cloud' : 'bridge', label: record.snapshot!.sourceId },
 })
 
 test('empty served folders bind by explicit source-qualified identity across sources', () => {
   const cloud = context(folder('cloud', 'empty', 'Cloud empty'))
-  const runner = context(folder('runner:one', 'empty', 'Runner empty'))
+  const bridged = context(folder('bridge:one', 'empty', 'Bridge empty'))
   assert.equal(bindingsFor(cloud)[0]?.id, 'cloud::empty')
-  assert.equal(bindingsFor(runner)[0]?.id, 'runner:one::empty')
+  assert.equal(bindingsFor(bridged)[0]?.id, 'bridge:one::empty')
 })
 
 test('adds captured folders without duplicating projected artifacts or existing folder IDs', () => {
@@ -53,7 +53,7 @@ test('local Git folders stay distinct saved folder containers and remove with th
 })
 
 test('workspace detach includes explicit folder bindings even when there are no artifacts', () => {
-  const record = folder('runner:one', 'empty', 'Empty')
+  const record = folder('bridge:one', 'empty', 'Empty')
   const live = addContextToLive(EMPTY_LIVE, context(record))
   assert.deepEqual(detachOperationsForFocuses(live, [{ kind: 'workspace', id: WS_ID }]), [
     { action: 'detach', contextId: WS_ID }, { action: 'detach', contextId: record.id },
@@ -65,7 +65,7 @@ test('adding and removing a served folder preserves other workspaces and local a
   const untouched = { id: 'untouched', label: 'Untouched empty', artifacts: [] }
   const live: Live = { ...EMPTY_LIVE, workspaces: [existing, untouched] }
   const a = folder('cloud', 'a', 'A')
-  const b = folder('runner:one', 'b', 'B')
+  const b = folder('bridge:one', 'b', 'B')
   const added = addContextToLive(addContextToLive(live, context(a)), context(b))
   assert.equal(added.workspaces.length, 2)
   const removed = removeFolderFromLive(added, a.id)

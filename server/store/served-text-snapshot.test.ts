@@ -30,7 +30,7 @@ test('ordinary context-state updates preserve a served snapshot until the attach
     ...current,
     attachments: [{
       id: 'cloud::notes.md', label: 'notes.md', kind: 'file',
-      source: { id: 'cloud', kind: 'runner', label: 'Misclassified cloud source' },
+      source: { id: 'cloud', kind: 'bridge', label: 'Misclassified cloud source' },
     }],
   }
   assert.throws(() => store.updateSessionContextState(session.id, [], mismatchedSourceKind), ConflictError)

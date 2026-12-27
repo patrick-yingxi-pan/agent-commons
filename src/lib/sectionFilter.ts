@@ -123,6 +123,16 @@ export const SECTION_FILTERS: Partial<Record<SectionId, SectionFilterSpec>> = {
     sorts: [{ id: 'alpha', label: 'Name' }],
     defaultSort: 'alpha',
   },
+  bridges: {
+    facetLabel: 'Status',
+    allLabel: 'All bridges',
+    facets: [
+      { id: 'online', label: 'Online' },
+      { id: 'offline', label: 'Offline' },
+    ],
+    sorts: [{ id: 'alpha', label: 'Name' }],
+    defaultSort: 'alpha',
+  },
   // The feed has no per-row page of its own (a card's door is its SUBJECT's
   // page), so the Commons has no instance children — its rail children are the
   // viewer's standing lenses (./subviews.ts), and the item-kind partition that

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { AUDIT_CHANNELS, AUDIT_CHANNEL_LABEL, summarizeAudit, type AuditEntry } from './audit.ts'
 
 test('AUDIT_CHANNELS names the three cross-user channels, each with a label', () => {
-  assert.deepEqual([...AUDIT_CHANNELS], ['proxy', 'project-effect', 'host-invoke'])
+  assert.deepEqual([...AUDIT_CHANNELS], ['proxy', 'project-effect', 'bridge-invoke'])
   for (const ch of AUDIT_CHANNELS) assert.ok(AUDIT_CHANNEL_LABEL[ch].length > 0, `${ch} has a label`)
 })
 

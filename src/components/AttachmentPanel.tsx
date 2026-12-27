@@ -53,7 +53,7 @@ function ServedSnapshotControls({ item, onRefresh, refreshDisabled }: {
 }) {
   const address = parseFsRecentKey(item.id)
   if (!address || address.sourceId !== item.source?.id ||
-      item.source.kind !== (address.sourceId === 'cloud' ? 'cloud' : 'runner')) return null
+      item.source.kind !== (address.sourceId === 'cloud' ? 'cloud' : 'bridge')) return null
   const image = isServedImageFileName(address.entryId)
   if (!image && !isLocalTextFileName(address.entryId.split('/').at(-1) ?? '') && !documentFormatForName(address.entryId)) return null
   const snapshot = item.imageSnapshot ?? item.textSnapshot

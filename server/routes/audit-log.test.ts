@@ -37,31 +37,31 @@ test('runProjectEffect logs a fulfilled project-effect entry attributed to the C
   assert.equal(top.capability, 'connector.read')
 })
 
-test('the host-invoke route logs a commissioned success and a D12-denied attempt', async () => {
-  await call('POST', '/runners', { id: 'runner-audit', label: 'A', host: 'h', capabilities: [{ type: 'fs.read', scopes: ['~/code'] }] })
+test('the bridge-invoke route logs a commissioned success and a D12-denied attempt', async () => {
+  await call('POST', '/bridges/register', { id: 'bridge-audit', label: 'A', host: 'h', capabilities: [{ type: 'fs.read', scopes: ['~/code'] }] })
   store.attachContext('aud', { id: 'ctx-aud', type: 'folder', label: 'code', scope: '~/code' })
   const base = { sessionId: 'aud', contextId: 'ctx-aud', capability: 'fs.read' as const, commissionId: 'commission-insights-default' }
 
-  // In-reach commissioned success → a fulfilled host-invoke entry.
-  await call('POST', '/runners/runner-audit/invoke', { ...base, target: '~/code/insights-web/main.ts' })
+  // In-reach commissioned success → a fulfilled bridge-invoke entry.
+  await call('POST', '/bridges/bridge-audit/invoke', { ...base, target: '~/code/insights-web/main.ts' })
   let top = store.listAuditLog()[0]
-  assert.equal(top.channel, 'host-invoke')
+  assert.equal(top.channel, 'bridge-invoke')
   assert.equal(top.outcome, 'fulfilled')
   assert.equal(top.commissionId, 'commission-insights-default')
 
   // Out-of-Project target → the D12 wall denies (403) and logs a denied entry.
-  const denied = await call('POST', '/runners/runner-audit/invoke', { ...base, target: '~/code/other/secret.ts' })
+  const denied = await call('POST', '/bridges/bridge-audit/invoke', { ...base, target: '~/code/other/secret.ts' })
   assert.equal(denied.status, 403)
   top = store.listAuditLog()[0]
-  assert.equal(top.channel, 'host-invoke')
+  assert.equal(top.channel, 'bridge-invoke')
   assert.equal(top.outcome, 'denied')
   assert.equal(top.target, '~/code/other/secret.ts')
 })
 
 test('a legacy (no-commission) invoke is NOT audited — it is not a cross-user channel', async () => {
-  await call('POST', '/runners', { id: 'runner-audit2', label: 'A2', host: 'h', capabilities: [{ type: 'fs.read', scopes: ['~/code'] }] })
+  await call('POST', '/bridges/register', { id: 'bridge-audit2', label: 'A2', host: 'h', capabilities: [{ type: 'fs.read', scopes: ['~/code'] }] })
   store.attachContext('aud2', { id: 'ctx-aud2', type: 'folder', label: 'code', scope: '~/code' })
   const before = store.listAuditLog().length
-  await call('POST', '/runners/runner-audit2/invoke', { sessionId: 'aud2', contextId: 'ctx-aud2', capability: 'fs.read', target: '~/code/insights-web/main.ts' })
+  await call('POST', '/bridges/bridge-audit2/invoke', { sessionId: 'aud2', contextId: 'ctx-aud2', capability: 'fs.read', target: '~/code/insights-web/main.ts' })
   assert.equal(store.listAuditLog().length, before, 'no commissionId ⇒ no audit entry')
 })

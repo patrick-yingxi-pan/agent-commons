@@ -136,6 +136,7 @@ test('the rail and the page compute a section’s list with the SAME function', 
     projects: 'listProjects',
     artifacts: 'listArtifacts',
     contexts: 'listContexts',
+    bridges: 'listBridges',
     models: 'listProviders',
     discussions: 'listDiscussions',
     scheduled: 'filterRoutines',
@@ -145,9 +146,13 @@ test('the rail and the page compute a section’s list with the SAME function', 
     tree +
       read(join(ROOT, 'src', 'components', 'ContextChildren.tsx')) +
       read(join(ROOT, 'src', 'components', 'ArtifactChildren.tsx')) +
+      read(join(ROOT, 'src', 'components', 'InfraRailChildren.tsx')) +
       read(join(ROOT, 'src', 'components', 'Sidebar.tsx')),
   )
-  const page = stripComments(read(join(ROOT, 'src', 'components', 'SectionView.tsx')))
+  const page = stripComments(
+    read(join(ROOT, 'src', 'components', 'SectionView.tsx')) +
+      read(join(ROOT, 'src', 'components', 'BridgesSection.tsx')),
+  )
   const lists = stripComments(
     read(join(ROOT, 'src', 'lib', 'sectionLists.ts')) +
       read(join(ROOT, 'src', 'lib', 'routineFilter.ts')),

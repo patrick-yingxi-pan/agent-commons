@@ -4,6 +4,7 @@
  *  candidates use the route-owned `ContextCatalog` shape below. */
 import type { Connector, DiffLine, FileNode } from './entities.ts'
 import type { FsSource } from './fs.ts'
+import type { BridgeProvenance } from './bridges.ts'
 
 export type ContextTypeId = 'files' | 'photos' | 'folder' | 'repo' | 'connector' | 'mcp'
 
@@ -44,6 +45,8 @@ export interface SavedContext {
   /** Repos only — how it's attached, and whether it leans on the GitHub connector. */
   origin?: 'local' | 'github'
   dependsOnGitHub?: boolean
+  /** Serve-time provenance when this context is dynamically provisioned from a Bridge. */
+  bridge?: BridgeProvenance
 }
 
 /** The Contexts page payload: the set-up contexts + which connector/MCP ids are
@@ -128,7 +131,7 @@ export interface SessionContext {
    *  unscoped. An effect routed through this context must fall within `scope`. */
   scope: string
   /** Which filesystem source a `files` / `photos` / `folder` context came from —
-   *  the UI host, a runner, or the web backend's cloud storage (contract/fs.ts).
+   *  the UI host, a bridge, or the web backend's cloud storage (contract/fs.ts).
    *  Lets effect mediation resolve the right host. Absent for non-fs contexts. */
   source?: FsSource
 }

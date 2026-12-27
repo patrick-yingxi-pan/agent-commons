@@ -23,7 +23,7 @@ test('listAuditLog is tenant-scoped; an unscoped read returns all tenants', () =
 })
 
 test('recordAudit defaults an unstamped effect to the local/personal tenant', () => {
-  store.recordAudit({ channel: 'host-invoke', commissionId: 'c1', capability: 'fs.write', target: 'gamma', outcome: 'fulfilled' })
+  store.recordAudit({ channel: 'bridge-invoke', commissionId: 'c1', capability: 'fs.write', target: 'gamma', outcome: 'fulfilled' })
   const local = store.listAuditLog('tenant-personal')
   assert.ok(local.some((e) => e.target === 'gamma'), 'lands in the personal tenant by default')
 })

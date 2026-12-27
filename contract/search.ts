@@ -14,7 +14,7 @@ import type { ArtifactSearchTarget } from './artifactSearch.ts'
 import type { ConversationSearchHit } from './conversationSearch.ts'
 
 export const SEARCH_HIT_TYPES = [
-  'session', 'project', 'artifact', 'schedule', 'agent', 'prompt', 'model', 'context',
+  'session', 'project', 'artifact', 'schedule', 'agent', 'prompt', 'model', 'context', 'bridge',
   'owner', 'sharedProject', 'publishedAgent', 'openWork', 'artifactVersion',
 ] as const
 

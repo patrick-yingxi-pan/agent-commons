@@ -83,12 +83,17 @@ import type {
   CreateDelegationRequest,
   DeleteDelegationRequest,
   PushRecentRequest,
-  RegisterRunnerRequest,
+  BridgeCapability,
+  BridgeDaemonPollRequest,
+  BridgeDaemonReplyRequest,
+  CreateBridgeRequest,
+  DeleteBridgeRequest,
+  RotateBridgeSecretRequest,
+  UpdateBridgeRequest,
   SendMessageRequest,
   ResolveMessageRelationRequest,
   ResolveToolActivityRequest,
   ForkSessionRequest,
-  SetRunnerCapabilitiesRequest,
   SetConnectorStatusRequest,
   UpdateScheduleRequest,
   UpdateSessionRequest,
@@ -106,7 +111,7 @@ import { isAttachmentInput } from '../../contract/attachmentInput.ts'
 import { validWorkspaceFolders } from '../../contract/workspaceFolders.ts'
 import { IMAGE_UPLOAD_BODY_BYTES } from '../../contract/imageAssets.ts'
 import type { ArtifactLifecycleRequest, ArtifactLifecycleSnapshot, TrashedArtifact } from '../../contract/artifactLifecycle.ts'
-import { timingSafeEqual } from 'node:crypto'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import { fileURLToPath } from 'node:url'
@@ -200,11 +205,15 @@ import { sessionCompactionId } from '../sessionCompactionIdentity.ts'
 import { registerMcp } from '../mcp.ts'
 import { apiCatalog, apiDispatch, bindApiSurface } from '../apiSurface.ts'
 import { renderConnectorSetup } from '../connectorSetup.ts'
+import { renderBridgeConnectorSetup } from '../bridgeConnectorSetup.ts'
 import { platformCard, agentCard, taskFromOpenSubGoal, rejectedAgentTask, rpcResult, rpcError } from '../a2a.ts'
 import { ProviderProbeError, type ProviderConfig } from '../data/providers.ts'
 import { turns } from '../turns.ts'
 import { eventlog } from '../eventlog.ts'
-import { CapabilityError, runCapability, scopeMatches } from '../runner-runtime.ts'
+import { CapabilityError, runCapability } from '../bridgeRuntime.ts'
+import { scopeMatches } from '../bridgeScopes.ts'
+import { bridgeFs } from '../bridgeFs.ts'
+import { BridgeRegistryError, type RegisterMachineBridgeInput } from '../bridgeRegistry.ts'
 import { GuardianError } from '../guardian.ts'
 import { BudgetError } from '../usage.ts'
 import { AuthorityError } from '../authority.ts'
@@ -297,21 +306,36 @@ function socialRefFromQuery(url: URL): SocialEntityRef | undefined {
   return socialRef({ kind: url.searchParams.get('kind') ?? '', id: url.searchParams.get('id') ?? '' })
 }
 
-/** Runner enrollment auth (F4): when `RUNNER_ENROLL_TOKEN` is set, every state-changing
- *  runner-lifecycle call — enroll, reconnect (heartbeat), re-advertise, deregister — must
- *  present it via `Authorization: Bearer <t>` (scheme case-insensitive) or `x-runner-token`.
- *  The compare is constant-time so the secret isn't recoverable byte-by-byte via timing.
- *  Unset ⇒ open enrollment (the loopback-sidecar default; the existing suite is unaffected).
- *  This is the shared-secret stand-in for the mTLS/token runner identity a real broker uses. */
-function enrollmentAllowed(req: IncomingMessage): boolean {
-  const token = process.env.RUNNER_ENROLL_TOKEN
-  if (!token) return true
+/** Bridge machine enrollment auth: when `BRIDGE_ENROLL_TOKEN` is set, direct
+ *  machine-callback endpoints (`/bridges/register`, `/bridges/:id/heartbeat`,
+ *  `/bridges/:id/capabilities`, `/bridges/:id/session`, `/bridges/:id/sync`)
+ *  must present it via `Authorization: Bearer <t>` or `x-bridge-token`.
+ *  Paired Bridges use their per-Bridge `br_live_…` pairing secret on
+ *  `/bridges/poll` and `/bridges/reply`. */
+function bridgeEnrollmentAllowed(req: IncomingMessage): boolean {
+  const token = process.env.BRIDGE_ENROLL_TOKEN
+  if (token === undefined) return true
+  if (!token.trim()) return false
   const authz = headerValue(req.headers, 'authorization')
-  const bearer = authz ? /^Bearer\s+(.+)$/i.exec(authz)?.[1] : undefined
-  const supplied = bearer || headerValue(req.headers, 'x-runner-token') || ''
-  const a = Buffer.from(supplied)
-  const b = Buffer.from(token)
-  return a.length === b.length && timingSafeEqual(a, b)
+  const bearer = authz ? /^Bearer\s+(.+)$/i.exec(authz)?.[1]?.trim() : undefined
+  const supplied = bearer || headerValue(req.headers, 'x-bridge-token')?.trim() || ''
+  if (!supplied) return false
+  const a = createHash('sha256').update(supplied).digest()
+  const b = createHash('sha256').update(token).digest()
+  return timingSafeEqual(a, b)
+}
+
+/** When `BRIDGE_ENROLL_TOKEN` is unset (dev/test mode), refuse machine-route
+ *  mutations against secret-paired Bridges or foreign-tenant Bridges so an
+ *  unauthenticated caller cannot hijack a paired `br_live_…` Bridge. */
+function machineTargetAllowed(req: IncomingMessage, bridgeId?: string): boolean {
+  if (process.env.BRIDGE_ENROLL_TOKEN !== undefined) return true
+  if (!bridgeId) return true
+  if (store.bridges.hasPairingSecret(bridgeId)) return false
+  const existing = store.bridges.get(bridgeId)
+  if (!existing) return true
+  const callerTenant = store.identity(req.headers).tenant.id
+  return existing.tenantId === undefined || existing.tenantId === callerTenant
 }
 
 /** Must wrap idempotency: an old fixture receipt is not release execution. */
@@ -395,7 +419,20 @@ export function buildRouter(): Router {
   // front door the anonymous browser can (access-parity INV-11). The MCP door's
   // DIRECT-SERVED surfaces (the GET /mcp event stream, resources/subscribe)
   // never re-enter, so server/mcp.ts gates them itself (gateRefusesStream).
-  const GATE_OPEN_EXACT = new Set(['/capabilities', '/me', '/healthz', '/readyz', '/metrics', '/connector', '/connector/setup', '/mcp'])
+  const GATE_OPEN_EXACT = new Set([
+    '/capabilities',
+    '/me',
+    '/healthz',
+    '/readyz',
+    '/metrics',
+    '/connector',
+    '/connector/setup',
+    '/bridge-connector',
+    '/bridge-connector/setup',
+    '/bridges/poll',
+    '/bridges/reply',
+    '/mcp',
+  ])
   const GATE_OPEN_PREFIX = ['/auth/', '/a2a/', '/relay/']
   // Owner-admin routes that sit UNDER an open machine-edge prefix but are NOT part
   // of the machine edge, so the coarse prefix must not open them. The D28
@@ -1147,8 +1184,8 @@ export function buildRouter(): Router {
   // Dispatch runs and runners are GAUGES of the live feed, derived at read time,
   // with every series present (0 until seen) so a dashboard charts from the start.
   const opsSnapshot = (): OpsSummary => {
-    const runners = store.registry.list()
-    const onlineRunners = runners.filter((rn) => rn.status === 'online').length
+    const allBridges = store.bridges.listAllInternal()
+    const onlineBridges = allBridges.filter((b) => b.status === 'online').length
     const runs = store.listDispatch()
     const byStatus = (s: 'running' | 'done' | 'failed') => runs.filter((run) => run.status === s).length
     return {
@@ -1156,7 +1193,7 @@ export function buildRouter(): Router {
       epoch: store.epoch,
       backend: store.capabilities().backend,
       draining: store.isDraining(),
-      runnersByStatus: { online: onlineRunners, offline: runners.length - onlineRunners },
+      bridgesByStatus: { online: onlineBridges, offline: allBridges.length - onlineBridges },
       dispatchByStatus: { running: byStatus('running'), done: byStatus('done'), failed: byStatus('failed') },
       turnsByOutcome: { ...store.generationOutcomes() },
       requestsByMethod: Object.fromEntries(requestsByMethod),
@@ -1171,9 +1208,9 @@ export function buildRouter(): Router {
       '# HELP http_requests_total Matched-route requests by method.',
       '# TYPE http_requests_total counter',
       ...Object.entries(ops.requestsByMethod).map(([m, n]) => `http_requests_total{method="${m}"} ${n}`),
-      '# HELP runners_total Connected runners by status (F4 broker registry).',
-      '# TYPE runners_total gauge',
-      ...Object.entries(ops.runnersByStatus).map(([s, n]) => `runners_total{status="${s}"} ${n}`),
+      '# HELP bridges_total Connected bridges by status.',
+      '# TYPE bridges_total gauge',
+      ...Object.entries(ops.bridgesByStatus).map(([s, n]) => `bridges_total{status="${s}"} ${n}`),
       '# HELP model_turns_total Generation turns by outcome (P5 reliability / F6 observability).',
       '# TYPE model_turns_total counter',
       ...Object.entries(ops.turnsByOutcome).map(([outcome, n]) => `model_turns_total{outcome="${outcome}"} ${n}`),
@@ -1309,226 +1346,407 @@ export function buildRouter(): Router {
     sendJson(res, { ...adminInviteRevocationState(params.id), ok: true as const })
   })
 
-  // ── Native-runner registry ─────────────────────────────────────────────────
-  // The live set of connected runners (one per host) and the capabilities each
-  // advertises. Runners enroll/reconnect via POST, keep alive via heartbeat,
-  // re-advertise grants via PATCH, and disconnect via DELETE. Every change
-  // broadcasts an ambient `runner.*` event over `/events`. Reads here are the
-  // generalization of `/capabilities` from one static backend to a live registry.
-  r.get('/runners', ({ res }) => {
-    sendJson(res, store.registry.list())
-  })
-  r.aliasGet('/runners/:id', 'GET /runners', 'the by-id runner read is a focused projection of the runner collection visible in the UI', ({ res, params }) => {
-    const runner = store.registry.get(params.id)
-    if (!runner) return sendError(res, 'not_found', `No runner '${params.id}'`)
-    sendJson(res, runner)
-  })
-  r.formPost('/runners', 'runner enrollment is a machine callback authenticated by the host enrollment credential', async ({ req, res, body }) => {
-    if (!enrollmentAllowed(req)) return sendError(res, 'forbidden', 'runner enrollment requires a valid token')
-    const input = await body<RegisterRunnerRequest>()
-    if (!input?.label || !input?.host || !Array.isArray(input.capabilities)) {
-      return sendError(res, 'bad_request', 'label, host, and capabilities are required')
-    }
-    // A client-supplied id becomes part of the runner source id (`runner:<id>`),
-    // which the served-fs recents key splits on `::` (contract/fs.ts fsRecentKey).
-    // Constrain it to a safe slug so it can't smuggle the delimiter (or other
-    // separators) and corrupt that parse. Minted ids already fit this shape.
-    if (input.id !== undefined && !/^[a-zA-Z0-9_-]+$/.test(input.id)) {
-      return sendError(res, 'bad_request', 'runner id must be alphanumeric with dashes/underscores only')
-    }
-    sendJson(res, store.registry.register(input))
-  })
-  // Heartbeat reconnects an offline runner (durable-identity re-bind), so it's gated by
-  // the same enrollment token as POST /runners — otherwise an unauthenticated caller could
-  // resurrect a reaped runner and defeat liveness reaping.
-  r.formPost('/runners/:id/heartbeat', 'runner liveness is a machine callback, not an interactive workspace capability', ({ req, res, params }) => {
-    if (!enrollmentAllowed(req)) return sendError(res, 'forbidden', 'runner enrollment requires a valid token')
-    const runner = store.registry.heartbeat(params.id)
-    if (!runner) return sendError(res, 'not_found', `No runner '${params.id}'`)
-    sendJson(res, runner)
-  })
-  r.formPatch('/runners/:id/capabilities', 'runner capability advertisement is a machine callback', async ({ req, res, params, body }) => {
-    if (!enrollmentAllowed(req)) return sendError(res, 'forbidden', 'runner enrollment requires a valid token')
-    const { capabilities } = await body<SetRunnerCapabilitiesRequest>()
-    if (!Array.isArray(capabilities)) {
-      return sendError(res, 'bad_request', 'capabilities is required')
-    }
-    const runner = store.registry.setCapabilities(params.id, capabilities)
-    if (!runner) return sendError(res, 'not_found', `No runner '${params.id}'`)
-    sendJson(res, runner)
-  })
-  r.formDelete('/runners/:id', 'runner deregistration is a machine callback authenticated by the host enrollment credential', ({ req, res, params }) => {
-    if (!enrollmentAllowed(req)) return sendError(res, 'forbidden', 'runner enrollment requires a valid token')
-    if (!store.registry.deregister(params.id)) {
-      return sendError(res, 'not_found', `No online runner '${params.id}'`)
-    }
-    sendJson(res, { ok: true })
-  })
+  // ── Layer-1 Bridges & Outbound Daemon Rendezvous ───────────────────────────
+  const sendBridgeError = (res: import('node:http').ServerResponse, err: unknown) => {
+    if (err instanceof BridgeRegistryError) return sendError(res, err.code, err.message)
+    throw err
+  }
+  const extractDaemonBearer = (req: IncomingMessage): string => {
+    const authz = headerValue(req.headers, 'authorization')
+    return (authz ? /^Bearer\s+(.+)$/i.exec(authz)?.[1]?.trim() : undefined) || headerValue(req.headers, 'x-bridge-secret')?.trim() || ''
+  }
 
-  // Invoke a capability on a runner's host — the addressed + routed call. The
-  // broker (here) resolves the runner and checks liveness; the runner runtime
-  // enforces the scoped grant (D3) and fulfils. `capability_unavailable` when no
-  // such online capability; `forbidden` when the target is outside the grant.
-  //
-  // Idempotent by `commandId` (D2): a retried call returns the recorded effect
-  // without re-executing. On success the effect is recorded on the runner's
-  // authoritative log and projected (the relay/online path), returning the effect.
-  r.formPost('/runners/:id/invoke', 'capability-broker execution edge; excluded until a direct UI control exposes the same scoped act', async ({ req, res, params, body }) => {
-    const runner = store.registry.get(params.id)
-    if (!runner) return sendError(res, 'not_found', `No runner '${params.id}'`)
-    const request = await body<CapabilityRequest>()
-    if (!request?.capability || typeof request.target !== 'string') {
-      return sendError(res, 'bad_request', 'capability and target are required')
+  r.get('/bridges', ({ req, res }) => {
+    if (!accountTransitionSourceMatches(req, res)) return
+    sendJson(res, store.listBridges(store.identity(req.headers).tenant.id))
+  })
+  r.uiFormGet(
+    '/bridges/creation-secret/:key',
+    'one-time bridge pairing-secret recovery is credential ceremony',
+    ({ req, res, params, url }) => {
+      if (!accountTransitionSourceMatches(req, res)) return
+      const key = params.key?.trim()
+      if (!key || key.length > IDEMPOTENCY_KEY_MAX_LENGTH) {
+        return sendError(res, 'bad_request', `Recovery key must be 1–${IDEMPOTENCY_KEY_MAX_LENGTH} characters.`)
+      }
+      const tenantId = store.identity(req.headers).tenant.id
+      sendJson(res, store.recoverBridgeSecret(tenantId, key, url.origin))
+    },
+  )
+  r.aliasGet(
+    '/bridges/:id',
+    'GET /bridges',
+    'the by-id bridge read is a focused projection of the bridge collection visible in the UI',
+    ({ req, res, params }) => {
+      if (!accountTransitionSourceMatches(req, res)) return
+      const bridge = store.getBridge(params.id, store.identity(req.headers).tenant.id)
+      if (!bridge) return sendError(res, 'not_found', `No bridge '${params.id}'`)
+      sendJson(res, bridge)
+    },
+  )
+  r.aliasGet(
+    '/bridges/:id/effects',
+    'GET /bridges',
+    'the bridge effect journal is a focused activity projection of a visible bridge',
+    ({ req, res, params, url }) => {
+      if (!accountTransitionSourceMatches(req, res)) return
+      const rawSince = url.searchParams.get('since')
+      const since = rawSince === null ? 0 : Number(rawSince)
+      if (!Number.isSafeInteger(since) || since < 0) {
+        return sendError(res, 'bad_request', 'since must be a non-negative integer.')
+      }
+      const effects = store.listBridgeEffects(params.id, store.identity(req.headers).tenant.id, since)
+      if (!effects) return sendError(res, 'not_found', `No bridge '${params.id}'`)
+      sendJson(res, effects)
+    },
+  )
+  r.post('/bridges', async ({ req, res, body, url }) => {
+    if (!accountTransitionSourceMatches(req, res)) return
+    const idempotencyKey = headerValue(req.headers, 'idempotency-key')
+    if (idempotencyKey && idempotencyKey.length > IDEMPOTENCY_KEY_MAX_LENGTH) {
+      return sendError(res, 'bad_request', `Idempotency-Key must be at most ${IDEMPOTENCY_KEY_MAX_LENGTH} characters.`)
     }
-    if (typeof request.sessionId !== 'string' || typeof request.contextId !== 'string') {
-      return sendError(res, 'bad_request', 'sessionId and contextId are required (context mediation)')
+    const actor = store.identity(req.headers)
+    const input = await body<CreateBridgeRequest>()
+    if (!accountTransitionSourceMatches(req, res)) return
+    try {
+      const created = store.createBridge(actor.tenant.id, input, {
+        logicalKey: idempotencyKey || undefined,
+        ownerUserId: actor.user.id,
+        serverOrigin: url.origin,
+      })
+      sendJson(res, created, 201)
+    } catch (err) {
+      return sendBridgeError(res, err)
     }
-    // The caller must OWN the named session before we resolve its context bindings
-    // and execute a real capability in that context's scope — otherwise a tenant
-    // that learns another tenant's (sessionId, contextId) is a confused deputy on
-    // that context's host. The commissioned path adds `commissionActorDenied`
-    // below; this closes the legacy single-tenant path (same wall every by-id
-    // session route runs).
-    if (denyForeignSession(req, res, request.sessionId)) return
-    const commandId = request.commandId ?? store.journal.mintCommandId()
-    // Idempotency: a retry of an already-recorded command replays the effect.
-    const prior = store.journal.find(runner.id, commandId)
-    if (prior) return sendJson(res, prior)
-    if (runner.status !== 'online') {
-      return sendError(res, 'capability_unavailable', `Runner '${runner.id}' is offline`)
+  })
+  r.patch('/bridges/:id', idempotent(async ({ req, res, params, body }) => {
+    if (!accountTransitionSourceMatches(req, res)) return
+    const tenantId = store.identity(req.headers).tenant.id
+    const patch = await body<UpdateBridgeRequest>()
+    if (!accountTransitionSourceMatches(req, res)) return
+    try {
+      sendJson(res, store.updateBridge(tenantId, params.id, patch ?? {}))
+    } catch (err) {
+      return sendBridgeError(res, err)
     }
-    // Context mediation (D5): the effect must name a context attached to this
-    // session and act within that context's scope — the reference-monitor check,
-    // enforced here at the broker (the resource authority), on top of the runner's
-    // host grant (D3, enforced in the runtime). docs/shared-resource-coordination.md.
-    const ctx = store.resolveSessionContext(request.sessionId, request.contextId)
-    if (!ctx) {
-      return sendError(
-        res,
-        'forbidden',
-        `Context '${request.contextId}' is not attached to session '${request.sessionId}'`,
-      )
-    }
-    if (!scopeMatches(ctx.scope, request.target)) {
-      return sendError(
-        res,
-        'forbidden',
-        `'${request.target}' is outside context '${ctx.id}' (scope '${ctx.scope}')`,
-      )
-    }
-    // Effect-time cross-user enforcement (D12, OQ3): when the effect is attributed to a
-    // Commission, it must *also* stay within that Contributor's Project-clamped reach —
-    // the owner's ambient scopes, absent from the Project, are unreachable here even when
-    // the context above would admit them. Refused before any reservation is acquired; an
-    // unknown commission fails closed. Absent `commissionId` ⇒ the legacy single-tenant path.
-    // (The commission is *attributed by the caller*, like the session+context handle above;
-    // binding it server-side from the session — so it can't be omitted to bypass — is forward.)
-    // Caller-identity + shared-gate (P8 Phase 2b): a commissioned host effect may be attributed
-    // only to a commission whose agent the caller owns, and a cross-tenant one only while its
-    // Project is shared — so the D12/reputation/audit attribution below can't be forged by citing
-    // another tenant's commissionId. (Absent commissionId ⇒ the legacy single-tenant path.)
-    if (request.commissionId && commissionActorDenied(req, res, request.commissionId)) return
-    // Owner-pays attribution (D13): a commissioned effect audits under the AGENT owner's tenant.
-    const auditTenant = request.commissionId ? store.commissionOwnerTenant(request.commissionId) : undefined
-    if (
-      request.commissionId &&
-      !store.commissionAdmitsTarget(request.commissionId, request.capability, request.target)
-    ) {
-      // Detective audit (D15/OQ7): the D12 isolation wall turned this commissioned effect
-      // away — the highest-value entry in the trail (a Contributor reaching past its Project).
-      store.recordAudit({ channel: 'host-invoke', commissionId: request.commissionId, capability: request.capability, target: request.target, outcome: 'denied', tenantId: auditTenant })
-      return sendError(
-        res,
-        'forbidden',
-        `Commission '${request.commissionId}' may not reach '${request.target}' on this Project`,
-      )
-    }
-    // D14 role permission: firing an irreversible (non-monotonic) effect requires the
-    // commission's role to permit 'fire' — a reader may read, but not write/terminal/process.
-    if (
-      request.commissionId &&
-      !isMonotonic(request.capability) &&
-      !store.commissionRolePermits(request.commissionId, 'fire')
-    ) {
-      store.recordAudit({ channel: 'host-invoke', commissionId: request.commissionId, capability: request.capability, target: request.target, outcome: 'denied', tenantId: auditTenant })
-      return sendError(res, 'forbidden', `Commission '${request.commissionId}' (role) may not fire this effect`)
-    }
-    // Resource guardian (D5): a non-monotonic effect must hold a reservation on the
-    // resource (the context element). Monotonic effects (fs.read) are
-    // coordination-free and skip it (CALM). `reserve` is re-entrant for this
-    // authenticated tenant + session; `conflict` (409) when another principal
-    // holds the resource — the escrow
-    // that refuses a concurrent irreversible writer up front. Held (TTL'd) on success
-    // so the session keeps the resource; released if the effect itself fails.
-    let reservation
-    let acquiredHere = false
-    if (!isMonotonic(request.capability)) {
-      // Release on failure must free only what *this* invoke acquired — never a hold
-      // the session already had (e.g. an explicit reservation kept across a consent gate).
-      const reservationOwnerTenant = store.identity(req.headers).tenant.id
-      const heldBefore = store.guardian.heldBy(ctx.id, request.sessionId, reservationOwnerTenant)
+  }))
+  r.uiFormPost(
+    '/bridges/:id/rotate-secret',
+    'one-time bridge pairing-secret rotation is credential ceremony',
+    async ({ req, res, params, body, url }) => {
+      if (!accountTransitionSourceMatches(req, res)) return
+      const idempotencyKey = headerValue(req.headers, 'idempotency-key')
+      if (idempotencyKey && idempotencyKey.length > IDEMPOTENCY_KEY_MAX_LENGTH) {
+        return sendError(res, 'bad_request', `Idempotency-Key must be at most ${IDEMPOTENCY_KEY_MAX_LENGTH} characters.`)
+      }
+      const tenantId = store.identity(req.headers).tenant.id
+      const input = await body<RotateBridgeSecretRequest>()
+      if (!accountTransitionSourceMatches(req, res)) return
       try {
-        reservation = store.guardian.reserve(ctx.id, request.sessionId, {
-          ownerTenant: reservationOwnerTenant,
-        })
+        sendJson(
+          res,
+          store.rotateBridgeSecret(tenantId, params.id, {
+            expectedSecretRevision: input?.expectedSecretRevision,
+            logicalKey: idempotencyKey || undefined,
+            serverOrigin: url.origin,
+          }),
+        )
       } catch (err) {
-        if (err instanceof GuardianError) return sendError(res, err.code, err.message)
+        return sendBridgeError(res, err)
+      }
+    },
+  )
+  r.delete('/bridges/:id', idempotent(async ({ req, res, params, body }) => {
+    if (!accountTransitionSourceMatches(req, res)) return
+    const tenantId = store.identity(req.headers).tenant.id
+    const input = await body<DeleteBridgeRequest>()
+    if (!accountTransitionSourceMatches(req, res)) return
+    try {
+      sendJson(res, store.deleteBridge(tenantId, params.id, input?.expectedRevision))
+    } catch (err) {
+      return sendBridgeError(res, err)
+    }
+  }))
+
+  // Outbound daemon rendezvous edges (authenticated by the Bridge's `br_live_…` pairing secret).
+  r.formPost(
+    '/bridges/poll',
+    'outbound bridge daemon long-poll transport authenticated by pairing secret',
+    async ({ req, res, body }) => {
+      const secret = extractDaemonBearer(req)
+      if (!secret) return sendError(res, 'forbidden', 'Bridge pairing secret is required.')
+      const payload = (await body<BridgeDaemonPollRequest>()) ?? {}
+      const ac = new AbortController()
+      const onClose = () => ac.abort()
+      req.on('close', onClose)
+      try {
+        const result = await store.pollBridgeDaemon(secret, payload, ac.signal)
+        if (!res.writableEnded) sendJson(res, result)
+      } catch (err) {
+        if (!res.writableEnded) return sendBridgeError(res, err)
+      } finally {
+        ;(req as { removeListener?: (ev: string, fn: () => void) => unknown }).removeListener?.('close', onClose)
+      }
+    },
+  )
+  r.formPost(
+    '/bridges/reply',
+    'outbound bridge daemon command-completion callback authenticated by pairing secret',
+    async ({ req, res, body }) => {
+      const secret = extractDaemonBearer(req)
+      if (!secret) return sendError(res, 'forbidden', 'Bridge pairing secret is required.')
+      const reply = await body<BridgeDaemonReplyRequest>()
+      try {
+        const settled = store.replyBridgeDaemon(secret, reply)
+        if (!settled) return sendJson(res, { ok: false, reason: 'command_expired' }, 410)
+        sendJson(res, { ok: true })
+      } catch (err) {
+        return sendBridgeError(res, err)
+      }
+    },
+  )
+
+  // Direct machine callbacks (authenticated by `BRIDGE_ENROLL_TOKEN` when configured).
+  r.formPost(
+    '/bridges/register',
+    'direct machine bridge registration authenticated by host enrollment credential',
+    async ({ req, res, body }) => {
+      if (!bridgeEnrollmentAllowed(req)) return sendError(res, 'forbidden', 'bridge enrollment requires a valid token')
+      const input = await body<RegisterMachineBridgeInput>()
+      if (!input?.label || !input?.host || !Array.isArray(input.capabilities)) {
+        return sendError(res, 'bad_request', 'label, host, and capabilities are required')
+      }
+      if (input.id !== undefined && !/^[a-zA-Z0-9_-]+$/.test(input.id)) {
+        return sendError(res, 'bad_request', 'bridge id must be alphanumeric with dashes/underscores only')
+      }
+      if (!machineTargetAllowed(req, input.id)) {
+        return sendError(res, 'forbidden', 'Cannot overwrite a paired or foreign Bridge via machine registration.')
+      }
+      try {
+        sendJson(res, store.registerMachineBridge(input))
+      } catch (err) {
+        return sendBridgeError(res, err)
+      }
+    },
+  )
+  r.formPost(
+    '/bridges/:id/heartbeat',
+    'machine bridge liveness callback authenticated by host enrollment credential',
+    ({ req, res, params }) => {
+      if (!bridgeEnrollmentAllowed(req) || !machineTargetAllowed(req, params.id)) {
+        return sendError(res, 'forbidden', 'bridge enrollment requires a valid token')
+      }
+      const bridge = store.bridges.heartbeat(params.id)
+      if (!bridge) return sendError(res, 'not_found', `No bridge '${params.id}'`)
+      sendJson(res, bridge)
+    },
+  )
+  r.formPatch(
+    '/bridges/:id/capabilities',
+    'machine bridge capability advertisement callback authenticated by host enrollment credential',
+    async ({ req, res, params, body }) => {
+      if (!bridgeEnrollmentAllowed(req) || !machineTargetAllowed(req, params.id)) {
+        return sendError(res, 'forbidden', 'bridge enrollment requires a valid token')
+      }
+      const { capabilities } = (await body<{ capabilities?: BridgeCapability[] }>()) ?? {}
+      if (!Array.isArray(capabilities)) {
+        return sendError(res, 'bad_request', 'capabilities is required')
+      }
+      try {
+        const bridge = store.setBridgeCapabilities(params.id, capabilities)
+        if (!bridge) return sendError(res, 'not_found', `No bridge '${params.id}'`)
+        sendJson(res, bridge)
+      } catch (err) {
+        return sendBridgeError(res, err)
+      }
+    },
+  )
+  r.formDelete(
+    '/bridges/:id/session',
+    'machine bridge disconnect callback authenticated by host enrollment credential',
+    ({ req, res, params }) => {
+      if (!bridgeEnrollmentAllowed(req) || !machineTargetAllowed(req, params.id)) {
+        return sendError(res, 'forbidden', 'bridge enrollment requires a valid token')
+      }
+      if (!store.bridges.deregister(params.id)) {
+        return sendError(res, 'not_found', `No online bridge '${params.id}'`)
+      }
+      sendJson(res, { ok: true })
+    },
+  )
+
+  // Mediated capability invocation routed through a visible Bridge.
+  r.formPost(
+    '/bridges/:id/invoke',
+    'capability-broker execution edge; excluded until a direct UI control exposes the same scoped act',
+    async ({ req, res, params, body }) => {
+      const callerTenant = store.identity(req.headers).tenant.id
+      const bridge = store.getBridge(params.id, callerTenant)
+      if (!bridge) return sendError(res, 'not_found', `No bridge '${params.id}'`)
+      const request = await body<CapabilityRequest>()
+      if (!request?.capability || typeof request.target !== 'string') {
+        return sendError(res, 'bad_request', 'capability and target are required')
+      }
+      if (
+        request.commandId !== undefined &&
+        (typeof request.commandId !== 'string' ||
+          !request.commandId.trim() ||
+          request.commandId.length > 128 ||
+          /[\u0000-\u001f\u007f]/u.test(request.commandId))
+      ) {
+        return sendError(res, 'bad_request', 'commandId must be 1–128 printable characters')
+      }
+      if (typeof request.sessionId !== 'string' || typeof request.contextId !== 'string') {
+        return sendError(res, 'bad_request', 'sessionId and contextId are required (context mediation)')
+      }
+      if (denyForeignSession(req, res, request.sessionId)) return
+      const ctx = store.resolveSessionContext(request.sessionId, request.contextId)
+      if (!ctx) {
+        return sendError(
+          res,
+          'forbidden',
+          `Context '${request.contextId}' is not attached to session '${request.sessionId}'`,
+        )
+      }
+      if (!scopeMatches(ctx.scope, request.target)) {
+        return sendError(
+          res,
+          'forbidden',
+          `'${request.target}' is outside context '${ctx.id}' (scope '${ctx.scope}')`,
+        )
+      }
+      if (request.commissionId && commissionActorDenied(req, res, request.commissionId)) return
+      const auditTenant = request.commissionId ? store.commissionOwnerTenant(request.commissionId) : undefined
+      if (
+        request.commissionId &&
+        !store.commissionAdmitsTarget(request.commissionId, request.capability, request.target)
+      ) {
+        store.recordAudit({ channel: 'bridge-invoke', commissionId: request.commissionId, capability: request.capability, target: request.target, outcome: 'denied', tenantId: auditTenant })
+        return sendError(
+          res,
+          'forbidden',
+          `Commission '${request.commissionId}' may not reach '${request.target}' on this Project`,
+        )
+      }
+      if (
+        request.commissionId &&
+        !isMonotonic(request.capability) &&
+        !store.commissionRolePermits(request.commissionId, 'fire')
+      ) {
+        store.recordAudit({ channel: 'bridge-invoke', commissionId: request.commissionId, capability: request.capability, target: request.target, outcome: 'denied', tenantId: auditTenant })
+        return sendError(res, 'forbidden', `Commission '${request.commissionId}' (role) may not fire this effect`)
+      }
+      const commandId = request.commandId ?? store.journal.mintCommandId()
+      const prior = store.journal.find(bridge.id, commandId, callerTenant)
+      if (prior) return sendJson(res, prior)
+      if (bridge.status !== 'online') {
+        return sendError(res, 'capability_unavailable', `Bridge '${bridge.id}' is offline`)
+      }
+      let reservation
+      let acquiredHere = false
+      if (!isMonotonic(request.capability)) {
+        const reservationOwnerTenant = callerTenant
+        const heldBefore = store.guardian.heldBy(ctx.id, request.sessionId, reservationOwnerTenant)
+        try {
+          reservation = store.guardian.reserve(ctx.id, request.sessionId, {
+            ownerTenant: reservationOwnerTenant,
+          })
+        } catch (err) {
+          if (err instanceof GuardianError) return sendError(res, err.code, err.message)
+          throw err
+        }
+        acquiredHere = !heldBefore
+      }
+      try {
+        const output =
+          store.bridges.hasActiveDaemon(bridge.id) && !bridgeFs(bridge)
+            ? await store.bridges.dispatchToDaemon(bridge.id, {
+                commandId,
+                capability: request.capability,
+                target: request.target,
+                args: request.args,
+              })
+            : runCapability(bridge, request).output
+        const { effect } = store.journal.append(bridge.id, {
+          commandId,
+          capability: request.capability,
+          target: request.target,
+          output,
+          tenantId: callerTenant,
+        })
+        store.journal.reconcile(bridge.id, callerTenant)
+        if (reservation) store.guardian.commit(reservation.id)
+        if (request.commissionId) {
+          store.recordContribution(request.commissionId)
+          store.recordAudit({ channel: 'bridge-invoke', commissionId: request.commissionId, capability: request.capability, target: request.target, outcome: 'fulfilled', tenantId: auditTenant })
+        }
+        sendJson(res, effect)
+      } catch (err) {
+        if (reservation && acquiredHere) store.guardian.release(reservation.id)
+        if (err instanceof CapabilityError) return sendError(res, err.code, err.message)
         throw err
       }
-      acquiredHere = !heldBefore
-    }
-    try {
-      const result = runCapability(runner, request)
-      const { effect } = store.journal.append(runner.id, {
-        commandId,
-        capability: result.capability,
-        target: result.target,
-        output: result.output,
-      })
-      store.journal.reconcile(runner.id) // relay path: project synchronously
-      if (reservation) store.guardian.commit(reservation.id)
-      // D13 reputation + D15 audit: a successful *commissioned* host effect credits the
-      // Contributor and lands in the detective trail (both no-ops for the legacy path).
-      if (request.commissionId) {
-        store.recordContribution(request.commissionId)
-        store.recordAudit({ channel: 'host-invoke', commissionId: request.commissionId, capability: request.capability, target: request.target, outcome: 'fulfilled', tenantId: auditTenant })
+    },
+  )
+
+  r.formPost(
+    '/bridges/:id/sync',
+    'bridge outbox reconciliation is machine self-service, not an interactive workspace capability',
+    async ({ req, res, params, body }) => {
+      if (!bridgeEnrollmentAllowed(req) || !machineTargetAllowed(req, params.id)) {
+        return sendError(res, 'forbidden', 'bridge enrollment requires a valid token')
       }
-      sendJson(res, effect)
-    } catch (err) {
-      // The effect failed — free the lock only if this invoke is what acquired it.
-      if (reservation && acquiredHere) store.guardian.release(reservation.id)
-      if (err instanceof CapabilityError) return sendError(res, err.code, err.message)
-      throw err
-    }
-  })
+      const bridge = store.bridges.get(params.id)
+      if (!bridge) return sendError(res, 'not_found', `No bridge '${params.id}'`)
+      const { effects } = (await body<SyncEffectsRequest>()) ?? {}
+      if (!Array.isArray(effects) || effects.length > 500) {
+        return sendError(res, 'bad_request', 'effects must be an array of at most 500 items')
+      }
+      for (const rawItem of effects as unknown[]) {
+        const item = rawItem as Record<string, unknown> | null | undefined
+        if (
+          !item ||
+          typeof item !== 'object' ||
+          typeof item.commandId !== 'string' ||
+          !item.commandId.trim() ||
+          item.commandId.length > 128 ||
+          /[\u0000-\u001f\u007f]/u.test(item.commandId) ||
+          typeof item.capability !== 'string' ||
+          typeof item.target !== 'string' ||
+          !item.target.trim() ||
+          item.target.length > 1024 ||
+          (item.at !== undefined && (typeof item.at !== 'number' || !Number.isFinite(item.at) || item.at < 0)) ||
+          (item.status !== undefined && item.status !== 'completed' && item.status !== 'failed' && item.status !== 'denied')
+        ) {
+          return sendError(res, 'bad_request', 'Malformed effect report in sync batch')
+        }
+      }
+      const projected = store.journal.merge(params.id, effects, bridge.tenantId)
+      sendJson(res, { projected, cursor: store.journal.cursor(params.id) })
+    },
+  )
 
-  // The runner's authoritative effect log (read-through). `?since=<seq>` returns
-  // only the tail after a sequence number — the audit/projection read (D2/D3).
-  r.formGet('/runners/:id/effects', 'runner-authoritative machine log authenticated by the enrollment credential', ({ req, res, params, url }) => {
-    // The authoritative effect log (every host op's target + output) is runner-
-    // identity data, not tenant-scoped — gated by the SAME enrollment token as the
-    // lifecycle routes, or any signed-in tenant could read another's host activity.
-    if (!enrollmentAllowed(req)) return sendError(res, 'forbidden', 'runner enrollment requires a valid token')
-    if (!store.registry.get(params.id)) return sendError(res, 'not_found', `No runner '${params.id}'`)
-    const since = Number(url.searchParams.get('since') ?? 0) || 0
-    sendJson(res, store.journal.log(params.id, since))
-  })
-
-  // A runner replays its outbox — effects it executed out-of-band (via the
-  // co-located fast path, or while the server was unreachable). Merged idempotently
-  // by commandId, then projected; returns what was newly projected + the cursor.
-  r.formPost('/runners/:id/sync', 'runner outbox reconciliation is machine self-service, not an interactive workspace capability', async ({ req, res, params, body }) => {
-    // Merging into the runner's AUTHORITATIVE log (the D2/D3 system of record audit
-    // and projection trust) is a runner-identity write — the same enrollment gate
-    // as heartbeat, or any signed-in tenant could inject fabricated effects.
-    if (!enrollmentAllowed(req)) return sendError(res, 'forbidden', 'runner enrollment requires a valid token')
-    if (!store.registry.get(params.id)) return sendError(res, 'not_found', `No runner '${params.id}'`)
-    const { effects } = await body<SyncEffectsRequest>()
-    if (!Array.isArray(effects)) return sendError(res, 'bad_request', 'effects is required')
-    store.journal.merge(params.id, effects)
-    const projected = store.journal.reconcile(params.id)
-    sendJson(res, { projected, cursor: store.journal.cursor(params.id) })
-  })
+  // Public downloadable Bridge daemon & setup manual (mirroring `/connector` and `/connector/setup`).
+  let bridgeConnectorJs: string | null = null
+  r.formGet(
+    '/bridge-connector',
+    'downloadable bridge daemon program — installation transport, not workspace capability',
+    ({ res }) => {
+      bridgeConnectorJs ??= stripTypeScriptTypes(
+        readFileSync(fileURLToPath(new URL('../../connector/bridge-connector.ts', import.meta.url)), 'utf8'),
+      )
+      res.setHeader('Content-Disposition', 'attachment; filename="bridge-connector.mjs"')
+      sendText(res, bridgeConnectorJs, 'text/javascript; charset=utf-8')
+    },
+  )
+  r.formGet(
+    '/bridge-connector/setup',
+    'bridge daemon installation guide — setup transport, not workspace capability',
+    ({ res, url }) => {
+      sendText(res, renderBridgeConnectorSetup(`${url.origin}${API_BASE_PATH}`), 'text/markdown; charset=utf-8')
+    },
+  )
 
   // ── Model providers (the cognition source — docs/agent-commons.md, D9) ──────
   // The registered cognition sources an Agent's `providerId` binds — account-scoped
@@ -2067,7 +2285,7 @@ export function buildRouter(): Router {
 
   // ── Worker Agents (docs/agent-commons.md, D6) ──────────────────────────────
   // The user-created workers. `/agents` is the host-bound type's *former* route name,
-  // freed by the D6 rename (host is now `/runners`), so the bare word goes to the worker.
+  // freed by the D6/Bridge migration (host custody is now `/bridges`), so the bare word goes to the worker.
   // The Agents hub manages them (create / patch / delete); the Contributor view +
   // commission picker read this to resolve labels and offer agents. POST resolves the
   // prompt body from `systemPromptId` and treats an omitted tool grant as empty, then runs
@@ -4226,41 +4444,40 @@ export function buildRouter(): Router {
 
   // ── Served filesystem sources (Files / Photos / Folder — contract/fs.ts) ──────
   // The three context types served from a REAL filesystem, addressed by `?source=`:
-  // `cloud` (the web backend's storage) and `runner:<id>` (a runner's host, proxied
-  // through the broker). UNGATED — they work on both backends (each reads its own
-  // disk), unlike the native arbitrary-path seam below. The `ui-host` source is
-  // client-side and is never served here. The bytes route backs `<img src>`.
-  r.get('/fs/sources', ({ res }) => {
-    sendJson(res, store.fsSources())
+  // `cloud` (the web backend's storage) and `bridge:<id>` (a provisioned Bridge's
+  // host root, proxied through the broker). UNGATED — they work on both backends
+  // (each reads its own disk), unlike the native arbitrary-path seam below.
+  r.get('/fs/sources', ({ req, res }) => {
+    sendJson(res, store.fsSources(store.identity(req.headers).tenant.id))
   })
-  r.get('/fs/catalog', ({ res, url }) => {
+  r.get('/fs/catalog', ({ req, res, url }) => {
     const source = url.searchParams.get('source')
     if (!source) return sendError(res, 'bad_request', 'source is required')
-    const catalog = store.fsCatalog(source)
+    const catalog = store.fsCatalog(source, store.identity(req.headers).tenant.id)
     if (!catalog) return sendError(res, 'not_found', `No filesystem source '${source}'`)
     sendJson(res, catalog)
   })
-  r.get('/fs/folder', ({ res, url }) => {
+  r.get('/fs/folder', ({ req, res, url }) => {
     const source = url.searchParams.get('source')
     const path = url.searchParams.get('path')
     if (!source || !path) return sendError(res, 'bad_request', 'source and path are required')
-    const contents = store.fsFolder(source, path)
+    const contents = store.fsFolder(source, path, store.identity(req.headers).tenant.id)
     if (!contents) return sendError(res, 'not_found', `No folder '${path}' on source '${source}'`)
     sendJson(res, contents)
   })
-  r.get('/fs/text', ({ res, url }) => {
+  r.get('/fs/text', ({ req, res, url }) => {
     const source = url.searchParams.get('source')
     const path = url.searchParams.get('path')
     if (!source || !path) return sendError(res, 'bad_request', 'source and path are required')
-    const content = store.fsText(source, path)
+    const content = store.fsText(source, path, store.identity(req.headers).tenant.id)
     if (!content) return sendError(res, 'not_found', `No file '${path}' on source '${source}'`)
     sendJson(res, content)
   })
-  r.get('/fs/content', ({ res, url }) => {
+  r.get('/fs/content', ({ req, res, url }) => {
     const source = url.searchParams.get('source')
     const path = url.searchParams.get('path')
     if (!source || !path) return sendError(res, 'bad_request', 'source and path are required')
-    const bytes = store.fsBytes(source, path)
+    const bytes = store.fsBytes(source, path, store.identity(req.headers).tenant.id)
     if (!bytes) return sendError(res, 'not_found', `No file '${path}' on source '${source}'`)
     sendBytes(res, bytes.bytes, bytes.contentType)
   })

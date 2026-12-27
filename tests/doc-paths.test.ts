@@ -29,14 +29,24 @@ import { ROOT } from './helpers/source.ts'
 const HISTORICAL: Record<string, string> = {
   'docs/agent-commons-impl-plan.md → server/agent-runtime.ts':
     'the row DOCUMENTS this rename (→ server/runner-runtime.ts); naming the old path is the point',
+  'docs/agent-commons-impl-plan.md → server/runner-runtime.ts':
+    'same historical rename row; generalized to server/bridgeRuntime.ts in the Bridge migration',
   'docs/agent-commons-impl-plan.md → server/data/agents.ts':
     'same row, same rename (→ server/data/runners.ts)',
+  'docs/agent-commons-impl-plan.md → server/data/runners.ts':
+    'same historical rename row; generalized to server/data/bridges.ts in the Bridge migration',
+  'docs/agent-commons.md → contract/agents.ts':
+    'historical D6 design log explaining why worker Agent split from the old contract/agents.ts host type (now contract/bridges.ts)',
   'docs/notification-routing.md → src/components/NotificationsPanel.tsx':
     'a quoted snapshot of the pre-initiative code; the file is NotificationList.tsx now, and the passage says so',
   'docs/design/IMPLEMENTATION.md → tests/identities-default.test.ts':
     'ledger row 55 records DELETING this suite when P9 tombstoned /v1/identities',
   'docs/design/IMPLEMENTATION.md → tests/identities-route.test.ts':
     'same retirement: rows 49/51 cite it as it stood, row 55 records its removal',
+  'docs/design/IMPLEMENTATION.md → server/registry.test.ts':
+    'historical ledger row 13 cites the pre-Bridge suite superseded by server/bridgeRegistry.test.ts',
+  'docs/design/IMPLEMENTATION.md → server/routes/runner-enroll.test.ts':
+    'historical ledger row 14 cites the pre-Bridge suite superseded by server/routes/bridge-enroll.test.ts',
 }
 
 /** Every markdown file that makes claims about this repo.

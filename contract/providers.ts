@@ -2,7 +2,7 @@
  *  A registered *cognition source* (docs/agent-commons.md, D9): one model-protocol
  *  integration point with named **effort levels** and an optional **provider plan**
  *  — the root of the D8 budget cascade. An Agent's *mind*; each Agent selects exactly
- *  one. Account-scoped and referenceable by id, like a Runner — never attached
+ *  one. Account-scoped and referenceable by id, like a Bridge — never attached
  *  per-thread as a context.
  *
  *  The provider's credential / base-URL / model config is **server-side only** and is
@@ -13,6 +13,7 @@
  *  policy instead of creating provider-specific tool authority. */
 import type { Budget } from './budget.ts'
 import type { Authority } from './authority.ts'
+import type { BridgeProvenance } from './bridges.ts'
 
 /** The seeded default provider's id — the degenerate N=1 anchor both sides
  *  reference: the backend seeds it (server/data/providers.ts) and resolves unset
@@ -177,6 +178,8 @@ export interface ModelProvider {
    *  reach. An Agent's authority must be a subset (`overAuthority`). Absent =
    *  unrestricted. */
   authority?: Authority
+  /** Serve-time provenance when this provider is provisioned by a Layer-1 Bridge. */
+  bridge?: BridgeProvenance
 }
 
 /** Selectable endpoint models, shared by UI and server admission. A real catalog

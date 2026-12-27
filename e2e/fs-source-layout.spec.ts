@@ -6,8 +6,8 @@ test('every filesystem picker keeps long source choices contained and clickable 
   test.setTimeout(ms(90_000))
   const sources = [
     { id: 'cloud', kind: 'cloud', label: 'Cloud storage' },
-    { id: 'runner-a', kind: 'runner', label: 'Design workstation with a deliberately long identifying name' },
-    { id: 'runner-b', kind: 'runner', label: 'Build server' },
+    { id: 'bridge:a', kind: 'bridge', bridgeId: 'a', label: 'Design workstation with a deliberately long identifying name' },
+    { id: 'bridge:b', kind: 'bridge', bridgeId: 'b', label: 'Build server' },
   ]
   await page.route('**/api/v1/fs/sources', route => route.fulfill({ json: sources }))
   await page.route('**/api/v1/fs/catalog?*', route => {

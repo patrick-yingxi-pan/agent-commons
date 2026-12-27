@@ -15,7 +15,7 @@ export { useContributionMcpEffectAttempt } from '../controller/contributionMcpEf
 import type { AuthAccount, MyInvite, MyOrg, MyWork, OrgInviteRow, OrgMemberRow } from '../../contract/index.ts'
 import type { AdminInviteRow, AdminTenantRow, AdminTokenRow, AdminUserRow, OpsSummary } from '../../contract/index.ts'
 import type {
-  Runner,
+  Bridge,
   Agent,
   AgentDirectoryEntry,
   AuditEntry,
@@ -181,11 +181,11 @@ export function useOrgInvites(orgId: string | undefined, enabled: boolean): Quer
   return useQuery(keys.orgInvites(orgId ?? ''), () => apiGet<OrgInviteRow[]>(paths.orgInvites(orgId!)), !!orgId && enabled)
 }
 
-/** The live registry of native runners (one per connected host) + the
- *  capabilities each advertises. Updates as runners connect/disconnect/re-grant
- *  (the `runner.*` ambient events invalidate this). */
-export function useRunners(): QueryState<Runner[]> {
-  return useQuery(keys.runners, () => apiGet<Runner[]>(paths.runners))
+/** The live registry of Layer-1 Bridges + their advertised offerings and
+ *  Layer-2 provisioning state. Updates on `bridge.changed`. */
+export function useBridges(): QueryState<Bridge[]> {
+  const identity = useMe()
+  return useQuery(keys.bridges, () => apiGet<Bridge[]>(paths.bridges), identity.data !== undefined)
 }
 
 /** The registered Model providers (docs/agent-commons.md, D9) — the cognition
@@ -421,11 +421,13 @@ export function retryGlobalSearch(q: string, page?: SearchPage): void {
   invalidate(keys.search(q, page))
 }
 
-/** A runner's authoritative effect log (the server's projection of it). Updates
- *  as effects project (`runner.effect` invalidates it). */
-export function useRunnerEffects(runnerId: string): QueryState<CapabilityEffect[]> {
-  return useQuery(keys.runnerEffects(runnerId), () =>
-    apiGet<CapabilityEffect[]>(paths.runnerEffects(runnerId)),
+/** A Bridge's bounded mediated-capability effect journal (`GET /bridges/:id/effects`).
+ *  Updates as effects project (`bridge.effect` invalidates it). */
+export function useBridgeEffects(bridgeId: string, enabled = true): QueryState<CapabilityEffect[]> {
+  return useQuery(
+    keys.bridgeEffects(bridgeId),
+    () => apiGet<CapabilityEffect[]>(paths.bridgeEffects(bridgeId)),
+    Boolean(bridgeId) && enabled,
   )
 }
 

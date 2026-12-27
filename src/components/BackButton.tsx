@@ -12,7 +12,7 @@ import { ArrowLeft } from 'lucide-react'
 import { PAGE_BACK_CLASS } from '../lib/pageHeader'
 import { resolveBackLabel, type NavLocation } from '../lib/nav'
 import { useRelations } from '../controller/useRelations'
-import { useAgents, useAgentToolCatalog, useMyDiscussions, useProviders, useSavedContexts, useSchedules, useSystemPrompts } from '../api'
+import { useAgents, useAgentToolCatalog, useBridges, useMyDiscussions, useProviders, useSavedContexts, useSchedules, useSystemPrompts } from '../api'
 import { discussionTitle } from '../../contract/social.ts'
 import { agentToolLabel } from '../lib/agentStructure.ts'
 
@@ -30,6 +30,7 @@ export function BackButton({ to, onBack }: { to: NavLocation | null; onBack: () 
   const discussions = useMyDiscussions().data ?? []
   const contexts = useSavedContexts().data?.contexts ?? []
   const providers = useProviders().data ?? []
+  const bridges = useBridges().data ?? []
   const agents = useAgents().data ?? []
   const prompts = useSystemPrompts().data ?? []
   const tools = useAgentToolCatalog().data?.entries ?? []
@@ -42,6 +43,7 @@ export function BackButton({ to, onBack }: { to: NavLocation | null; onBack: () 
     discussion: byId(discussions, (d) => d.id, (d) => discussionTitle(d.posts[0]?.body, 40)),
     context: byId(contexts, (c) => c.id, (c) => c.label),
     provider: byId(providers, (p) => p.id, (p) => p.label),
+    bridge: byId(bridges, (b) => b.id, (b) => b.label),
     agent: byId(agents, (a) => a.id, (a) => a.label),
     prompt: byId(prompts, (p) => p.id, (p) => p.label),
     tool: byId(tools, (tool) => tool.name, (tool) => agentToolLabel(tool.name)),

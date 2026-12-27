@@ -224,8 +224,25 @@ import { fsReader, type FsReader } from '../fs.ts'
 import { attachmentImageRef, attachmentSnapshotId, isAttachmentInput } from '../../contract/attachmentInput.ts'
 import { buildDiscussionSnapshot, discussionIdFromContextId } from '../../contract/discussionSnapshot.ts'
 import { artifactIdFromContextId, buildArtifactSnapshot } from '../../contract/artifactSnapshot.ts'
-import type { FsCatalog, FsFileContent, FsFolderContents, FsSource, Identity } from '../../contract/index.ts'
-import { fsRecentKey, parseFsRecentKey, docBlockText, MAX_ARTIFACT_BLOCK_CHARS, withDocBlockText } from '../../contract/index.ts'
+import type {
+  Bridge,
+  BridgeCapability,
+  BridgeDaemonPollRequest,
+  BridgeDaemonPollResponse,
+  BridgeDaemonReplyRequest,
+  BridgeSecretRecovery,
+  CapabilityEffect,
+  CreateBridgeRequest,
+  CreatedBridgeResponse,
+  FsCatalog,
+  FsFileContent,
+  FsFolderContents,
+  FsSource,
+  Identity,
+  RotatedBridgeSecretResponse,
+  UpdateBridgeRequest,
+} from '../../contract/index.ts'
+import { fsRecentKey, parseBridgeFsSourceId, parseFsRecentKey, docBlockText, MAX_ARTIFACT_BLOCK_CHARS, withDocBlockText } from '../../contract/index.ts'
 import { resolveIdentity, ANONYMOUS_IDENTITY, LOCAL_IDENTITY } from '../identity.ts'
 import { nonNegativeIntEnv } from '../env.ts'
 import { SAVED_CONTEXTS, CONNECTED_CONNECTOR_IDS, CONNECTED_MCP_IDS } from '../data/savedContexts.ts'
@@ -240,7 +257,7 @@ let providerUsageEpoch = 0
 import { mintAuthority } from '../authority.ts'
 import { CapabilityUnavailableError, ConflictError, NotFoundError, ValidationError } from '../conflict.ts'
 import { LimitError } from '../limit.ts'
-import { scopeMatches } from '../runner-runtime.ts'
+import { scopeMatches } from '../bridgeScopes.ts'
 import { isEndpointProtocol, MAX_DISCUSSION_POSTS, MENTION_MAX_NAME_LEN } from '../../contract/index.ts'
 import { contextBreakdown, intersectAuthority, authorityAdmits, projectAdmittedAuthority, unrestricted, isProjectEffectMonotonic, rolePermits, roleRank, PROJECT_ROLES, OPEN_WORK_FIELD_MAX, WORK_ITEM_COMMENT_MAX, CONTRIBUTION_FIELD_MAX as MAX_CONTRIBUTION_FIELD_CHARS, CHANGE_ENTRY_KINDS, DELEGATED_ACT_KINDS, ESCALATION_TRIGGERS, clampAuthority, clampBudget, probeScore, SEARCH_GROUP_CAP, SEARCH_PAGE_SIZE, NOTIFICATION_CAP } from '../../contract/index.ts'
 import type { Agent, AgentChangeProposal, AgentConfigurationPatch, AgentDirectoryEntry, AgentPublicFork, AgentResolvedItem, AppNotification, AuditEntry, ProposalCheck, Authority, Budget, CapabilityType, Commission, CommissionConfigurationPatch, CreateAgentRequest, ModelInfo, ModelProvider, ProviderDefinitionPatch, MyWork, MyWorkItem, MyWorkProposal, OpenSubGoal, Contribution, OpenContributionRequest, Delegation, CreateDelegationRequest, OwnerActivity, FollowRow, OwnerFollowFace, OwnerProfile, PostOpenSubGoalRequest, PrincipalRef, ProjectAction, ProjectDirectoryEntry, ProjectEffectResult, ProjectEffectType, ProjectRole, ProjectSubGoal, PromptProbeResult, ProposeAgentChangeRequest, ProxyRequest, ProxyResult, Reservation, SearchGroup, SearchHit, SearchPage, SearchResponse, SystemPromptDefinitionFields, SystemPromptDefinitionPatch, SystemPromptEntry, WatchState, WorkItemComment } from '../../contract/index.ts'
@@ -250,12 +267,12 @@ import { SYSTEM_PROMPTS, SP_DEFAULT_ID, DEFAULT_SYSTEM_PROMPT_BODY } from '../da
 import { SEED_COMMISSIONS } from '../data/commissions.ts'
 import { baseToolDefinitions } from '../model/tools.ts'
 import { systemPrompt, resolvedModelId, generateContributionReview, generateDelegatedJudgment, generateCommissionMcpArguments, generateAgentRequestArguments, generateAgentRequestReply } from '../generate.ts'
-import { RunnerRegistry } from '../registry.ts'
-import { RunnerJournal } from '../journal.ts'
+import { BridgeRegistry, BridgeRegistryError, type RegisterMachineBridgeInput } from '../bridgeRegistry.ts'
+import { BridgeJournal } from '../bridgeJournal.ts'
 import { RelayRuntime, hashRelaySecret, mintRelaySecret, relaySecretHint, sameSecretHash } from '../relay.ts'
 import { ResourceGuardian, GuardianError } from '../guardian.ts'
-import { LOCAL_RUNNER_ID, LOCAL_RUNNER_SEED } from '../data/runners.ts'
-import { runnerFs } from '../runnerFs.ts'
+import { DEMO_VPC_BRIDGE_SEED, LOCAL_BRIDGE_CLEAN_SEED, LOCAL_BRIDGE_SEED } from '../data/bridges.ts'
+import { bridgeFs } from '../bridgeFs.ts'
 import { DEFAULT_AGENT } from '../data/workers.ts'
 import { EMPTY_WORKSPACE, workspaceFromSeed } from '../workspace.ts'
 import { PersistenceWriteError, STORE_VERSION, loadState, saveState, type PersistedState, type StoredNotification, type StoredAgentProposal, type StoredA2aPeer, type StoredOpenSubGoal, type StoredWorkItemComment, type StoredContribution, type StoredContributionEvent, type StoredDelegation, type StoredDelegationRetirement, type StoredGrant, type StoredDiscussion, type StoredDiscussionPost, type StoredSocialProposal } from '../persistence/persist.ts'
@@ -1911,7 +1928,7 @@ function proxyRequestDraftModel(row: StoredProxyRequest): AgentRequestDraftModel
   const agent = WORKER_AGENTS.get(row.intent.owner.agentId)
   const provider = agent?.providerId && store.listProviders(row.intent.owner.tenantId).find(item => item.id === agent.providerId)
   if (!agent || !provider || provider.kind === 'session') return undefined
-  const config = PROVIDER_CONFIGS.get(provider.id) ?? {}
+  const config = store.providerConfig(provider.id)
   // No ambient development fallback: selecting an inspected call does not
   // quietly opt into a different model endpoint or fabricate model advice.
   if (endpointExecution(config) !== 'configured') return undefined
@@ -2265,7 +2282,36 @@ const PROVIDER_CONFIGS = new Map<string, ProviderConfig>(SEED_PROVIDER_CONFIGS)
 // Absence means the fixed default's live definition, never a tenant preference
 // or its original seed grants. Explicit-unknown legacy lookup is unchanged;
 // management and execution admission own their exact-identity checks.
-const resolveProvider = (id?: string): ModelProvider => MODEL_PROVIDERS.get(id ?? DEFAULT_PROVIDER.id) ?? DEFAULT_PROVIDER
+const exactProviderById = (id?: string, viewerTenantId?: string): ModelProvider | undefined => {
+  if (!id) return undefined
+  const stored = MODEL_PROVIDERS.get(id)
+  if (stored) return viewerTenantId && !registryVisible(stored, viewerTenantId) ? undefined : stored
+  if (id.startsWith('bridge-provider-')) {
+    return bridges.projectedProviders(viewerTenantId).find((p) => p.id === id)
+  }
+  return undefined
+}
+
+function bridgeProviderConfig(id?: string): ProviderConfig | undefined {
+  if (!id || !id.startsWith('bridge-provider-')) return undefined
+  const projected = bridges.projectedProviders().find((p) => p.id === id)
+  if (!projected) return { protocol: 'openai-responses' }
+  if (projected.kind === 'session') return { kind: 'session' }
+  if (projected.execution === 'unconfigured') return { protocol: 'openai-responses' }
+  const defaultModel = projected.defaultModelId ?? projected.models?.[0]?.id
+  return {
+    ...(defaultModel ? { model: defaultModel } : {}),
+    ...(projected.replyOutputTokens ? { replyOutputTokens: projected.replyOutputTokens } : {}),
+    capabilities: { toolUse: true },
+  }
+}
+
+const resolveProvider = (id?: string, viewerTenantId?: string): ModelProvider => {
+  if (!id) return MODEL_PROVIDERS.get(DEFAULT_PROVIDER.id) ?? DEFAULT_PROVIDER
+  const exact = exactProviderById(id, viewerTenantId)
+  if (exact) return exact
+  return MODEL_PROVIDERS.get(DEFAULT_PROVIDER.id) ?? DEFAULT_PROVIDER
+}
 
 function validateProviderProtocolConfig(config: ProviderConfig): void {
   if (config.replyOutputTokens !== undefined && !isReplyOutputTokens(config.replyOutputTokens)) {
@@ -2299,8 +2345,8 @@ function scheduleModelLabel(provider: ModelProvider, modelId?: string, effort?: 
  * Resolve inherited models from private execution configuration, then preserve
  * known settings, omit unsupported ones and refuse stale subset selections. */
 function scheduleEffort(provider: ModelProvider, modelId: string | undefined, effort: string | undefined): string | undefined {
-  const config = PROVIDER_CONFIGS.get(provider.id)
-  const effectiveModelId = modelId ?? (config ? resolvedModelId(config) : undefined)
+  const config = PROVIDER_CONFIGS.get(provider.id) ?? bridgeProviderConfig(provider.id)
+  const effectiveModelId = modelId ?? provider.defaultModelId ?? (config ? resolvedModelId(config) : undefined)
   const model = provider.models?.find((candidate) => candidate.id === effectiveModelId)
   const levels = effortLevelsFor(provider, model)
   if (effort !== undefined && levels.length > 0 && !levels.includes(effort)) {
@@ -2321,7 +2367,7 @@ function scheduleBindingChoice(
   const agentId = patch.agentId ?? task.agentId ?? DEFAULT_AGENT.id
   const agent = agents.find((candidate) => candidate.id === agentId)
   if (!agent) throw new ValidationError(`No Agent '${agentId}' is available to this routine.`)
-  const providers = [...MODEL_PROVIDERS.values()].filter((provider) => registryVisible(provider, tenantId))
+  const providers = store.listProviders(tenantId)
 
   let providerId = patch.providerId ?? task.providerId ?? agent.providerId ?? DEFAULT_PROVIDER.id
   let modelId = patch.modelId === null
@@ -2393,6 +2439,9 @@ function effectiveProviderOf(session?: Session): ModelProvider {
 /** Derive selectable models from private connection truth, never writable or
  * persisted public annotations. A catalog-less endpoint offers its exact default. */
 function modelChoicesOf(provider: ModelProvider): ModelInfo[] {
+  if (provider.bridge) {
+    return providerModelChoices(provider)
+  }
   const config = PROVIDER_CONFIGS.get(provider.id)
   return providerModelChoices({
     ...provider, defaultModelId: resolvedModelId(config), execution: endpointExecution(config),
@@ -2549,7 +2598,7 @@ function agentAuthorityCeiling(agent: Agent | undefined, provider: ModelProvider
 // Agent's original parent. Unlike legacy definition lookup, execution authority
 // requires exact, currently visible identities and fails closed when unavailable.
 function selectedAgentAuthority(agent: Agent | undefined, provider: ModelProvider | undefined, tenantId: string): Authority {
-  const parent = MODEL_PROVIDERS.get(agent?.providerId ?? DEFAULT_PROVIDER.id)
+  const parent = exactProviderById(agent?.providerId ?? DEFAULT_PROVIDER.id, tenantId)
   if (!agent || !provider || !parent || !registryVisible(agent, tenantId) ||
       !registryVisible(provider, tenantId) || !registryVisible(parent, tenantId)) {
     return { tools: [], connectors: [], scopes: [] }
@@ -2954,7 +3003,7 @@ function routineMcpFacts(task: ScheduledTask): { reviewHash: string; disclosures
   const audience = refs.flatMap(ref => grants.filter(row => row.subject.kind === ref.kind && row.subject.id === ref.id))
     .sort((a, b) => a.id.localeCompare(b.id))
   const agent = WORKER_AGENTS.get(task.agentId ?? DEFAULT_AGENT.id)
-  const provider = MODEL_PROVIDERS.get(task.providerId ?? agent?.providerId ?? DEFAULT_PROVIDER.id)
+  const provider = exactProviderById(task.providerId ?? agent?.providerId ?? DEFAULT_PROVIDER.id, owner)
   // Reputation, forks, publication history, and provider online/secret telemetry
   // are activity/provenance, not the configuration this permission reviewed.
   // Keep this projection explicit so those fields cannot silently enter the hash.
@@ -2983,7 +3032,7 @@ function routineMcpFacts(task: ScheduledTask): { reviewHash: string; disclosures
     // Ordinary same-provider approvals retain their exact hash. An override
     // also reviews its inherited parent, including a sparse Agent's live shrink.
     ...(parentProviderId !== provider?.id
-      ? { parentProvider: reviewedProvider(MODEL_PROVIDERS.get(parentProviderId)) } : {}),
+      ? { parentProvider: reviewedProvider(exactProviderById(parentProviderId, owner)) } : {}),
     project: project ? { id: project.id, shared: project.shared ?? false } : null,
     audience: audience.map(row => ({ id: row.id, subject: row.subject, audience: row.audience, tier: row.tier,
       audienceTenant: row.audienceTenant, redeemedBy: row.redeemedBy ?? [] })),
@@ -3352,68 +3401,66 @@ function applyMessage(session: Session, message: Message, at = Date.now()): void
   session.updatedAt = at
 }
 
+// The Layer-1 Bridge registry + live Layer-2 projector. In local/native/demo mode
+// we seed the co-located Bridge ("This Device", pinned against reaping) plus the
+// demo VPC service Bridge in Ada's workspace; remote clean boots seed none.
+const bridges = new BridgeRegistry(emit, () => defaultTenantId())
+if (NATIVE) {
+  bridges.seed(worldMode === 'demo' ? LOCAL_BRIDGE_SEED : LOCAL_BRIDGE_CLEAN_SEED, { pin: true })
+}
+if (worldMode === 'demo') {
+  bridges.seed(DEMO_VPC_BRIDGE_SEED, { pin: true })
+}
+
+// The effect journal — each Bridge's bounded log of mediated host/service effects.
+// Emits tenant-scoped `bridge.effect` as effects project.
+const journal = new BridgeJournal(emit)
+
 // Materialize the session row for every seeded run — at module init, after the
 // funnel's declarations (the `const` policy knobs above are TDZ before this
 // line) and after SEED_SESSIONS' pristine capture. Quiet: registers without
 // broadcasting, so booting doesn't inflate the event log.
 materializeRunSessions()
 
-// The native-runner registry — the broker's live view of connected hosts. In
-// native/mock mode we seed the co-located runner (the one-runner registry the
-// static capabilities describe); a remote web server seeds none.
-const registry = new RunnerRegistry(emit)
-if (NATIVE) {
-  // The co-located sidecar: always reachable while this process is up, and it has no
-  // external heartbeat client, so pin it against liveness reaping (it would otherwise be
-  // swept after the TTL and the runner-host fs source would vanish).
-  registry.register(LOCAL_RUNNER_SEED)
-  registry.pin(LOCAL_RUNNER_ID)
-}
-
 // Resolve a served filesystem source id (`?source=`) to its reader + descriptor.
-// `cloud` → the web backend's storage; `runner:<id>` → that online runner's host,
-// proxied through the broker (the in-process reader stands in for the on-host
-// runner reading its own disk). `ui-host` is client-side, so it never resolves
-// here; an unknown / offline / unmapped / ungranted source → undefined (→ 404).
-function resolveFsReader(sourceId: string, capability: 'fs.read' | 'fs.list'): { reader: FsReader; source: FsSource } | undefined {
+// `cloud` → the web backend's storage; `bridge:<id>[:<offeringId>]` → that online,
+// provisioned Bridge's mapped host root. `ui-host` is client-side, so it never
+// resolves here; an unknown / offline / unprovisioned / unmapped source → undefined.
+function resolveFsReader(
+  sourceId: string,
+  capability: 'fs.read' | 'fs.list',
+  viewerTenantId?: string,
+): { reader: FsReader; source: FsSource } | undefined {
   if (sourceId === 'cloud') return { reader: cloudReader, source: CLOUD_SOURCE }
-  if (sourceId.startsWith('runner:')) {
-    const runnerId = sourceId.slice('runner:'.length)
-    const runner = registry.get(runnerId)
-    if (!runner || runner.status !== 'online') return undefined
-    const mapped = runnerFs(runner)
-    if (!mapped?.supports(capability)) return undefined
-    return { reader: mapped.reader, source: { id: sourceId, kind: 'runner', label: runner.label, runnerId } }
+  const parsed = parseBridgeFsSourceId(sourceId)
+  if (!parsed) return undefined
+  const bridge = bridges.get(parsed.bridgeId, viewerTenantId)
+  if (!bridge || bridge.status !== 'online') return undefined
+  if (!bridges.fsOfferingProvisioned(parsed.bridgeId, parsed.offeringId, viewerTenantId)) return undefined
+  const mapped = bridgeFs(bridge)
+  if (!mapped?.supports(capability)) return undefined
+  return {
+    reader: mapped.reader,
+    source: { id: sourceId, kind: 'bridge', label: bridge.label, bridgeId: bridge.id },
   }
-  return undefined
 }
 
-function folderSnapshotStillPermitted(snapshot: ServedFolderSnapshot): boolean {
+function folderSnapshotStillPermitted(snapshot: ServedFolderSnapshot, viewerTenantId?: string): boolean {
   if (snapshot.sourceId === 'cloud') return true
-  const runner = registry.get(snapshot.sourceId.slice('runner:'.length))
-  return !!runner && runner.status === 'online' &&
-    !!runnerFs(runner)?.permitsFolderSnapshot(snapshot.path, snapshot.files)
+  const parsed = parseBridgeFsSourceId(snapshot.sourceId)
+  if (!parsed) return false
+  const bridge = bridges.get(parsed.bridgeId, viewerTenantId)
+  if (!bridge || bridge.status !== 'online') return false
+  if (!bridges.fsOfferingProvisioned(parsed.bridgeId, parsed.offeringId, viewerTenantId)) return false
+  return !!bridgeFs(bridge)?.permitsFolderSnapshot(snapshot.path, snapshot.files)
 }
 
 /** The server-known filesystem sources for the picker's source switcher — the web
- *  backend's cloud storage, plus any online runner advertising fs access that the
- *  broker can actually read (has a mapped root). The client prepends its own
- *  `ui-host` source. */
-function fsSourceList(): FsSource[] {
-  const runnerSources = registry
-    .list()
-    .filter((r) => {
-      if (r.status !== 'online') return false
-      const mapped = runnerFs(r)
-      return mapped?.supports('fs.read') || mapped?.supports('fs.list')
-    })
-    .map((r): FsSource => ({ id: `runner:${r.id}`, kind: 'runner', label: r.label, runnerId: r.id }))
-  return [CLOUD_SOURCE, ...runnerSources]
+ *  backend's cloud storage, plus any online, provisioned Bridge advertising fs
+ *  access that the broker can read. The client prepends its own `ui-host` source. */
+function fsSourceList(viewerTenantId?: string): FsSource[] {
+  return [CLOUD_SOURCE, ...bridges.projectedFsSources(viewerTenantId)]
 }
-
-// The effect journal — each runner's authoritative log of its host's effects (D2)
-// + the server's projection of it. Emits `runner.effect` as effects project.
-const journal = new RunnerJournal(emit)
 
 // The delegated-cognition relay runtime (docs/delegated-cognition-provider.md) —
 // the transient half of every `kind:'session'` provider: one-entry slot, parked
@@ -3511,6 +3558,7 @@ function snapshot(): PersistedState {
     recentsByTenant: persistedContextRecents.tenantRecents,
     graph,
     savedContexts: contextRegistry.persistedContexts(),
+    bridges: bridges.snapshot(),
     mcpConnections: mcpConnectionRegistry.snapshot(),
     mcpActivityAuthorities: [...mcpActivityAuthorities.values()].map(row => ({ ...row })),
     mcpInputFlows: structuredClone([...mcpInputFlows.values()]),
@@ -3631,6 +3679,10 @@ function cleanFirstBootState(): PersistedState {
   clean.recentsByTenant = []
   clean.graph = emptyGraph()
   clean.savedContexts = []
+  clean.bridges = {
+    bridges: NATIVE ? [structuredClone(LOCAL_BRIDGE_CLEAN_SEED)] : [],
+    retiredCreationIds: [],
+  }
   clean.mcpConnections = { connections: [], retired: [] }
   clean.routineMcp = { policies: [], runs: [], decisions: [] }
   clean.commissionMcp = emptyCommissionMcpRegistry()
@@ -4028,6 +4080,11 @@ function rehydrate(s: PersistedState): boolean {
     defaultRecents: s.recents,
     tenantRecents: s.recentsByTenant,
   })
+  bridges.rehydrate(s.bridges, {
+    localSeed: NATIVE ? (demoWorld ? LOCAL_BRIDGE_SEED : LOCAL_BRIDGE_CLEAN_SEED) : undefined,
+    demoSeeds: demoWorld ? [DEMO_VPC_BRIDGE_SEED] : [],
+  })
+  journal.clearAll()
   mcpConnectionRegistry.rehydrate(s.mcpConnections)
   const activityAuthorities = parseMcpActivityAuthorities(s.mcpActivityAuthorities)
   if (!validateMcpActivityAuthorities(activityAuthorities, SESSIONS, mcpConnectionRegistry.snapshot())) {
@@ -4589,12 +4646,12 @@ function canAdmitServedImageSnapshot(
   if (!snapshot || !isServedImageSnapshot(snapshot) ||
       attachment.id !== fsRecentKey(snapshot.sourceId, snapshot.path) ||
       attachment.source?.id !== snapshot.sourceId ||
-      attachment.source.kind !== (snapshot.sourceId === 'cloud' ? 'cloud' : 'runner')) return false
+      attachment.source.kind !== (snapshot.sourceId === 'cloud' ? 'cloud' : 'bridge')) return false
   const session = SESSIONS.find((candidate) => candidate.id === sessionId)
   const tenantId = session?.tenantId ?? defaultTenantId()
   const asset = imageAssets.get(snapshot.image.id)
   return !!asset && asset.tenantId === tenantId && imageAssetRefMatches(snapshot.image, asset.image, asset.original) &&
-    store.fsReadPermitted(snapshot.sourceId, snapshot.path)
+    store.fsReadPermitted(snapshot.sourceId, snapshot.path, tenantId)
 }
 
 /** Capture only through the destination owner's current source-read wall.
@@ -4688,7 +4745,7 @@ function preserveSessionWorkspaceSnapshots(
         return item
       }
       const saved = savedText ?? savedImage!
-      const expectedKind = saved.sourceId === 'cloud' ? 'cloud' : 'runner'
+      const expectedKind = saved.sourceId === 'cloud' ? 'cloud' : 'bridge'
       if (item.id !== fsRecentKey(saved.sourceId, saved.path) || item.source?.id !== saved.sourceId ||
           item.source.kind !== expectedKind || (savedText && item.kind !== 'file')) {
         throw new ConflictError('This served attachment changed. Reopen the conversation before updating its context.')
@@ -4811,12 +4868,10 @@ export const store = {
   commitPartnerChange: commitMutationBatch,
   epoch: EPOCH,
 
-  // ── Native-runner registry + effect journal ──
-  /** The live registry of native runners + their advertised capabilities. The
-   *  runner routes read/mutate this; changes broadcast ambient `runner.*` events. */
-  registry,
-  /** Each runner's authoritative effect log + the server's projection of it (D2).
-   *  The invoke route records + reconciles; the sync route merges an outbox. */
+  // ── Layer-1 Bridges + effect journal ──
+  /** The registry of Layer-1 Bridges, daemon rendezvous, and live Layer-2 projections. */
+  bridges,
+  /** Bounded mediated-capability effect journal per Bridge (`bridge.effect`). */
   journal,
   /** Per-resource reservation ledgers enforcing a capacity invariant (D5). The
    *  reservation routes drive it; the invoke route reserves/commits for
@@ -5128,15 +5183,15 @@ export const store = {
   },
 
   // ── Served filesystem sources (Files / Photos / Folder — contract/fs.ts) ──
-  /** The picker's source switcher list (cloud + any fs-capable runner). The client
-   *  prepends its own `ui-host` source. */
-  fsSources(): FsSource[] {
-    return fsSourceList()
+  /** The picker's source switcher list (cloud + any provisioned fs-capable Bridge).
+   *  The client prepends its own `ui-host` source. */
+  fsSources(tenantId?: string): FsSource[] {
+    return fsSourceList(tenantId)
   },
   /** A source's top-level catalog (files / photos / folders). Undefined for an
    *  unknown / client-only source (→ 404/400 at the route). */
-  fsCatalog(sourceId: string): FsCatalog | undefined {
-    const r = resolveFsReader(sourceId, 'fs.list')
+  fsCatalog(sourceId: string, tenantId?: string): FsCatalog | undefined {
+    const r = resolveFsReader(sourceId, 'fs.list', tenantId)
     if (!r) return undefined
     const catalog = r.reader.list()
     if (!catalog) return undefined
@@ -5144,17 +5199,17 @@ export const store = {
     return { source: r.source, files, photos, folders }
   },
   /** Scan a folder under a source → its artifacts (what the workspace shows). */
-  fsFolder(sourceId: string, path: string): FsFolderContents | undefined {
-    return resolveFsReader(sourceId, 'fs.list')?.reader.folderContents(path)
+  fsFolder(sourceId: string, path: string, tenantId?: string): FsFolderContents | undefined {
+    return resolveFsReader(sourceId, 'fs.list', tenantId)?.reader.folderContents(path)
   },
   /** A file's textual content under a source (the editable preview). */
-  fsText(sourceId: string, path: string): FsFileContent | undefined {
-    return resolveFsReader(sourceId, 'fs.read')?.reader.readText(path)
+  fsText(sourceId: string, path: string, tenantId?: string): FsFileContent | undefined {
+    return resolveFsReader(sourceId, 'fs.read', tenantId)?.reader.readText(path)
   },
   /** Only an explicit intake/Refresh reads the source. Stored snapshots grant
    * neither future reads nor writes, and model preparation remains I/O-free. */
-  fsSnapshot(sourceId: string, path: string, snapshotId = randomUUID()): ServedTextSnapshot | undefined {
-    const content = resolveFsReader(sourceId, 'fs.read')?.reader.readSnapshot(path)
+  fsSnapshot(sourceId: string, path: string, snapshotId = randomUUID(), tenantId?: string): ServedTextSnapshot | undefined {
+    const content = resolveFsReader(sourceId, 'fs.read', tenantId)?.reader.readSnapshot(path)
     if (!content) return undefined
     const snapshot = { version: 1 as const, snapshotId, capturedAt: new Date().toISOString(), sourceId, path, text: content.text }
     return isServedTextSnapshot(snapshot) ? snapshot : undefined
@@ -5162,20 +5217,28 @@ export const store = {
   /** Current authorization to read one exact served path, without opening or
    *  rereading its contents. Used when the renderer submits an already-frozen
    *  document import for explicit Refresh. */
-  fsReadPermitted(sourceId: string, path: string): boolean {
+  fsReadPermitted(sourceId: string, path: string, tenantId?: string): boolean {
     if (sourceId === 'cloud') return !!cloudReader
-    if (!sourceId.startsWith('runner:')) return false
-    const runner = registry.get(sourceId.slice('runner:'.length))
-    if (!runner || runner.status !== 'online') return false
-    const mapped = runnerFs(runner)
+    const parsed = parseBridgeFsSourceId(sourceId)
+    if (!parsed) return false
+    const bridge = bridges.get(parsed.bridgeId, tenantId)
+    if (!bridge || bridge.status !== 'online') return false
+    if (!bridges.fsOfferingProvisioned(parsed.bridgeId, parsed.offeringId, tenantId)) return false
+    const mapped = bridgeFs(bridge)
     return !!mapped && mapped.supports('fs.read') && mapped.permitsRead(path)
   },
-  async fsFolderSnapshot(sourceId: string, path: string, snapshotId = randomUUID(), scope: ServedFolderScope = 'flat'): Promise<ServedFolderSnapshot | undefined> {
+  async fsFolderSnapshot(
+    sourceId: string,
+    path: string,
+    snapshotId = randomUUID(),
+    scope: ServedFolderScope = 'flat',
+    tenantId?: string,
+  ): Promise<ServedFolderSnapshot | undefined> {
     if (scope !== 'flat' && scope !== 'recursive') return undefined
-    const files = await resolveFsReader(sourceId, 'fs.list')?.reader.folderSnapshot(path, undefined, scope)
+    const files = await resolveFsReader(sourceId, 'fs.list', tenantId)?.reader.folderSnapshot(path, undefined, scope)
     if (!files) return undefined
     const snapshot = { ...(scope === 'recursive' ? { version: 2 as const, scope } : { version: 1 as const }), snapshotId, capturedAt: new Date().toISOString(), sourceId, path, files }
-    return isServedFolderSnapshot(snapshot) && folderSnapshotStillPermitted(snapshot) ? snapshot : undefined
+    return isServedFolderSnapshot(snapshot) && folderSnapshotStillPermitted(snapshot, tenantId) ? snapshot : undefined
   },
   async refreshSessionFolder(sessionId: string, folderId: string, request: RefreshServedAttachmentRequest, tenantId: string): Promise<SessionContextState> {
     const owned = () => {
@@ -5191,7 +5254,7 @@ export const store = {
     const matchesBinding = () => {
       const current = store.sessionContexts(sessionId).find((item) => item.id === folderId)
       return current === binding && current?.type === 'folder' && current.source?.id === address?.sourceId &&
-        current.source?.kind === (address?.sourceId === 'cloud' ? 'cloud' : 'runner') && current.scope === address?.entryId
+        current.source?.kind === (address?.sourceId === 'cloud' ? 'cloud' : 'bridge') && current.scope === address?.entryId
     }
     if (!folder || !address || address.sourceId === 'ui-host' || !binding || !matchesBinding()) {
       throw new ConflictError('This served folder is no longer attached. Reopen the conversation before refreshing.')
@@ -5204,14 +5267,14 @@ export const store = {
     // widen a flat copy; neither absent legacy scope nor caller JSON opts in.
     const recursive = folder.snapshot?.version === 2
     const snapshot = recursive
-      ? await store.fsFolderSnapshot(address.sourceId, address.entryId, request.requestId, 'recursive')
-      : await store.fsFolderSnapshot(address.sourceId, address.entryId, request.requestId)
+      ? await store.fsFolderSnapshot(address.sourceId, address.entryId, request.requestId, 'recursive', tenantId)
+      : await store.fsFolderSnapshot(address.sourceId, address.entryId, request.requestId, 'flat', tenantId)
     // Capture yields: ownership, exact binding, grants and target receipt must
     // still be current. Unrelated workspace changes are retained below.
     if (!owned() || !matchesBinding()) throw new ConflictError('The attached folder changed while reading. The saved copy is unchanged.')
     if (!snapshot || !isServedFolderSnapshot(snapshot) || snapshot.sourceId !== address.sourceId ||
         snapshot.path !== address.entryId || snapshot.snapshotId !== request.requestId ||
-        snapshot.version !== (recursive ? 2 : 1) || !folderSnapshotStillPermitted(snapshot)) {
+        snapshot.version !== (recursive ? 2 : 1) || !folderSnapshotStillPermitted(snapshot, tenantId)) {
       throw new ValidationError('Could not capture this folder with its current permissions and limits. The saved copy is unchanged.')
     }
     const latest = store.sessionWorkspace(sessionId)
@@ -5358,7 +5421,7 @@ export const store = {
       }, attachmentId, undefined, undefined, undefined, requesterTenantId)
     }
     const address = parseFsRecentKey(attachmentId)
-    const expectedKind = address?.sourceId === 'cloud' ? 'cloud' : 'runner'
+    const expectedKind = address?.sourceId === 'cloud' ? 'cloud' : 'bridge'
     const frozenText = 'snapshot' in request ? request.snapshot : undefined
     const frozenImage = 'imageSnapshot' in request ? request.imageSnapshot : undefined
     if (!attachment || (!frozenImage && attachment.kind !== 'file') || !address || !attachment.source ||
@@ -5397,7 +5460,7 @@ export const store = {
     // A fresh frozen renderer import remains subject to current exact-path read
     // authority, but this check requires no content read and cannot revoke an
     // already-committed receipt's recovery path.
-    if ((frozenText || frozenImage) && !store.fsReadPermitted(address.sourceId, address.entryId)) {
+    if ((frozenText || frozenImage) && !store.fsReadPermitted(address.sourceId, address.entryId, requesterTenantId)) {
       throw new ConflictError('This source no longer grants read access to the attached file. The saved copy is unchanged.')
     }
     let textSnapshot: ServedTextSnapshot | undefined
@@ -5409,7 +5472,7 @@ export const store = {
         throw new ValidationError('The saved image asset is unavailable to this conversation owner. The saved copy is unchanged.')
       }
     } else {
-      textSnapshot = frozenText ?? store.fsSnapshot(address.sourceId, address.entryId, request.requestId)
+      textSnapshot = frozenText ?? store.fsSnapshot(address.sourceId, address.entryId, request.requestId, requesterTenantId)
       if (!textSnapshot) throw new ValidationError('Could not read a complete text file of 64 KB or less. The saved copy is unchanged.')
     }
     const latest = store.sessionWorkspace(sessionId)
@@ -5429,8 +5492,8 @@ export const store = {
     }, attachmentId)
   },
   /** A file's raw bytes + content type under a source (image / binary serving). */
-  fsBytes(sourceId: string, path: string): { bytes: Uint8Array; contentType: string } | undefined {
-    return resolveFsReader(sourceId, 'fs.read')?.reader.readBytes(path)
+  fsBytes(sourceId: string, path: string, tenantId?: string): { bytes: Uint8Array; contentType: string } | undefined {
+    return resolveFsReader(sourceId, 'fs.read', tenantId)?.reader.readBytes(path)
   },
 
   // ── Native resources (only a native sidecar fulfills these — the arbitrary-path
@@ -5653,6 +5716,11 @@ export const store = {
         // Private providers and viewer-relative default-pointer changes stay in
         // their tenant. An unstamped shared-registry change invalidates every
         // reader without carrying an owner identifier.
+        return e.tenantId ? e.tenantId === tenantId : true
+      case 'bridge.changed':
+      case 'bridge.effect':
+        // Private paired/service Bridges stay strictly in their owner tenant.
+        // Unstamped co-located Bridge changes refresh workspace readers.
         return e.tenantId ? e.tenantId === tenantId : true
       case 'systemprompt.changed':
         // Same registry visibility as providers: private definitions and
@@ -6623,7 +6691,7 @@ export const store = {
     tenantId?: string,
     options: { logicalId?: string; ownerUserId?: string } = {},
   ): Agent {
-    const provider = input.providerId ? MODEL_PROVIDERS.get(input.providerId) : undefined
+    const provider = exactProviderById(input.providerId, tenantId)
     if (!provider) throw new ValidationError(`An agent must name a registered model provider — no provider '${input.providerId ?? ''}'.`)
     const entry = input.systemPromptId ? SYSTEM_PROMPT_LIB.get(input.systemPromptId) : undefined
     if (!entry) throw new ValidationError(`An agent must name a library system prompt — no system prompt '${input.systemPromptId ?? ''}'.`)
@@ -6674,7 +6742,8 @@ export const store = {
     }
     let providerId = current.providerId
     if ('providerId' in patch) {
-      if (!patch.providerId || !MODEL_PROVIDERS.has(patch.providerId)) {
+      const targetProvider = exactProviderById(patch.providerId, current.tenantId)
+      if (!patch.providerId || !targetProvider) {
         throw new ValidationError(`An agent must name a registered model provider — no provider '${patch.providerId ?? ''}'.`)
       }
       providerId = patch.providerId
@@ -6797,7 +6866,7 @@ export const store = {
    *  way, from the per-tenant pointer, so it can never leak across tenants. */
   listProviders(tenantId?: string): ModelProvider[] {
     const defaultId = defaultsFor(tenantId)?.providerId
-    return [...MODEL_PROVIDERS.values()]
+    const standalone = [...MODEL_PROVIDERS.values()]
       .filter((p) => registryVisible(p, tenantId))
       .map((p) => {
         // Protocol is connection truth, never provider-row truth. Strip any
@@ -6827,13 +6896,20 @@ export const store = {
               execution: endpointExecution(config),
             }
       })
-      .map((p) => (p.id === defaultId ? { ...p, isDefault: true } : p))
+    const bridged = bridges.projectedProviders(tenantId)
+    const ordered = [
+      ...standalone.filter((p) => !p.tenantId),
+      ...bridged.filter((p) => !p.tenantId),
+      ...standalone.filter((p) => Boolean(p.tenantId)),
+      ...bridged.filter((p) => Boolean(p.tenantId)),
+    ]
+    return ordered.map((p) => (p.id === defaultId ? { ...p, isDefault: true } : p))
   },
   /** Move / clear the caller's **default-provider** flag (the UI shortcut — see
    *  REGISTRY_DEFAULTS). `id` must be a provider the caller can see; `undefined`
    *  clears the flag, leaving the registry with no default (a valid state). */
   setDefaultProvider(id: string | undefined, tenantId?: string): void {
-    if (id !== undefined && ![...MODEL_PROVIDERS.values()].some((p) => p.id === id && registryVisible(p, tenantId))) {
+    if (id !== undefined && !this.listProviders(tenantId).some((p) => p.id === id)) {
       throw new ValidationError(`No provider '${id}' to set as the default.`)
     }
     const ownerTenant = tenantId ?? defaultTenantId()
@@ -6854,12 +6930,13 @@ export const store = {
    *  `generate.ts`'s env defaults, so `ANTHROPIC_BASE_URL` / `ANTHROPIC_MODEL` stay
    *  the one source for them. */
   providerConfig(id?: string): ProviderConfig {
-    return PROVIDER_CONFIGS.get(id ?? '') ?? DEFAULT_PROVIDER_CONFIG
+    return PROVIDER_CONFIGS.get(id ?? '') ?? bridgeProviderConfig(id) ?? DEFAULT_PROVIDER_CONFIG
   },
   /** Detached execution config adds private, non-durable observation scope. */
   providerExecutionConfig(id?: string): ProviderConfig {
-    const { usageIdentity: _runtimeIdentity, ...config } = PROVIDER_CONFIGS.get(id ?? '') ?? DEFAULT_PROVIDER_CONFIG
-    const provider = MODEL_PROVIDERS.get(id ?? '')
+    const rawConfig = PROVIDER_CONFIGS.get(id ?? '') ?? bridgeProviderConfig(id) ?? DEFAULT_PROVIDER_CONFIG
+    const { usageIdentity: _runtimeIdentity, ...config } = rawConfig
+    const provider = exactProviderById(id)
     // Shared infrastructure must never expose one tenant's credential usage to
     // another. Runtime observation identity is absent from durable configuration.
     return { ...config, ...(provider?.tenantId && provider.kind !== 'session' ? {
@@ -7207,6 +7284,151 @@ export const store = {
       persist()
       return true
     })
+  },
+
+  // ── Layer-1 Bridges CRUD & Daemon Rendezvous ──
+  listBridges(tenantId?: string): Bridge[] {
+    return bridges.list(tenantId)
+  },
+  getBridge(id: string, tenantId?: string): Bridge | undefined {
+    return bridges.get(id, tenantId)
+  },
+  listBridgeEffects(id: string, tenantId?: string, since = 0): CapabilityEffect[] | undefined {
+    if (!bridges.get(id, tenantId)) return undefined
+    return journal.log(id, since, tenantId)
+  },
+  createBridge(
+    tenantId: string,
+    input: CreateBridgeRequest,
+    options: { logicalKey?: string; ownerUserId?: string; serverOrigin: string },
+  ): CreatedBridgeResponse {
+    const { response, mutated } = bridges.createPaired({
+      tenantId,
+      ownerUserId: options.ownerUserId,
+      input,
+      logicalKey: options.logicalKey,
+      serverOrigin: options.serverOrigin,
+    })
+    if (mutated) persist()
+    return response
+  },
+  recoverBridgeSecret(tenantId: string, logicalKey: string, serverOrigin: string): BridgeSecretRecovery {
+    return bridges.recoverCreationSecret({
+      tenantId,
+      logicalKey,
+      serverOrigin,
+    })
+  },
+  updateBridge(tenantId: string, id: string, patch: UpdateBridgeRequest): Bridge {
+    const existing = bridges.get(id, tenantId)
+    const unprovisioningOffers = new Set(
+      Array.isArray(patch.provisions)
+        ? patch.provisions.filter((p) => p && p.provisioned === false).map((p) => p.offeringId)
+        : [],
+    )
+    const retiringProviderIds = new Set(
+      (existing?.provisions ?? [])
+        .filter((p) => p.provisioned && p.projectedKind === 'provider' && unprovisioningOffers.has(p.offeringId))
+        .map((p) => p.projectedId),
+    )
+    if (retiringProviderIds.size > 0) {
+      const boundAgents = [...WORKER_AGENTS.values()].filter(
+        (a) => a.providerId !== undefined && retiringProviderIds.has(a.providerId),
+      )
+      if (boundAgents.length > 0) {
+        throw new BridgeRegistryError(
+          'conflict',
+          `${boundAgents.length} agent${boundAgents.length === 1 ? '' : 's'} still ${boundAgents.length === 1 ? 'uses' : 'use'} this provisioned model — repoint ${boundAgents.length === 1 ? 'it' : 'them'} first.`,
+        )
+      }
+    }
+    const { bridge, mutated } = bridges.update(tenantId, id, patch)
+    if (mutated) {
+      for (const projId of retiringProviderIds) {
+        dropRegistryDefault('providerId', projId)
+        for (const s of SESSIONS.filter((s) => s.providerId === projId)) {
+          delete s.providerId
+          delete s.modelId
+          s.metadataRevision = (s.metadataRevision ?? 0) + 1
+          emit({ type: 'session.updated', session: s })
+        }
+      }
+      sweepSessionModelPicks()
+      persist()
+    }
+    return bridge
+  },
+  rotateBridgeSecret(
+    tenantId: string,
+    id: string,
+    options: { expectedSecretRevision?: number; logicalKey?: string; serverOrigin: string },
+  ): RotatedBridgeSecretResponse {
+    const { response, mutated } = bridges.rotateSecret({
+      tenantId,
+      id,
+      expectedSecretRevision: options.expectedSecretRevision,
+      logicalKey: options.logicalKey,
+      serverOrigin: options.serverOrigin,
+    })
+    if (mutated) persist()
+    return response
+  },
+  deleteBridge(tenantId: string, id: string, expectedRevision?: number): { ok: true } {
+    const existing = bridges.get(id, tenantId)
+    const bridgeProviderIds = new Set(
+      (existing?.provisions ?? []).filter((p) => p.projectedKind === 'provider').map((p) => p.projectedId),
+    )
+    if (bridgeProviderIds.size > 0) {
+      const boundAgents = [...WORKER_AGENTS.values()].filter(
+        (a) => a.providerId !== undefined && bridgeProviderIds.has(a.providerId),
+      )
+      if (boundAgents.length > 0) {
+        throw new BridgeRegistryError(
+          'conflict',
+          `${boundAgents.length} agent${boundAgents.length === 1 ? '' : 's'} still ${boundAgents.length === 1 ? 'uses' : 'use'} a model provisioned by this Bridge — repoint ${boundAgents.length === 1 ? 'it' : 'them'} first.`,
+        )
+      }
+    }
+    const { removed, retiredProjections } = bridges.remove(tenantId, id, expectedRevision)
+    if (removed) {
+      journal.clear(id)
+      for (const proj of retiredProjections) {
+        if (proj.projectedKind === 'provider') {
+          dropRegistryDefault('providerId', proj.projectedId)
+          for (const s of SESSIONS.filter((s) => s.providerId === proj.projectedId)) {
+            delete s.providerId
+            delete s.modelId
+            s.metadataRevision = (s.metadataRevision ?? 0) + 1
+            emit({ type: 'session.updated', session: s })
+          }
+        }
+      }
+      sweepSessionModelPicks()
+      persist()
+    }
+    return { ok: true }
+  },
+  async pollBridgeDaemon(
+    secret: string,
+    payload: BridgeDaemonPollRequest,
+    signal?: AbortSignal,
+  ): Promise<BridgeDaemonPollResponse> {
+    const { response, mutatedPersistence } = await bridges.daemonPoll(secret, payload, signal)
+    if (mutatedPersistence) persist()
+    return response
+  },
+  replyBridgeDaemon(secret: string, reply: BridgeDaemonReplyRequest): boolean {
+    return bridges.daemonReply(secret, reply)
+  },
+  registerMachineBridge(input: RegisterMachineBridgeInput): Bridge {
+    const b = bridges.registerMachine(input)
+    persist()
+    return b
+  },
+  setBridgeCapabilities(id: string, capabilities: BridgeCapability[]): Bridge | undefined {
+    const b = bridges.setCapabilities(id, capabilities)
+    if (b) persist()
+    return b
   },
 
   // ── System-prompt library (docs/agent-commons.md, D10) ──
@@ -8237,13 +8459,22 @@ export const store = {
   savedContexts(tenantId: string = defaultTenantId(), actorUserId?: string): SavedContextsSnapshot {
     const base = contextRegistry.snapshot(tenantId)
     const external = mcpConnectionRegistry.savedContexts(tenantId, activeMcpActor(tenantId, actorUserId))
-    const contexts = [...base.contexts.filter((context) => !isExternalMcpId(context.id)), ...external]
+    const bridged = bridges.projectedSavedContexts(tenantId)
+    const contexts = [
+      ...base.contexts.filter((context) => !isExternalMcpId(context.id) && !context.id.startsWith('bridge-context-')),
+      ...external,
+      ...bridged,
+    ]
     return {
       contexts,
-      connectedConnectorIds: base.connectedConnectorIds.filter((id) => !isExternalMcpId(id)),
+      connectedConnectorIds: [
+        ...base.connectedConnectorIds.filter((id) => !isExternalMcpId(id) && !id.startsWith('bridge-context-')),
+        ...bridged.filter((c) => c.kind === 'connector' && c.status === 'connected').map((c) => c.id),
+      ],
       connectedMcpIds: [
-        ...base.connectedMcpIds.filter((id) => !isExternalMcpId(id)),
+        ...base.connectedMcpIds.filter((id) => !isExternalMcpId(id) && !id.startsWith('bridge-context-')),
         ...external.filter((context) => context.status === 'connected').map((context) => context.id),
+        ...bridged.filter((c) => c.kind === 'mcp' && c.status === 'connected').map((c) => c.id),
       ],
     }
   },
@@ -8258,6 +8489,9 @@ export const store = {
     expectedRevision?: number,
   ): SavedContextsSnapshot | undefined {
     if (isExternalMcpId(id)) throw new McpConnectionError('invalid')
+    if (id.startsWith('bridge-context-')) {
+      throw new ConflictError('Bridge-provisioned contexts reflect their Bridge liveness and provisioning state. Manage them on the Bridges page.')
+    }
     const result = contextRegistry.setStatus(id, status, tenantId, expectedRevision)
     if (!result) return undefined
     if (!result.changed) return this.savedContexts(tenantId)
@@ -8286,6 +8520,9 @@ export const store = {
     expectedRevision?: number,
   ): boolean {
     if (isExternalMcpId(id)) throw new McpConnectionError('invalid')
+    if (id.startsWith('bridge-context-')) {
+      throw new ConflictError('Bridge-provisioned contexts are managed on their source Bridge. Unprovision the offering on the Bridges page.')
+    }
     if (!contextRegistry.remove(id, tenantId, expectedRevision)) return false
     emit({ type: 'savedcontext.changed', id, tenantId })
     persist()
@@ -8373,6 +8610,11 @@ export const store = {
   /** The sidebar detail for one connector / MCP server (mock: derived locally;
    *  a real backend fetches live resources from the connected service). */
   connectorDetail(connector: Connector, tenantId: string = defaultTenantId(), actorUserId?: string): ConnectorDetail {
+    if (connector.id.startsWith('bridge-context-')) {
+      const bridgedDetail = bridges.projectedConnectorDetail(connector.id, tenantId)
+      if (!bridgedDetail) throw new McpConnectionError('missing')
+      return bridgedDetail
+    }
     if (isExternalMcpId(connector.id)) {
       const connection = this.mcpConnection(connector.id, tenantId, actorUserId)
       if (!connection) throw new McpConnectionError('missing')
@@ -8671,8 +8913,8 @@ export const store = {
    * not remote billing quotas; missing windows inherit instead of erasing caps. */
   modelSpendLimit(agent: Agent, selectedProvider: ModelProvider | undefined, tenantId: string,
     extraBudgets: readonly (Budget | undefined)[] = []): { label: string; ceiling: number } | null {
-    const parent = MODEL_PROVIDERS.get(agent.providerId ?? DEFAULT_PROVIDER.id)
-    const selected = MODEL_PROVIDERS.get(selectedProvider?.id ?? '')
+    const parent = exactProviderById(agent.providerId ?? DEFAULT_PROVIDER.id, tenantId)
+    const selected = exactProviderById(selectedProvider?.id, tenantId)
     if (!parent || !selected || !registryVisible(parent, tenantId) || !registryVisible(selected, tenantId)) {
       throw new ValidationError('The model provider budget is unavailable. Choose an available Agent and provider.')
     }
@@ -8792,16 +9034,17 @@ export const store = {
     // Session provider's model is whatever session drains its mailbox (opaque), and
     // a model the catalog doesn't describe has no known window: both degrade to
     // unknown-capacity (`windowTokens` absent), the honest reading.
-    const provider = effectiveProviderOf(session)
+    const provider = resolveProvider(session?.providerId ?? resolveAgent(session?.agentId).providerId, tenantId)
+    const execConfig = this.providerConfig(provider.id)
     // Session providers always receive base definitions through relayReply; the
     // explicit capability check governs endpoint generation only. Preserve that
     // behavior even if a restored legacy Session config says toolUse:false.
     const providerSupportsTools = provider.kind === 'session' ||
-      PROVIDER_CONFIGS.get(provider.id)?.capabilities?.toolUse !== false
+      execConfig.capabilities?.toolUse !== false
     const baseTools = baseToolDefinitions(agent.tools, providerSupportsTools)
     const systemToolsTokens = baseTools.length ? estimateTokens(JSON.stringify(baseTools)) : 0
     const opaque = provider.kind === 'session'
-    const modelId = opaque ? undefined : session?.modelId ?? resolvedModelId(PROVIDER_CONFIGS.get(provider.id))
+    const modelId = opaque ? undefined : session?.modelId ?? provider.defaultModelId ?? resolvedModelId(execConfig)
     const model = modelId ? provider.models?.find((m) => m.id === modelId) : undefined
     return {
       context: contextBreakdown({ messageTokens, systemToolsTokens, systemPromptTokens }, model?.contextWindow),
@@ -9878,6 +10121,9 @@ export const store = {
         ...group('context', 'Contexts', this.savedContexts(tenantId).contexts
           .filter((c) => hit(c.label, c.detail))
           .map((c): SearchHit => ({ type: 'context', id: c.id, title: c.label, subtitle: c.detail }))),
+        ...group('bridge', 'Bridges', this.listBridges(tenantId)
+          .filter((b) => hit(b.label, b.host, ...b.offerings.map((o) => o.label)))
+          .map((b): SearchHit => ({ type: 'bridge', id: b.id, title: b.label, subtitle: `${b.host} · ${b.status}` }))),
         ...group('owner', 'Workspaces', owners
           .filter((n) => hit(n))
           .map((n): SearchHit => ({
@@ -9926,7 +10172,7 @@ export const store = {
     }
     const source = WORKER_AGENTS.get(sourceId)
     if (!source || !(source.published === true || registryVisible(source, tenantId))) return undefined
-    const provider = source.providerId ? MODEL_PROVIDERS.get(source.providerId) : undefined
+    const provider = exactProviderById(source.providerId, tenantId)
     const prompt = source.systemPromptId ? SYSTEM_PROMPT_LIB.get(source.systemPromptId) : undefined
     return commitMutationBatch(() => {
       const fork = this.createAgent(
@@ -13793,7 +14039,7 @@ export const store = {
     const actor = activeMcpActor(owner, actorUserId)
     const grantOwner = routineMcpPermissionOwner(storedPolicy)
     const agent = WORKER_AGENTS.get(task.agentId ?? DEFAULT_AGENT.id)
-    const provider = MODEL_PROVIDERS.get(task.providerId ?? agent?.providerId ?? DEFAULT_PROVIDER.id)
+    const provider = exactProviderById(task.providerId ?? agent?.providerId ?? DEFAULT_PROVIDER.id, owner)
     const authority = selectedAgentAuthority(agent, provider, owner)
     const toolsFor = (person?: string) => this.mcpConnections(owner, person)
       .filter(connection => connection.status === 'connected' && connection.execution === 'approval-required' &&

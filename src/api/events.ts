@@ -276,20 +276,26 @@ function route(e: ServerEvent): void {
       invalidate(keys.commissions())
       invalidatePrefix(keys.directoryProjects())
       break
-    // The native-runner registry changed — a runner connected, disconnected, or
-    // re-advertised its capabilities. Re-read the registry so affordances that
-    // depend on a host's capabilities reflect it.
-    case 'runner.connected':
-    case 'runner.disconnected':
-    case 'runner.capabilities.changed':
-      invalidate(keys.runners)
-      // The Add-context source switcher derives its runner sources from the
-      // registry, so refresh it too (a connect/disconnect adds/removes a source).
+    // A Layer-1 Bridge paired, disconnected, rotated, or toggled offering
+    // provisioning — refresh both the Bridge list and every live Layer-2
+    // projection (`Models`, `Contexts`, `FsSource`, connector detail, search).
+    case 'bridge.changed':
+      invalidate(keys.bridges)
+      invalidate(keys.providers)
+      invalidate(keys.savedContexts)
       invalidate(keys.fsSources)
+      evictPrefix('fs-catalog')
+      evictPrefix('fs-folder')
+      evictPrefix('fs-text')
+      evictPrefix('provider-usage')
+      invalidateModelUsage()
+      invalidateRoutineMcpReviews()
+      invalidatePrefix('connector-detail')
+      invalidatePrefix(keys.search())
       break
-    // An effect was projected into a runner's record — refresh that runner's log.
-    case 'runner.effect':
-      invalidate(keys.runnerEffects(e.effect.runnerId))
+    // An effect was projected into a Bridge's journal — refresh that Bridge's log.
+    case 'bridge.effect':
+      invalidate(keys.bridgeEffects(e.bridgeId))
       break
     // A Session provider's drain loop bound or went quiet — re-read the providers
     // list so its computed `online` dot flips live (the relay mirror of runner.*).

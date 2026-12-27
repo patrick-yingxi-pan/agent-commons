@@ -11,7 +11,7 @@ test('every search hit preserves its exact resource identity through the canonic
     session: '/s/id%2Fone', project: '/projects/id%2Fone', sharedProject: '/projects/id%2Fone',
     artifact: '/artifacts/id%2Fone', artifactVersion: '/artifacts/id%2Fone/history/4', schedule: '/scheduled/id%2Fone',
     agent: '/agents/id%2Fone', publishedAgent: '/agents/id%2Fone', prompt: '/agents/prompts/id%2Fone',
-    model: '/models/id%2Fone', context: '/contexts/id%2Fone', owner: '/u/id%2Fone',
+    model: '/models/id%2Fone', context: '/contexts/id%2Fone', bridge: '/bridges/id%2Fone', owner: '/u/id%2Fone',
     openWork: '/projects/parent%2Ftwo/work/id%2Fone',
   }
   assert.deepEqual(Object.keys(paths).sort(), [...SEARCH_HIT_TYPES].sort(), 'enumerate the real contract, not a hand-picked subset')

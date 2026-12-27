@@ -202,6 +202,7 @@ export function SectionPane({
         focusArtifactRevision={focus.artifactRevision}
         focusArtifactMatch={focus.artifactMatch}
         focusProviderId={focus.providerId}
+        focusBridgeId={focus.bridgeId}
         railProjectionActive={focused}
         onOpenAgentPage={(id) =>
           section === 'agents' ? navigate({ agentId: id }) : onRetarget({ kind: 'msection', id: 'agents', seed: { agentId: id } })

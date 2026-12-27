@@ -59,7 +59,7 @@ async function attachFolder(
           type: 'folder',
           label: item.label,
           scope: index === 0 ? path : itemPath.join('::'),
-          source: index === 0 ? source : { id: itemSource, kind: itemSource === 'cloud' ? 'cloud' : 'runner', label: itemSource === 'cloud' ? 'Cloud storage' : itemSource },
+          source: index === 0 ? source : { id: itemSource, kind: itemSource === 'cloud' ? 'cloud' : 'bridge', label: itemSource === 'cloud' ? 'Cloud storage' : itemSource },
         },
       }
     }),
@@ -97,7 +97,7 @@ test('folder intake requires an exact explicit scope; unknown and duplicate scop
   }
   assert.deepEqual(calls, [])
   assert.equal((await call('GET', '/fs/folder-snapshot?source=cloud&path=research&scope=recursive')).status, 200)
-  assert.deepEqual(calls, [['cloud', 'research', undefined, 'recursive']])
+  assert.deepEqual(calls, [['cloud', 'research', undefined, 'recursive', store.defaultTenantId()]])
 })
 
 test('recursive Refresh retains its saved scope and exact keyed replay, refusing a downgraded response', async (t) => {
@@ -118,7 +118,7 @@ test('recursive Refresh retains its saved scope and exact keyed replay, refusing
   const result = await refresh(owner.id, 'cloud::research', FIRST_ID, REQUEST_ID, owner.headers)
   assert.equal(result.status, 200)
   assert.deepEqual(result.json.workspace.workspaces[0].folders[0].snapshot, { ...prior, snapshotId: REQUEST_ID })
-  assert.deepEqual(reads, Array(2).fill(['cloud', 'research', REQUEST_ID, 'recursive']))
+  assert.deepEqual(reads, Array(2).fill(['cloud', 'research', REQUEST_ID, 'recursive', owner.tenant]))
   const replay = await refresh(owner.id, 'cloud::research', FIRST_ID, REQUEST_ID, owner.headers)
   assert.equal(replay.status, 200)
   assert.deepEqual(replay.json, result.json)
@@ -319,22 +319,17 @@ test('refresh retains unrelated folder and context edits made while capture is i
   assert.equal(result.json.contexts.some((context: any) => context.id === 'cloud::other'), true)
 })
 
-test('runner registry replacement with a narrowed grant refuses a capture completed under old authority', async (t) => {
-  const runnerId = 'runner-local'
-  const currentRunner = store.registry.get(runnerId)
-  assert.ok(currentRunner)
-  const original = {
-    id: runnerId,
-    label: currentRunner.label,
-    host: currentRunner.host,
-    capabilities: structuredClone(currentRunner.capabilities),
-  }
-  t.after(() => { store.registry.register(original) })
+test('bridge registry grant narrowing refuses a capture completed under old authority', async (t) => {
+  const bridgeId = 'bridge-local'
+  const currentBridge = store.bridges.get(bridgeId)
+  assert.ok(currentBridge)
+  const originalCaps = structuredClone(currentBridge.capabilities)
+  t.after(() => { store.setBridgeCapabilities(bridgeId, originalCaps) })
   const path = 'insights-dashboard'
-  const folderId = 'runner:runner-local::insights-dashboard'
-  const source = { id: 'runner:runner-local', kind: 'runner' as const, label: currentRunner.label, runnerId }
+  const folderId = 'bridge:bridge-local::insights-dashboard'
+  const source = { id: 'bridge:bridge-local', kind: 'bridge' as const, label: currentBridge.label, bridgeId }
   const owner = await ownedSession()
-  store.registry.setCapabilities(runnerId, [
+  store.setBridgeCapabilities(bridgeId, [
     { type: 'fs.list', scopes: ['~/projects'] },
     { type: 'fs.read', scopes: ['~/projects'] },
   ])
@@ -348,19 +343,12 @@ test('runner registry replacement with a narrowed grant refuses a capture comple
   })
   const pending = refresh(owner.id, folderId, null, REQUEST_ID, owner.headers)
   await started.promise
-  // Replace the registry's Runner object and retain only different in-binding
-  // file grants. Global fs.read/fs.list still exist, but not for captured names.
-  store.registry.register({
-    id: runnerId,
-    label: original.label,
-    host: original.host,
-    capabilities: [
-      { type: 'fs.list', scopes: [`~/projects/${path}/other.md`] },
-      { type: 'fs.read', scopes: [`~/projects/${path}/other.md`] },
-    ],
-  })
+  store.setBridgeCapabilities(bridgeId, [
+    { type: 'fs.list', scopes: [`~/projects/${path}/other.md`] },
+    { type: 'fs.read', scopes: [`~/projects/${path}/other.md`] },
+  ])
   captured.resolve(snapshot({
-    sourceId: 'runner:runner-local', path, snapshotId: REQUEST_ID,
+    sourceId: 'bridge:bridge-local', path, snapshotId: REQUEST_ID,
     files: [{ name: 'src-notes.md', sizeBytes: 8, snapshot: { text: 'captured' } }],
   }))
   const result = await pending

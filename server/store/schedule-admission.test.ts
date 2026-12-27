@@ -38,7 +38,7 @@ function fixture() {
     runSchedule: (...args) => store.runSchedule(...args),
     recordSkippedScheduleFire: (...args) => store.recordSkippedScheduleFire(...args),
     setScheduleNextFire: (...args) => store.setScheduleNextFire(...args),
-    reapStaleRunners: (...args) => store.reapStaleRunners(...args),
+    reapStaleBridges: (...args) => store.reapStaleBridges(...args),
   }
   return { tenantId, provider, agent, task, healthy, port, scheduledFor, now, close() {
     configureScheduleExecutor(undefined)

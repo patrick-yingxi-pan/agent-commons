@@ -33,12 +33,12 @@ test('filesystem listing routes distinguish empty trees from failed reads and ma
   // Register cleanup before setup or dynamic application imports can fail.
   const parent = realpathSync(mkdtempSync(join(tmpdir(), 'agent-commons-fs-routes-')))
   const cloudRoot = join(parent, 'cloud')
-  const runnerRoot = join(parent, 'runner')
-  const priorRoots = [process.env.CONTEXT_CLOUD_ROOT, process.env.CONTEXT_RUNNER_ROOT]
+  const runnerRoot = join(parent, 'bridge')
+  const priorRoots = [process.env.CONTEXT_CLOUD_ROOT, process.env.CONTEXT_BRIDGE_ROOT]
   t.after(() => {
     t.mock.restoreAll()
     syncBuiltinESMExports()
-    for (const [index, name] of ['CONTEXT_CLOUD_ROOT', 'CONTEXT_RUNNER_ROOT'].entries()) {
+    for (const [index, name] of ['CONTEXT_CLOUD_ROOT', 'CONTEXT_BRIDGE_ROOT'].entries()) {
       if (priorRoots[index] === undefined) delete process.env[name]
       else process.env[name] = priorRoots[index]
     }
@@ -48,7 +48,7 @@ test('filesystem listing routes distinguish empty trees from failed reads and ma
   mkdirSync(cloudRoot)
   mkdirSync(runnerRoot)
   process.env.CONTEXT_CLOUD_ROOT = cloudRoot
-  process.env.CONTEXT_RUNNER_ROOT = runnerRoot
+  process.env.CONTEXT_BRIDGE_ROOT = runnerRoot
   const { call } = await import('../testkit/http.ts')
   const { store } = await import('../store/index.ts')
 
@@ -117,36 +117,34 @@ test('filesystem listing routes distinguish empty trees from failed reads and ma
   // underlying scan and again for grant-filtered file counts. Refuse a failure
   // on that second scan instead of publishing a fabricated zero count.
   count = failReaddir(t, join(runnerRoot, 'folder'), 2)
-  const failedRunnerCatalogChild = await call('GET', '/fs/catalog?source=runner:runner-local')
-  assert.equal(count(), 2, 'second runner child scan (grant-filtered recount) was intercepted')
+  const failedRunnerCatalogChild = await call('GET', '/fs/catalog?source=bridge:bridge-local')
+  assert.equal(count(), 2, 'second bridge child scan (grant-filtered recount) was intercepted')
   assert.equal(failedRunnerCatalogChild.status, 404)
   assert.equal(JSON.stringify(failedRunnerCatalogChild.json).includes(parent), false)
   clearFailures(t)
-  const recoveredRunnerCatalogChild = await call('GET', '/fs/catalog?source=runner:runner-local')
+  const recoveredRunnerCatalogChild = await call('GET', '/fs/catalog?source=bridge:bridge-local')
   assert.equal(recoveredRunnerCatalogChild.status, 200)
   assert.deepEqual(recoveredRunnerCatalogChild.json.folders.map((folder: any) => [folder.name, folder.fileCount]), [
     ['folder', 1],
   ])
 
-  // The public runner source routes share the same fixed reader and recover
-  // from failed root and child scans without exposing the native path.
   count = failReaddir(t, runnerRoot)
-  const failedRunnerCatalog = await call('GET', '/fs/catalog?source=runner:runner-local')
+  const failedRunnerCatalog = await call('GET', '/fs/catalog?source=bridge:bridge-local')
   assert.equal(count(), 1)
   assert.equal(failedRunnerCatalog.status, 404)
   assert.equal(JSON.stringify(failedRunnerCatalog.json).includes(parent), false)
   clearFailures(t)
-  const recoveredRunnerCatalog = await call('GET', '/fs/catalog?source=runner:runner-local')
+  const recoveredRunnerCatalog = await call('GET', '/fs/catalog?source=bridge:bridge-local')
   assert.equal(recoveredRunnerCatalog.status, 200)
   assert.deepEqual(recoveredRunnerCatalog.json.files.map((file: any) => file.name), ['notes.md'])
 
   count = failReaddir(t, join(runnerRoot, 'folder'))
-  const failedRunnerSourceFolder = await call('GET', '/fs/folder?source=runner:runner-local&path=folder')
+  const failedRunnerSourceFolder = await call('GET', '/fs/folder?source=bridge:bridge-local&path=folder')
   assert.equal(count(), 1)
   assert.equal(failedRunnerSourceFolder.status, 404)
   assert.equal(JSON.stringify(failedRunnerSourceFolder.json).includes(parent), false)
   clearFailures(t)
-  const recoveredRunnerSourceFolder = await call('GET', '/fs/folder?source=runner:runner-local&path=folder')
+  const recoveredRunnerSourceFolder = await call('GET', '/fs/folder?source=bridge:bridge-local&path=folder')
   assert.equal(recoveredRunnerSourceFolder.status, 200)
   assert.deepEqual(recoveredRunnerSourceFolder.json.artifacts.map((entry: any) => [entry.id, entry.name]), [
     ['folder/inside.md', 'inside.md'],
@@ -165,15 +163,15 @@ test('filesystem listing routes distinguish empty trees from failed reads and ma
 
   const rootCommand = 'cmd-fs-list-failure-root'
   count = failReaddir(t, runnerRoot)
-  const failedRunnerRoot = await call('POST', '/runners/runner-local/invoke', {
+  const failedRunnerRoot = await call('POST', '/bridges/bridge-local/invoke', {
     sessionId, contextId, capability: 'fs.list', target: '~/projects', commandId: rootCommand,
   })
-  assert.equal(count(), 1, 'injection intercepted the real canonical runner root')
+  assert.equal(count(), 1, 'injection intercepted the real canonical bridge root')
   assert.equal(failedRunnerRoot.status, 409)
   assert.equal(failedRunnerRoot.json.error.code, 'capability_unavailable')
   assert.equal(JSON.stringify(failedRunnerRoot.json).includes(parent), false)
   clearFailures(t)
-  const runnerRootRetry = await call('POST', '/runners/runner-local/invoke', {
+  const runnerRootRetry = await call('POST', '/bridges/bridge-local/invoke', {
     sessionId, contextId, capability: 'fs.list', target: '~/projects', commandId: `${rootCommand}-retry`,
   })
   assert.equal(runnerRootRetry.status, 200)
@@ -181,15 +179,15 @@ test('filesystem listing routes distinguish empty trees from failed reads and ma
 
   const folderCommand = 'cmd-fs-list-failure-folder'
   count = failReaddir(t, join(runnerRoot, 'folder'))
-  const failedRunnerFolder = await call('POST', '/runners/runner-local/invoke', {
+  const failedRunnerFolder = await call('POST', '/bridges/bridge-local/invoke', {
     sessionId, contextId, capability: 'fs.list', target: '~/projects/folder', commandId: folderCommand,
   })
-  assert.equal(count(), 1, 'injection intercepted the real canonical runner child folder')
+  assert.equal(count(), 1, 'injection intercepted the real canonical bridge child folder')
   assert.equal(failedRunnerFolder.status, 409)
   assert.equal(failedRunnerFolder.json.error.code, 'capability_unavailable')
   assert.equal(JSON.stringify(failedRunnerFolder.json).includes(parent), false)
   clearFailures(t)
-  const runnerFolderRetry = await call('POST', '/runners/runner-local/invoke', {
+  const runnerFolderRetry = await call('POST', '/bridges/bridge-local/invoke', {
     sessionId, contextId, capability: 'fs.list', target: '~/projects/folder', commandId: `${folderCommand}-retry`,
   })
   assert.equal(runnerFolderRetry.status, 200)
@@ -197,7 +195,7 @@ test('filesystem listing routes distinguish empty trees from failed reads and ma
     ['inside.md', 'doc'],
   ])
 
-  const effects = await call('GET', '/runners/runner-local/effects')
+  const effects = await call('GET', '/bridges/bridge-local/effects')
   assert.equal(effects.status, 200, 'journal state was readable before checking refused and retried commands')
   for (const commandId of [rootCommand, folderCommand]) {
     assert.ok(!effects.json.some((effect: any) => effect.commandId === commandId), `${commandId} was not journaled`)

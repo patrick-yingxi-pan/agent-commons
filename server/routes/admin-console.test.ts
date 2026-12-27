@@ -159,7 +159,7 @@ test('the ops face derives from the same sources /metrics renders', async () => 
     assert.equal(ops.json.epoch, store.epoch)
     assert.equal(ops.json.backend, store.capabilities().backend)
     assert.equal(typeof ops.json.uptimeSeconds, 'number')
-    for (const k of ['runnersByStatus', 'dispatchByStatus', 'turnsByOutcome', 'requestsByMethod']) {
+    for (const k of ['bridgesByStatus', 'dispatchByStatus', 'turnsByOutcome', 'requestsByMethod']) {
       assert.equal(typeof ops.json[k], 'object', `${k} present`)
     }
     assert.deepEqual(Object.keys(ops.json.dispatchByStatus).sort(), ['done', 'failed', 'running'], 'every series present from the start')
