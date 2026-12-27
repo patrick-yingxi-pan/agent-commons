@@ -6,6 +6,7 @@ import { useMcpConnections } from '../api/mcpConnectionHooks.ts'
 import { useContextRegistryProjection } from '../controller/useContextRegistryProjection.ts'
 import { useModelPreferences } from '../controller/modelPreferences.ts'
 import { useRelations } from '../controller/useRelations.tsx'
+import { routineAgentSelection } from '../lib/routineAgentSelection.ts'
 import { STANDING_DOOR_CLASS } from '../lib/textDoor.ts'
 
 type TopoNode = {
@@ -102,6 +103,23 @@ export default function WorkspaceTopologyVisual({
       })
     }
 
+    // Precompute which saved contexts are attached to projects each agent is commissioned on
+    const commissionedContextIdsByAgent = new Map<string, Set<string>>()
+    for (const c of commissions) {
+      for (const pc of rel.contextsForProject(c.projectId)) {
+        const hit = contextSlice.find(
+          (ctx) => ctx.id === pc.source?.id || ctx.label.toLowerCase() === pc.label.toLowerCase(),
+        )
+        if (!hit) continue
+        let set = commissionedContextIdsByAgent.get(c.agentId)
+        if (!set) {
+          set = new Set()
+          commissionedContextIdsByAgent.set(c.agentId, set)
+        }
+        set.add(hit.id)
+      }
+    }
+
     // Tier 1: Configured Worker & Imported A2A Agents
     for (const a of agents.slice(0, 6)) {
       const boundProv = providers.find((p) => p.id === a.providerId)
@@ -118,12 +136,19 @@ export default function WorkspaceTopologyVisual({
       if (a.providerId && t0.some((n) => n.id === `prov:${a.providerId}`)) {
         eList.push({ from: `prov:${a.providerId}`, to: `agent:${a.id}`, kind: 'cognition' })
       }
+      const permitted = a.authority?.connectors
+      const commissionedCtxs = commissionedContextIdsByAgent.get(a.id)
       for (const ctx of contextSlice) {
-        const permitted = a.authority?.connectors
+        const isMcp = ctx.kind === 'mcp' || mcpById.has(ctx.id)
+        const explicitlyScoped =
+          permitted !== undefined &&
+          permitted.some((c) => c !== '*' && (c.toLowerCase() === ctx.label.toLowerCase() || c === ctx.id))
         const admits =
           permitted === undefined ||
           permitted.some((c) => c === '*' || c.toLowerCase() === ctx.label.toLowerCase() || c === ctx.id)
-        if (admits && (ctx.kind === 'mcp' || a.tools.length > 0)) {
+        const wiredViaCommission = admits && (commissionedCtxs?.has(ctx.id) === true)
+        const wiredViaMcp = admits && isMcp && a.tools.length > 0
+        if (explicitlyScoped || wiredViaCommission || wiredViaMcp) {
           eList.push({ from: `ctx:${ctx.id}`, to: `agent:${a.id}`, kind: 'capability' })
         }
       }
@@ -158,19 +183,11 @@ export default function WorkspaceTopologyVisual({
           })
         }
       }
-      for (const pc of pContexts) {
-        const hit = contextSlice.find(
-          (ctx) => ctx.id === pc.source?.id || ctx.label.toLowerCase() === pc.label.toLowerCase(),
-        )
-        if (hit && pComms.length === 0 && t1[0]) {
-          eList.push({ from: `ctx:${hit.id}`, to: t1[0].id, kind: 'capability' })
-        }
-      }
     }
 
     for (const s of schedules.slice(0, 3)) {
-      const targetAgent =
-        (s.agentId && t1.find((n) => n.id === `agent:${s.agentId}`)) ?? t1[0]
+      const resolvedAgentId = routineAgentSelection(agents, s.agentId).agentId
+      const targetAgent = t1.find((n) => n.id === `agent:${resolvedAgentId}`)
       t2.push({
         id: `sched:${s.id}`,
         tier: 2,
@@ -382,10 +399,10 @@ export default function WorkspaceTopologyVisual({
                       key={`${edge.from}-${edge.to}-${idx}`}
                       d={`M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`}
                       fill="none"
-                      stroke={highlighted ? 'var(--color-co)' : 'var(--color-line-strong)'}
-                      strokeWidth={highlighted ? 2.2 : 1.25}
-                      strokeDasharray={edge.kind === 'capability' ? '3 2' : undefined}
-                      opacity={dimmed ? 0.18 : highlighted ? 0.95 : 0.6}
+                      stroke={highlighted ? 'var(--color-co)' : 'var(--color-ink-faint)'}
+                      strokeWidth={highlighted ? 2.2 : 1.35}
+                      strokeDasharray={edge.kind === 'capability' ? '4 2.5' : undefined}
+                      opacity={dimmed ? 0.16 : highlighted ? 1 : 0.55}
                     />
                   )
                 })}

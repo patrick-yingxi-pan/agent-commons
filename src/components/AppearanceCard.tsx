@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AlertCircle, Check, ChevronDown, ChevronRight, FolderGit2, GitBranch, Github } from 'lucide-react'
+import { AlertCircle, Check, ChevronDown, ChevronRight, FolderGit2, GitBranch, Github, Plug } from 'lucide-react'
 import {
   AUDIT_CHANNEL_LABEL,
   defaultEntry,
@@ -9,7 +9,7 @@ import {
   type AuditOutcome,
   type OwnerProfile,
 } from '../../contract/index.ts'
-import { useAgents, useAuditLog, useMe, useOrgInvites, useOrgMembers, useProviders, useSystemPrompts } from '../api/hooks.ts'
+import { useAgentToolCatalog, useAgents, useAuditLog, useMe, useOrgInvites, useOrgMembers, useProviders, useSystemPrompts } from '../api/hooks.ts'
 import { keys } from '../api/keys.ts'
 import { orgInviteOwnerResourceId } from '../api/orgInviteOwnerRevision.ts'
 import { retryResourceQueries } from '../api/resourceRead.ts'
@@ -23,12 +23,16 @@ import {
   useOrgInviteOwnerStatus,
 } from '../controller/orgInviteOwnerMutations.ts'
 import { updateSystemPromptDefinition } from '../controller/systemPromptDefinitionMutations.ts'
+import { useRelations } from '../controller/useRelations.tsx'
+import { AGENT_SECTION, agentToolLabel } from '../lib/agentStructure.ts'
 import { SECONDARY_BUTTON_CLASS } from '../lib/button.ts'
+import { ROW_DOOR_CLASS, cardDoorClick } from '../lib/cardDoor'
 import { FORM_INPUT_CLASS } from '../lib/formInput.ts'
 import { INLINE_ACTION_CLASS } from '../lib/inlineAction.ts'
-import { LEDGER_LIST_CLASS } from '../lib/ledger.ts'
+import { LEDGER_LIST_CLASS, LEDGER_ROW_CLASS } from '../lib/ledger.ts'
 import { POPOVER_SURFACE } from '../lib/popover.ts'
 import { relativeTime } from '../lib/relativeTime.ts'
+import { DOOR_CLASS } from '../lib/textDoor.ts'
 import { useDismissable } from '../lib/useDismissable.ts'
 import { usePopoverShift } from '../lib/usePopoverShift.ts'
 import type { SavedContext } from '../types.ts'
@@ -682,6 +686,39 @@ function AuditEntryRow({ entry, actor }: { entry: AuditEntry; actor?: string }) 
         {actor && <div className="text-[11px] text-ink-faint">by {actor}</div>}
       </div>
       <span className="shrink-0 text-[11px] text-ink-faint">{relativeTime(entry.at)}</span>
+    </div>
+  )
+}
+
+export function ToolsTabBody() {
+  const rel = useRelations()
+  const query = useAgentToolCatalog()
+  const tools = query.data?.entries ?? []
+  if (!query.data) return <div className="py-1.5 text-[13px] text-ink-faint">Loading tools…</div>
+  if (tools.length === 0) return <div className="py-1.5 text-[13px] text-ink-faint">No tools available.</div>
+  return (
+    <div className={LEDGER_LIST_CLASS}>
+      {tools.map((tool) => (
+        <div
+          key={tool.name}
+          onClick={cardDoorClick(() => rel.navigate(AGENT_SECTION, tool.name, 'tools'))}
+          className={`${LEDGER_ROW_CLASS} ${ROW_DOOR_CLASS} w-full text-left`}
+        >
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-panel-2 text-ink-soft">
+            <Plug size={15} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <button
+              onClick={() => rel.navigate(AGENT_SECTION, tool.name, 'tools')}
+              className={`block max-w-full truncate text-left text-[13px] font-medium text-ink ${DOOR_CLASS}`}
+            >
+              {agentToolLabel(tool.name)}
+            </button>
+            <span className="mt-0.5 line-clamp-2 text-[12px] leading-snug text-ink-faint">{tool.description}</span>
+          </span>
+          <span className="shrink-0 font-mono text-[10px] text-ink-faint">{tool.name}</span>
+        </div>
+      ))}
     </div>
   )
 }

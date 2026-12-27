@@ -8,7 +8,6 @@ const source = (...parts: string[]) => stripComments(read(join(ROOT, ...parts)))
 
 test('WorkspaceTopologyVisual stays behind a lazy boundary and cold shell files never import ResourceVisuals', () => {
   const sectionView = source('src', 'components', 'SectionView.tsx')
-  const appearanceCard = source('src', 'components', 'AppearanceCard.tsx')
   assert.match(
     sectionView,
     /const DeferredWorkspaceTopologyVisual = lazy\(\(\) => import\('\.\/WorkspaceTopologyVisual\.tsx'\)\)/,
@@ -86,4 +85,57 @@ test('canonical resource pages mount their perceptually matched S1–S10 visuals
   assert.match(sectionView, /<DeferredWorkspaceTopologyVisual\b/, 'S10 WorkspaceTopologyVisual is wired onto /agents')
   assert.match(sectionView, /<ConnectedResourcesEgoStrip\b/, 'S10 ConnectedResourcesEgoStrip is wired onto detail pages')
   assert.match(mcpPanel, /<ConnectedResourcesEgoStrip\b/, 'S10 ConnectedResourcesEgoStrip is wired onto McpConnectionDetail')
+})
+
+test('review-earned locks: pane-scoped jumps, run ordinals, routineAgentSelection parity, domain-search guard, and deferred boundaries', () => {
+  const sectionView = source('src', 'components', 'SectionView.tsx')
+  const sectionPane = source('src', 'components', 'SectionPane.tsx')
+  const visuals = source('src', 'components', 'ResourceVisuals.tsx')
+  const deferredVisuals = source('src', 'components', 'DeferredResourceVisuals.tsx')
+  const topology = source('src', 'components', 'WorkspaceTopologyVisual.tsx')
+  const taskPartners = source('src', 'components', 'TaskPartnersPage.tsx')
+
+  // Split-pane locality + reduced-motion + auto-unfold on ProjectDetail Jump to
+  assert.doesNotMatch(
+    sectionView,
+    /document\s*\.\s*querySelector\(\s*`\[data-resource-section=/,
+    'ProjectDetail section jumps never query global document across split panes',
+  )
+  assert.match(sectionView, /detailSectionsRef\.current\?\.querySelector/, 'ProjectDetail jumps scope to the active pane')
+  assert.match(sectionView, /prefers-reduced-motion:\s*reduce/, 'smooth scrolling honors prefers-reduced-motion')
+
+  // Governance terminology parity & DeferredLoadBoundary isolation
+  assert.match(deferredVisuals, /\{machineActs\}\s*machine/, 'ProjectPulseBand matches AttentionPanel machine terminology')
+  assert.doesNotMatch(deferredVisuals, /\{machineActs\}\s*automated/, 'ProjectPulseBand avoids conflicting automated label')
+  assert.match(deferredVisuals, /<DeferredLoadBoundary\b/, 'deferred visual wrappers isolate async chunk load errors')
+
+  // RoutineFusedTraceBand run-ID selection stability & full-history ordinals
+  assert.match(visuals, /selectedRunId/, 'RoutineFusedTraceBand tracks selection by run id across navigation and Run now')
+  assert.doesNotMatch(visuals, /selectedIdx/, 'RoutineFusedTraceBand avoids stale array-index selection')
+  assert.match(visuals, /#\{task\.runs\.length - idx\}/, 'RoutineFusedTraceBand numbers runs against total recorded history')
+
+  // WorkspaceTopologyVisual & ego strips share routineAgentSelection without fabricated edges
+  assert.match(topology, /routineAgentSelection\(agents,\s*s\.agentId\)\.agentId/, 'topology routines use canonical routineAgentSelection')
+  assert.doesNotMatch(topology, /\?\?\s*t1\[0\]/, 'topology never fabricates fallback edges to t1[0]')
+  assert.doesNotMatch(topology, /pComms\.length === 0 && t1\[0\]/, 'uncommissioned projects never draw fake capability edges')
+  assert.match(topology, /var\(--color-ink-faint\)/, 'resting topology Bezier strokes maintain legibility in dark mode')
+
+  // PartnerDirectory exact-domain mode never fires partial keystroke 400 queries
+  assert.match(
+    taskPartners,
+    /if \(mode === 'name' \|\| trimmed === ''\)/,
+    'PartnerDirectory live-queries on keystroke only in organization-name mode or on clear',
+  )
+
+  // Messages -> Cross-agent requests direct subview door & self-recipient guard
+  assert.match(sectionPane, /sub:\s*'requests'/, 'SectionPane routes Open cross-agent requests directly to /agents/requests')
+  assert.match(sectionView, /Open cross-agent requests/, 'MessagesSection names the exact cross-agent requests destination')
+  assert.match(sectionView, /new Set\(\[myNameLower,\s*'personal',\s*'built in'\]\)/, 'MessagesSection excludes self and synthetic namespaces from suggested DM recipients')
+
+  // ContributorRow keeps MCP approval private while exposing read-only authority sieve to shared viewers
+  assert.match(
+    sectionView,
+    /commission\.mine !== true && \(reach !== undefined \|\| ownAgent !== undefined\)/,
+    'read-only authority sieve remains inspectable when commission.mine is not true',
+  )
 })
