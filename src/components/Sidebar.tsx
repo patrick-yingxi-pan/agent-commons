@@ -610,7 +610,7 @@ export function Sidebar({
           data-rail-create
           className={SIDEBAR_CREATE_BUTTON}
         >
-          <Plus size={15} strokeWidth={1.75} className="shrink-0 text-ink-soft" aria-hidden />
+          <Plus size={15} strokeWidth={2} className="shrink-0 text-accent" aria-hidden />
           <span>New session</span>
         </button>
       </nav>
@@ -1101,7 +1101,7 @@ function SectionTreeRow({
         aria-current={active ? 'page' : undefined}
         className="flex min-w-0 flex-1 items-center gap-2.5 py-1.5 text-left"
       >
-        <span className="shrink-0">{icon}</span>
+        <span className={`shrink-0 transition-colors ${active ? 'text-co-strong' : 'text-ink-faint group-hover:text-ink-soft'}`}>{icon}</span>
         <span className="min-w-0 flex-1 truncate">{label}</span>
         {beta && (
           <span className="rounded bg-panel-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-soft">Beta</span>

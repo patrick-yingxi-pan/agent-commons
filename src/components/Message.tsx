@@ -6,7 +6,7 @@ import { renderRich } from '../lib/rich'
 import { driverByline } from '../lib/driverByline'
 import { turnProvenance } from '../lib/turnProvenance'
 import { FOCUS_FLASH_CLASS, useFocusFlash, usePendingFocus } from '../lib/focusContext'
-import { useAgents, useMe, useProviders } from '../api'
+import { useAgents, useProviders } from '../api'
 import { useRelations } from '../controller/useRelations'
 import { DeferredRelationActionCard as RelationActionCard } from './DeferredRelationActionCard'
 import { DeferredToolActivityCard } from './DeferredToolActivityCard'
@@ -21,8 +21,8 @@ const SessionForkAction = lazy(() =>
 /** Recorded and in-flight assistant replies wear the same provider-neutral cue. */
 function AssistantAvatar() {
   return (
-    <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-tint">
-      <Bot size={16} aria-hidden="true" className="text-accent-strong" />
+    <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-accent/20 bg-accent-tint">
+      <Bot size={15} aria-hidden="true" className="text-accent-strong" />
     </div>
   )
 }
@@ -70,7 +70,6 @@ function TurnMessageRow({
   onOpenSession?: (id: string) => void
 }) {
   const providers = useProviders()
-  const me = useMe().data
   const provenance = turnProvenance(message, providers.data, providers.status === 'error')
   // A turn is an ADDRESSABLE position (SOCIAL-6b): a discussion can anchor to
   // it, and the chip on that thread doors back here. Reading `pending` at
@@ -82,80 +81,87 @@ function TurnMessageRow({
   // Agent identity and the model that answered are separate, exact-ID projections.
   const byline = driverByline(message.agentId, useAgents().data ?? [])
   const isUser = message.role === 'user'
-  const userInitial = (me?.user.name.trim().charAt(0) || 'Y').toUpperCase()
+  const gutter = (
+    <LocusGutter
+      subject={{ kind: 'session', id: sessionId }}
+      locus={{ kind: 'session-turn', messageId: message.id }}
+      noun="turn"
+      action={(
+        <Suspense fallback={null}>
+          <SessionForkAction
+            sessionId={sessionId}
+            messageId={message.id}
+            tenantId={tenantId}
+            onOpenSession={onOpenSession}
+          />
+        </Suspense>
+      )}
+      enabled={sessionId !== DRAFT_ID}
+    />
+  )
+  const extras = (
+    <>
+      {message.toolActivities && message.toolActivities.length > 0 && (
+        <div className="w-full"><DeferredToolActivityCard activities={message.toolActivities} sessionId={sessionId} /></div>
+      )}
+      {message.escalation && <EscalationOutcome escalation={message.escalation} />}
+      {message.relationActions && message.relationActions.length > 0 && (
+        <div className="w-full">
+          <RelationActionCard
+            ops={message.relationActions}
+            sessionId={sessionId}
+            messageId={message.id}
+            resolved={message.relationsResolved}
+          />
+        </div>
+      )}
+      {gutter}
+    </>
+  )
   return (
     <motion.div
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.28, ease: 'easeOut' }}
       ref={rowRef}
-      // A turn is an addressable position, so the row is addressable in the DOM
-      // too — the anchor an E2E uses to assert a locus door LANDED here (the
-      // `data-session-title-bar` idiom).
       data-turn={message.id}
-      // The flash rides the FULL-WIDTH row, outside `max-w-3xl`, so lighting a
-      // turn can't shift the thread's measure by a pixel — message text stays
-      // aligned with the composer below it.
       className={`group px-4 py-3 transition ${flash ? FOCUS_FLASH_CLASS : ''}`}
     >
-      <div className="mx-auto flex w-full max-w-3xl gap-3">
-        {isUser ? (
-          <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-userbubble text-[12px] font-semibold text-ink">
-            {own ? userInitial : <User size={14} aria-hidden="true" className="text-ink-soft" />}
+      {isUser ? (
+        <div className="mx-auto flex w-full max-w-3xl flex-col items-end">
+          <div
+            data-turn-author
+            className={own ? 'sr-only' : 'mb-1 inline-flex items-center gap-1 text-[11px] font-medium text-ink-faint'}
+          >
+            {!own && <User size={12} aria-hidden="true" className="shrink-0" />}
+            You
           </div>
-        ) : <AssistantAvatar />}
-        <div className="min-w-0 flex-1">
-          <div data-turn-author className="mb-0.5 min-w-0 text-[12px] font-semibold text-ink-soft [overflow-wrap:anywhere]">
-            {isUser ? 'You' : byline}
+          <div className="inline-block max-w-[85%] rounded-xl rounded-tr-sm bg-userbubble px-4 py-2.5 whitespace-pre-wrap text-[15px] leading-relaxed text-ink ring-1 ring-inset ring-co/15 [overflow-wrap:anywhere]">
+            {renderRich(message.content)}
           </div>
-          {!isUser && (
-            <div data-turn-model className="mb-1 flex min-w-0 items-start gap-1 text-[11px] text-ink-soft">
-              {provenance.relayed && <Radio size={12} aria-hidden="true" className="mt-0.5 shrink-0" />}
-              <span className="min-w-0 [overflow-wrap:anywhere]">{provenance.label}</span>
+          {extras}
+        </div>
+      ) : (
+        <div className="mx-auto flex w-full max-w-3xl gap-3">
+          <AssistantAvatar />
+          <div className="min-w-0 flex-1">
+            <div className="mb-1 flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+              <span data-turn-author className="min-w-0 text-[13px] font-semibold text-ink [overflow-wrap:anywhere]">
+                {byline}
+              </span>
+              <span aria-hidden="true" className="text-[11px] text-line-strong">·</span>
+              <span data-turn-model className="inline-flex min-w-0 items-center gap-1 text-[11px] text-ink-faint">
+                {provenance.relayed && <Radio size={11} aria-hidden="true" className="shrink-0" />}
+                <span className="min-w-0 [overflow-wrap:anywhere]">{provenance.label}</span>
+              </span>
             </div>
-          )}
-          {isUser ? (
-            <div className="mt-1 inline-block max-w-full rounded-xl bg-userbubble px-3.5 py-2 whitespace-pre-wrap text-[15px] leading-relaxed text-ink [overflow-wrap:anywhere]">
-              {renderRich(message.content)}
-            </div>
-          ) : (
             <div className="whitespace-pre-wrap text-[15px] leading-relaxed text-ink">
               {renderRich(message.content)}
             </div>
-          )}
-          {message.toolActivities && message.toolActivities.length > 0 && (
-            <DeferredToolActivityCard activities={message.toolActivities} sessionId={sessionId} />
-          )}
-          {message.escalation && <EscalationOutcome escalation={message.escalation} />}
-          {message.relationActions && message.relationActions.length > 0 && (
-            <RelationActionCard
-              ops={message.relationActions}
-              sessionId={sessionId}
-              messageId={message.id}
-              resolved={message.relationsResolved}
-            />
-          )}
-          {/* A turn is an addressable POSITION: the gutter mints a
-              `session-turn` locus here. An unsent draft has no server-side
-              session to anchor to, so it gets none. */}
-          <LocusGutter
-            subject={{ kind: 'session', id: sessionId }}
-            locus={{ kind: 'session-turn', messageId: message.id }}
-            noun="turn"
-            action={(
-              <Suspense fallback={null}>
-                <SessionForkAction
-                  sessionId={sessionId}
-                  messageId={message.id}
-                  tenantId={tenantId}
-                  onOpenSession={onOpenSession}
-                />
-              </Suspense>
-            )}
-            enabled={sessionId !== DRAFT_ID}
-          />
+            {extras}
+          </div>
         </div>
-      </div>
+      )}
     </motion.div>
   )
 }

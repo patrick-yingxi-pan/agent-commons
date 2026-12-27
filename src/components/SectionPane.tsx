@@ -210,6 +210,11 @@ export function SectionPane({
         onOpenRequest={(id) =>
           section === 'agents' ? navigate({ agentRequestId: id }) : onRetarget({ kind: 'msection', id: 'agents', seed: { agentRequestId: id } })
         }
+        onOpenAgentRequests={() =>
+          section === 'agents'
+            ? (setSubview('requests'), setFocus(NO_FOCUS))
+            : onRetarget({ kind: 'msection', id: 'agents', sub: 'requests' })
+        }
       />
     </SectionNavOverride.Provider>
   )

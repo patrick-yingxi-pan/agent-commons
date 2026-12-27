@@ -78,7 +78,7 @@ test('every filtered composite page mirrors the rail control over the same live 
   assert.match(sectionView, /from '\.\/SectionFilterMenu'/, 'main pages consume the shared control')
 })
 
-test('only pages with filters or real sections mount composite controls', () => {
+test('only pages with filters, search, or real sections mount composite controls', () => {
   for (const name of [
     'ProjectDetail',
     'ProjectsSection',
@@ -88,10 +88,13 @@ test('only pages with filters or real sections mount composite controls', () => 
     'AgentCommonsSection',
     'ScheduledSection',
     'ScheduledDetail',
+    'DiscussionsSection',
+    'NotificationsSection',
+    'MessagesSection',
   ]) {
     assert.match(fn(name), /<CompositePageControls\b/, `${name} uses the composite toolbar`)
   }
-  for (const name of ['NotificationsSection', 'MessagesSection', 'AdminSection', 'GenericSection']) {
+  for (const name of ['AdminSection', 'GenericSection']) {
     assert.doesNotMatch(fn(name), /<CompositePageControls\b/, `${name} has no empty toolbar for a flat list`)
   }
 })

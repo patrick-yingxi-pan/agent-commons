@@ -73,7 +73,7 @@ export function WorkflowBody({
   const hasGitHubConnector = connectors.some((c) => c.id === GITHUB_CONNECTOR_ID)
   const addedConnectorIds = connectors.filter((c) => c.kind !== 'mcp').map((c) => c.id)
   const addedMcpIds = connectors.filter((c) => c.kind === 'mcp')
-    .map((c) => isExternalMcpId(c.id) || c.id.startsWith('bridge-context-') ? c.id : c.id.replace(/^mcp-/, ''))
+    .map((c) => isExternalMcpId(c.id) ? c.id : c.id.replace(/^mcp-/, ''))
   const addedFileIds = attachments.filter((a) => a.kind === 'file').map((a) => a.id)
   const addedPhotoIds = attachments.filter((a) => a.kind === 'photo').map((a) => a.id)
   const addedDiscussionIds = attachments.filter((a) => a.kind === 'discussion').map((a) => a.id)

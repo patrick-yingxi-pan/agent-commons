@@ -181,6 +181,8 @@ test('every same-depth rail entry shares one anatomy and list partitions visibly
         }
         return [{
           text: identity.textContent?.trim(),
+          kind: row.getAttribute('data-rail-entry-kind') ?? 'aux',
+          active: row.getAttribute('aria-current') === 'page' || row.querySelector('[aria-current="page"]') !== null,
           depth,
           identityX: identity.getBoundingClientRect().x,
           height: rect.height,
@@ -192,8 +194,14 @@ test('every same-depth rail entry shares one anatomy and list partitions visibly
         }]
       })
     })
-    const signatures = new Set(rows.map((row) => `${row.height}|${row.fontSize}|${row.fontWeight}|${row.paddingLeft}|${row.gap}|${row.borderRadius}`))
-    expect([...signatures], 'every nested entry shares one height, type scale, resting weight, inset, lead gap, and radius').toEqual(['32|13px|400|8px|8px|8px'])
+    for (const row of rows) {
+      const expectedFontSize = row.kind === 'group' ? '11px' : '12px'
+      const expectedWeight = row.kind === 'group' ? '600' : row.active ? '500' : '400'
+      expect(
+        `${row.height}|${row.fontSize}|${row.fontWeight}|${row.paddingLeft}|${row.gap}|${row.borderRadius}`,
+        `${row.text} (${row.kind}) follows its role anatomy on the shared nested grid`,
+      ).toBe(`28|${expectedFontSize}|${expectedWeight}|8px|8px|8px`)
+    }
     for (const depth of new Set(rows.map((row) => row.depth))) {
       const level = rows.filter((row) => row.depth === depth)
       const xs = level.map((row) => row.identityX)

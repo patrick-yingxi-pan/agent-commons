@@ -15,6 +15,7 @@ import {
 import { parsePartnerKey } from '../lib/partnerSigningKey'
 import { PAGE_ACTION_BUTTON_CLASS, SECONDARY_BUTTON_CLASS } from '../lib/button'
 import { GuideSteps } from './GuideSteps'
+import { PartnerMilestoneHandoffRail } from './ResourceVisuals'
 import { CopyPartnerValue, PartnerField, PartnerGroup, PartnerNotice, roleNames } from './PartnerFields'
 
 const when = (iso: string) => new Date(iso).toLocaleString()
@@ -25,23 +26,26 @@ export function PartnerOnboardingProgress({ app }: { app: PartnerApplication }) 
   const viewer = app.viewer ?? { canManage: false, canReview: false }
   const current = currentOnboardingStep(steps)
   return (
-    <PartnerGroup title={app.environment === 'sandbox' ? 'Sandbox enrollment' : 'Production enrollment'}>
-      {current < 0 && <p className="text-[13px]">Every step is complete.</p>}
-      <GuideSteps
-        label="Enrollment steps"
-        current={current}
-        steps={steps.map((s) => {
-          const until = onboardingUntilLabel(s)
-          return {
-            key: s.step,
-            title: onboardingStepTitles[s.step],
-            status: onboardingStepStatus(s, viewer),
-            message: s.message,
-            ...(until && s.until ? { until: { label: until, at: s.until } } : {}),
-          }
-        })}
-      />
-    </PartnerGroup>
+    <div className="space-y-3">
+      <PartnerMilestoneHandoffRail steps={steps} />
+      <PartnerGroup title={app.environment === 'sandbox' ? 'Sandbox enrollment' : 'Production enrollment'}>
+        {current < 0 && <p className="text-[13px]">Every step is complete.</p>}
+        <GuideSteps
+          label="Enrollment steps"
+          current={current}
+          steps={steps.map((s) => {
+            const until = onboardingUntilLabel(s)
+            return {
+              key: s.step,
+              title: onboardingStepTitles[s.step],
+              status: onboardingStepStatus(s, viewer),
+              message: s.message,
+              ...(until && s.until ? { until: { label: until, at: s.until } } : {}),
+            }
+          })}
+        />
+      </PartnerGroup>
+    </div>
   )
 }
 

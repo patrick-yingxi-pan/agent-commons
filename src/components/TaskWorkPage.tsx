@@ -57,6 +57,8 @@ import {
   taskGuideUntilLabel,
 } from '../lib/taskWorkGuide'
 import { GuideSteps } from './GuideSteps'
+import { ConvergentWitnessGate } from './ResourceVisuals'
+import { ArrowLeft } from 'lucide-react'
 import { partnerPaths as paths } from '../api/partnerPaths'
 
 export function TaskWorkList({ projectId }: { projectId: string }) {
@@ -111,7 +113,16 @@ export function TaskWorkList({ projectId }: { projectId: string }) {
         </button>
       ))}
       <PartnerPagination next={tasks.data?.nextCursor} cursors={cursors} set={setCursors} />
-      {drafts?.length === 0 && <OfferKinds />}
+      {!editing && (
+        <details className="text-[12px] text-ink-faint">
+          <summary className="cursor-pointer select-none py-0.5 font-medium text-ink-soft hover:text-ink">
+            How task offers &amp; rewards work
+          </summary>
+          <div className="mt-1.5">
+            <OfferKinds />
+          </div>
+        </details>
+      )}
     </section>
   )
 }
@@ -499,7 +510,8 @@ export function TaskWorkDetail({
     return (
       <Frame>
         {!embedded && (
-          <button className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`} onClick={onBack}>
+          <button className={`${SECONDARY_BUTTON_CLASS} inline-flex min-h-8 items-center gap-1.5 px-3 py-1 text-[13px]`} onClick={onBack}>
+            <ArrowLeft size={14} aria-hidden="true" />
             Back to project
           </button>
         )}
@@ -530,7 +542,8 @@ export function TaskWorkDetail({
     <Frame>
       {!embedded && (
         <>
-          <button className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`} onClick={onBack}>
+          <button className={`${SECONDARY_BUTTON_CLASS} inline-flex min-h-8 items-center gap-1.5 px-3 py-1 text-[13px]`} onClick={onBack}>
+            <ArrowLeft size={14} aria-hidden="true" />
             Back to project
           </button>
           <ResourcePageHeader
@@ -540,6 +553,7 @@ export function TaskWorkDetail({
           <p className="whitespace-pre-wrap break-words">{terms.description}</p>
         </>
       )}
+      <ConvergentWitnessGate task={task} />
       <TaskGuide task={task} />
       <PartnerGroup title="Task terms">
         <dl className="grid gap-3 text-[13px]">

@@ -363,6 +363,7 @@ export function ResourcePageSection({
   projectionKey,
   actions,
   defaultFolded,
+  initialFolded,
   heldOpen = false,
   reveal = false,
   persist = true,
@@ -374,6 +375,8 @@ export function ResourcePageSection({
   projectionKey?: string
   actions?: ReactNode
   defaultFolded?: boolean
+  /** Initial fold posture for non-persistent runtime collection bands. */
+  initialFolded?: boolean
   /** A submitted child draft cannot be unmounted while its outcome is unknown. */
   heldOpen?: boolean
   /** Navigation reveals this mounted section without changing its global fold
@@ -386,7 +389,10 @@ export function ResourcePageSection({
   children: ReactNode
 }) {
   const [storedFolded, setStoredFolded] = useSectionFold(title, defaultFolded)
-  const [localFolded, setLocalFolded] = useState(defaultFolded === true)
+  const [localFolded, setLocalFolded] = useState((defaultFolded ?? initialFolded) === true)
+  useEffect(() => {
+    if (!persist && initialFolded !== undefined) setLocalFolded(initialFolded)
+  }, [persist, initialFolded])
   const [revealed, setRevealed] = useState(reveal)
   useEffect(() => { if (reveal) setRevealed(true) }, [reveal])
   const folded = reveal || revealed ? false : persist ? storedFolded : localFolded
@@ -478,11 +484,11 @@ export function ResourcePageListPartition({
       <h2
         id={headingId}
         data-resource-list-heading
-        className={`mb-1.5 pb-2 text-[12px] font-semibold uppercase tracking-wide text-ink-soft ${LEDGER_RULE_CLASS}`}
+        className={`mb-3 pb-2 text-[12px] font-semibold uppercase tracking-wide text-ink-soft ${LEDGER_RULE_CLASS}`}
       >
         {title}
       </h2>
-      {children}
+      <div className={SECTION_BODY_CLASS}>{children}</div>
     </section>
   )
 }
@@ -538,7 +544,7 @@ export function MainCollectionTemplate<T>({
       {projection.groups.map((group) => {
         if (group.presentation === 'flat') {
           return (
-            <div key={group.key} data-collection-group-key={group.key}>
+            <div key={group.key} data-collection-group-key={group.key} className={SECTION_BODY_CLASS}>
               {body(group)}
             </div>
           )
@@ -560,6 +566,7 @@ export function MainCollectionTemplate<T>({
             title={group.label}
             projectionKey={group.key}
             summary={group.summary}
+            initialFolded={group.startFolded}
             persist={false}
             listPartition={group.role === 'partition'}
           >
@@ -621,11 +628,13 @@ export const ResourcePageSynopsisRow = forwardRef<
   { title, description, compactDescription = false, meta, prefix, trailing, onOpen, busy = false, className = '', titleClassName = 'text-ink' },
   ref,
 ) {
-  const titleClass = `min-w-0 flex-1 truncate text-left text-[13px] @lg:max-w-[55%] @lg:flex-none ${
+  const titleClass = `min-w-0 flex-1 truncate text-left text-[13px] ${
+    compactDescription ? '' : '@lg:max-w-[55%] @lg:flex-none'
+  } ${
     onOpen ? `hover:text-co ${DOOR_CLASS}` : 'font-medium'
   } ${titleClassName}`
   const descriptionLayout = compactDescription
-    ? 'order-last basis-full line-clamp-2 [overflow-wrap:anywhere] @lg:order-none @lg:basis-0 @lg:flex-1 @lg:line-clamp-none @lg:truncate'
+    ? 'order-last basis-full line-clamp-2 [overflow-wrap:anywhere]'
     : 'hidden flex-1 truncate @lg:block'
   return (
     <div
@@ -645,7 +654,7 @@ export const ResourcePageSynopsisRow = forwardRef<
         <span className={`min-w-0 text-[12px] text-ink-soft ${descriptionLayout}`}>{description}</span>
       )}
       {meta !== undefined && (
-        <span className="ml-auto max-w-[38%] shrink-0 truncate text-right text-[11px] text-ink-faint">{meta}</span>
+        <span className="ml-auto max-w-[38%] shrink-0 truncate text-right tabular-nums text-[11px] text-ink-faint">{meta}</span>
       )}
       {trailing}
     </div>

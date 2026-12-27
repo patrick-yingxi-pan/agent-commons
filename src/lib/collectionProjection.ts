@@ -42,6 +42,7 @@ export type CollectionProjectionGroup<T> =
       role: 'partition' | 'section'
       label: string
       summary: string
+      startFolded?: boolean
     })
 
 export type CollectionProjection<T> = {
@@ -81,6 +82,7 @@ type ProjectionGroupInput<T> = {
   summary?: string
   description?: string
   keepEmpty?: boolean
+  startFolded?: boolean
   tone?: 'muted'
   empty?: string
 }

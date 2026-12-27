@@ -61,96 +61,49 @@ awkward to assert is usually a rule whose logic wants to move.
   `ok`/`warn`/`danger` ramps, text atop solid fills uses `on-solid`. Locked by
   `tests/spec-conformance.test.ts` (INV-1) + `src/lib/theme.test.ts`. (This
   overturns the earlier light-only decision — owner directive, 2026-07-21.)
-- **Flat ledger style, Claret palette** (owner directive 2026-07-31). The visual
-  direction is GitHub-Primer-flat on the Claret palette (oxblood accent on
-  rose-cast linen neutrals — every neutral biased toward the accent's hue, the
-  2026-08-03 harmonization; canvas and surface share one value — boundaries are
-  hairlines and spacing, not fill contrast). Containment is semantic: a COLLECTION renders as
-  **hairline-divided rows with NO frame** when its items are navigation
-  synopses (Projects, Agents, Models, directories, work queues, runs and
-  `CardList` — `ResourcePageSynopsisRow` + `LEDGER_LIST_CLASS`), or a stack/grid
-  of QUIET CARDS when each item carries a rich or independently functional body
-  (a feed post, editor, diff or metric tile) — both recipes live in
-  `src/lib/ledger.ts`. A compact detail page is not a rich body: configuration,
-  history and primary lifecycle acts begin on the canonical resource page.
-  **The structure
-  a collection used to draw around itself lives on its SECTION TITLE now**
-  (owner directive 2026-08-12: *"remove boxes for items in sections, they are
-  visual noise; make section titles and boundaries more clear"*) — one rule
-  under the heading (`LEDGER_RULE_CLASS`, `border-line-strong`) instead of four
-  sides around each list, with the label at `ink-soft` since it is now
-  load-bearing rather than merely naming a box. The rule outranks the row
-  dividers (`line`) ON PURPOSE: equal hairlines made a page of eight sections
-  and thirty rows read as thirty-eight equal strokes, which is quieter than the
-  boxes and less legible — half of what was asked for, and the wrong half. An
-  empty section is one quiet line, not a dashed frame: it was the louder defect
-  of the two, at 39 call sites against 17, drawing a bigger shape to say that
-  nothing is there. Radius
+- **Three-plane layered ledger style, tuned Claret palette** (2026-12-26 redesign,
+  evolving the 2026-07-31 / 2026-08-12 flat ledger). Appearance separates
+  navigation, workspace ground, and contained content onto three distinct lightness
+  planes in both modes: **Plane 0 (`--color-sidebar`)** frames navigation on a
+  warm tonal rail (classic presets default to `rail: 'tonal'`, keeping `'flush'`,
+  `'response'`, and `'contrast'` in Customize); **Plane 1 (`--color-canvas`)**
+  provides a calm paper/graphite ground; and **Plane 2 (`--color-surface`)**
+  elevates open section bodies (`SECTION_BODY_CLASS`), flat collections, the
+  active rail location pill, the `+ New session` launcher, and the conversation
+  composer onto a crisp bordered card surface (`rounded-xl border border-line
+  bg-surface`). Inside a Plane-2 section card, a COLLECTION renders as
+  **hairline-divided rows with no inner item frame** (`ResourcePageSynopsisRow` +
+  `LEDGER_LIST_CLASS = 'divide-y divide-line/80'`), preventing box-in-box chrome
+  while keeping every section visually contained. Section titles still draw one
+  subtle rule (`LEDGER_RULE_CLASS`, `border-line`) above the open card or across
+  a folded single-row index stub. Radius
   scale: CONTROLS 6px (`rounded-md` — buttons via
-  `src/lib/button.ts`'s one solid/danger face and the bordered secondaries,
-  fields via `src/lib/formInput.ts`), cards and hover-row fills 8px,
-  standalone objects and dialogs 12px. An interactive
-  object standing alone (the composer, a diff, a proposal card, dialogs) keeps
-  its own chrome, and ELEVATION means floating: exactly four overlay surfaces
+  `src/lib/button.ts`'s solid/danger/secondary/soft faces,
+  fields via `src/lib/formInput.ts`), quiet cards and rail rows 8px,
+  section surface cards, composers, and dialogs 12px (`rounded-xl`). ELEVATION means floating: exactly four overlay surfaces
   cast shadows (`lib/popover`, `lib/dialog` — the one dialog-surface funnel —
   `Tooltip`, `AccountMenu`). All of it ratcheted by `src/lib/ledger.test.ts`
-  (recipes flat, no hand-rolled bordered divider containers, no resting shadow
-  of any spelling tree-wide, overlay allowlist alive-checked). The claret accent neighbors the danger reds: solid
-  claret means "go", bright signal-red means "danger", never both weights on one
-  surface. This restyles but does not restructure — the rail, the split
-  workspace, and every navigation rule below are unchanged.
-- **The default rail is FLUSH** (owner directive 2026-08-10).
-  `--color-sidebar` is `var(--color-canvas)` for the default recipe — a
-  reference, not a copied hex, so the two cannot drift. Appearance may
-  deliberately tune the rail to a mode-safe tonal, response-tint, or contrast
-  treatment; those choices reference existing surface tokens rather than
-  inventing a raw rail color. Untuned, the left panel has no fill of its own; the
-  hairline and spacing carry the boundary, which is the flat-ledger rule applied
-  to the one surface still exempt from it. It replaced a rail derived as *canvas
-  darkened ~2% and nudged toward the accent hue* — a formula, run identically in
-  every old palette, that could only ever produce a slightly dirty white
-  (owner: *"slightly oriented to the theme color, which is poor taste"*).
-  **The consequence to remember:** a rail cue can no longer be painted in
-  `surface`, because surface IS the rail now — `SIDEBAR_HOVER` and the active
-  row moved to `panel-2`, the neutral one STEP off the canvas (darker in light,
-  *lighter* in dark — the cue promises separation from the ground, never a
-  direction; "it darkens" is true of half the matrix and wrong about the rest).
-  The fold-header lock that had forbidden unifying the rail and page hovers was
-  inverted with the rule it guarded: one ground, one cue
-  (`src/lib/foldHeader.test.ts`). Contrast's token resolver follows
-  `var()` references so a token may be written as one (`src/lib/contrast.test.ts`).
-- **The Bindery duet + the seat law** (owner directive 2026-08-03, place clause
-  revised 2026-08-10). The default palette is a TWO-color system: claret VERBS
-  against a Prussian-blue RESPONSE voice (`--color-co(-strong/-tint)`) — it read
-  "against Prussian-blue PLACES" until the rail showed what that cost. The
-  accent family owns what you can do — the
-  CTA tier (**auth Sign in alone** — the only true solid left; the rail's New
-  session left the tier 2026-08-10, owner directive: *"we don't need such a showy
-  color for new session — spare the color for more important scenarios"*. A
-  solid slab across the top of a panel whose every other row is quiet text spent
-  the system's loudest ink on NAVIGATION, leaving nothing louder for the acts
-  inside the workspace that actually commit something. New session is a rail ROW
-  now, findable by POSITION and a ringed glyph, with the accent surviving as the
-  icon alone. Locked as an ABSENCE — `src/lib/button.test.ts` fails if any solid
-  returns to `Sidebar.tsx`), the SOFT verbs
-  (`SOFT_BUTTON_CLASS`, tinted fill), the secondary's hover answer, danger
-  solids. The co family owns the system's TRANSIENT ANSWER to you — the focus
-  flash on arrival, field focus (`focus:border-co`), selection states, checked
-  checkboxes, the keyboard focus ring, title-door hovers, the user bubble.
-  **Standing location is NOT co** (owner directive 2026-08-10, revising the
-  original "places wear co"): the rail's active row is a neutral fill plus a
-  slim location marker (`SIDEBAR_ACTIVE`), because a blue pill made a NAVIGATION marker
-  the loudest thing in the panel that had just given up its solid to stop
-  shouting — and a preset may intentionally be single-voice, so the duet cannot
-  be load-bearing. The sharper line: co means *the system just
-  responded*; fill and marker mean *you are here*. One active look serves every
-  rail row kind (the section pill and the session rows had drifted into two).
-  Locked by `src/lib/sidebar.test.ts`. Verbs never
-  wear co, places never wear accent (locked by `src/lib/button.test.ts` +
-  `src/lib/form-input.test.ts`); single-voice palettes set co = accent and are
-  unchanged. The six capability-chip hues are the EMBELLISHMENT layer — famous-
-  card pigments (Schönbrunner/Prussian/Burgundy/Marrs/Klein/Titian) at tint
-  weight, palette-invariant, never a third voice.
+  and `src/components/main-column-sections.test.ts`.
+- **Tonal default rail + Bindery duet chromatic anchors** (2026-12-26 redesign).
+  Classic presets default to `rail: 'tonal'`, deriving a dedicated Plane-0
+  `--color-sidebar` hex step (cooler/deeper than `--color-canvas` in both light
+  and dark modes), while `RailSplit` preserves `bg-sidebar` on the single or
+  focused rail view instead of painting `bg-canvas` over it. The Bindery duet
+  pairs crimson-claret VERBS (`--color-accent(-solid)`) with sapphire-Prussian
+  PLACES & RESPONSES (`--color-co(-solid/-tint)`):
+  - **Primary page creation verbs** (`PageActionButton` / `PAGE_ACTION_BUTTON_CLASS`)
+    wear `SOLID_BUTTON_CLASS` (`bg-accent-solid text-on-solid`) so each hub or
+    index header has one confident chromatic focal point; paired secondary
+    header verbs use `variant="secondary"` (`PAGE_SECONDARY_ACTION_BUTTON_CLASS`).
+  - **In-section & form affirmatives** keep `SOFT_BUTTON_CLASS` (`bg-accent-tint
+    text-accent-strong`).
+  - **Rail create launcher** (`SIDEBAR_CREATE_BUTTON`) sits on Plane-2 `bg-surface`
+    with `border-line-strong` and an accent `+` glyph (`text-accent`).
+  - **Active rail location** (`SIDEBAR_ACTIVE`) elevates onto Plane-2 `bg-surface`
+    with a hairline ring and a 4px `--color-co` left location bar (`before:bg-co`),
+    while `root` (`13px font-medium`, 32px), `group` (`11px font-semibold
+    text-ink-faint`, 28px), and `item`/`view` (`12px`, 28px) differentiate
+    hierarchy on one shared `px-2 gap-2` horizontal lead grid (`src/lib/sidebar.ts`).
 - **The solid-fill seat** (invariant UI-20). A colour that is READ and a colour
   that is FILLED UNDER TEXT are different jobs — and in dark mode they pull
   apart, because the accent is lightened to be readable on a dark ground, which

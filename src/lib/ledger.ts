@@ -56,7 +56,7 @@
  *
  *  `overflow-hidden` went with the radius it existed to clip, which is the point
  *  worth remembering if a hover wash ever needs to bleed past a row again. */
-export const LEDGER_LIST_CLASS = 'divide-y divide-line'
+export const LEDGER_LIST_CLASS = 'divide-y divide-line/80'
 
 /** The boundary a section title draws under itself — the stroke that replaced
  *  the box. One home, because it is now the ONLY thing separating a section from
@@ -70,7 +70,7 @@ export const LEDGER_LIST_CLASS = 'divide-y divide-line'
  *  quieter than the boxes and less legible, which is half of what was asked for
  *  and the wrong half. One step up is enough to rank them, and `line-strong` is
  *  the step the palette already defines in both modes (#d9cbc7 / #4c4143). */
-export const LEDGER_RULE_CLASS = 'border-b border-line-strong'
+export const LEDGER_RULE_CLASS = 'border-b border-line/55'
 
 /** A collection's own header row, where it has one that is not a page section's
  *  (a titled sub-list: "Recent runs", "Workflow", a project group's name).
@@ -85,13 +85,14 @@ export const LEDGER_HEAD_CLASS =
 
 /** The count chip inside a ledger head. */
 export const LEDGER_COUNT_CLASS =
-  'rounded-full bg-line px-1.5 py-px text-[10px] font-semibold leading-relaxed text-ink-soft'
+  'rounded-full bg-panel-2 px-1.5 py-px text-[10px] font-semibold leading-relaxed text-ink-soft'
 
 /** A ledger row's layout skeleton: baseline-aligned columns. Its hosting
- *  FoldSection owns the horizontal inset (UI-30), so the row carries only its
- *  vertical rhythm. Callers append the door cue (ROW_DOOR_CLASS) when the row
- *  fronts a page, plus their own type sizes and colors. */
-export const LEDGER_ROW_CLASS = 'flex items-baseline gap-2.5 py-2.5'
+ *  FoldSection owns the horizontal inset and Plane-2 surface frame (UI-30), so
+ *  the row carries only its 12px vertical rhythm. Callers append the door cue
+ *  (ROW_DOOR_CLASS) when the row fronts a page, plus their own type sizes and
+ *  colors. */
+export const LEDGER_ROW_CLASS = 'flex items-baseline gap-3 py-3'
 
 /** The QUIET CARD — the flat direction's other item form: a rich feed body or an
  *  independently comparable/operable object whose boundary conveys meaning.

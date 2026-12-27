@@ -19,6 +19,7 @@ import { SectionAction } from './SectionAction.tsx'
 import { FORM_INPUT_CLASS } from '../lib/formInput.ts'
 import { ProposalDeltaView } from './DeltaView.tsx'
 import { ProposalVerdictActions } from './ProposalVerdictActions.tsx'
+import { ContributionDiffMicroBar } from './ResourceVisuals.tsx'
 
 /** The merged project history: durable Contributions and typed proposals. */
 export function ChangesPanel({ project, own, onOpenSession, onOpenContribution, onOpenDiscussion }: { project: Project; own: boolean; onOpenSession: (id: string) => void; onOpenContribution: (id: string) => void; onOpenDiscussion: (id: string) => void }) {
@@ -119,6 +120,7 @@ export function ChangesPanel({ project, own, onOpenSession, onOpenContribution, 
                 <button onClick={() => openPage(row.c!.id)} className={`block max-w-full truncate text-left text-[13px] text-ink ${DOOR_CLASS}`}>{row.c.title}</button>
                 <div className="truncate text-[11px] text-ink-faint">by {row.c.contributor}{row.c.status === 'open' ? ` · opened ${relativeTime(row.c.openedAt)}` : row.c.landedAt ? ` · landed ${relativeTime(row.c.landedAt)}` : ''}{row.c.subGoal ? ` · ${row.c.subGoal}` : ''}{row.c.envelope ? ` · ${row.c.envelope.lines.length} act${row.c.envelope.lines.length === 1 ? '' : 's'} ${row.c.envelope.status === 'approved' ? '· approved' : '· awaiting approval'}` : ''}</div>
               </div>
+              <ContributionDiffMicroBar contribution={row.c} />
               {row.c.status === 'open' && row.c.sessionId && row.c.mine === true && <button onClick={() => onOpenSession(row.c!.sessionId!)} className="shrink-0 rounded-md border border-line px-2 py-0.5 text-[11px] font-medium text-ink-soft transition hover:border-line-strong hover:text-ink" title="Open the conversation doing this work">View the work</button>}
             </div>
             if (row.p) return <div key={row.key} className="flex items-start gap-2.5 py-3">

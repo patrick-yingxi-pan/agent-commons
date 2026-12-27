@@ -44,20 +44,23 @@ export const SOFT_BUTTON_CLASS =
   'rounded-md bg-accent-tint font-medium text-accent-strong transition hover:bg-accent/20'
 
 /** The PAGE verb — one stable, theme-driven shape for an index or hub's
- *  standing action ("New project", "Add context", "New routine"). It is the
- *  soft affirmative face at a fixed 32px control height, with a quiet inset
- *  accent edge so its silhouette survives both light/dark mode and every
- *  palette. Unlike the face constants above, this is a complete ROLE: page
- *  headers must not choose their own size, icon gap, ring, or focus treatment. */
+ *  standing primary action ("New project", "Add context", "New routine"). It
+ *  wears the affirmative SOLID face at a fixed 32px control height so every
+ *  page header has one clear chromatic focal point (UI-20 guarantees 4.5:1
+ *  on-solid contrast across every palette and mode). Unlike the bare face
+ *  constants above, this is a complete ROLE: page headers must not choose
+ *  their own size, icon gap, or focus treatment. */
 export const PAGE_ACTION_BUTTON_CLASS =
-  `inline-flex h-8 shrink-0 items-center justify-center gap-1.5 ${SOFT_BUTTON_CLASS} px-3.5 text-[13px] ring-1 ring-inset ring-accent/15 hover:ring-accent/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35 disabled:cursor-not-allowed disabled:opacity-50`
+  `inline-flex h-8 shrink-0 items-center justify-center gap-1.5 ${SOLID_BUTTON_CLASS} px-3.5 text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-50`
 
 /** The bordered SECONDARY: a neutral alternative such as Cancel beside a form's
- *  affirmative Save. It never competes with PAGE_ACTION_BUTTON_CLASS: page
- *  headers use the theme-colored page verb, while paired neutral choices keep
- *  this quiet frame and answer in accent only on hover. */
+ *  affirmative Save, or a secondary page-header verb beside a primary solid CTA. */
 export const SECONDARY_BUTTON_CLASS =
   'rounded-md border border-line-strong bg-surface font-medium text-ink transition hover:border-accent hover:text-accent-strong disabled:cursor-not-allowed disabled:opacity-50'
+
+/** Complete page-header secondary role when a header already hosts a primary solid action. */
+export const PAGE_SECONDARY_ACTION_BUTTON_CLASS =
+  `inline-flex h-8 shrink-0 items-center justify-center gap-1.5 ${SECONDARY_BUTTON_CLASS} px-3.5 text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35`
 
 /** Related form decisions remain separate controls when they share or wrap a
  * row. The caller owns placement, not the space between alternatives. */

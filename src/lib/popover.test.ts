@@ -97,6 +97,7 @@ const ANCHORED = [
   'src/components/Composer.tsx',
   'src/components/artifactPreview.tsx',
   'src/components/SectionView.tsx',
+  'src/components/AppearanceCard.tsx',
   'src/components/CommissionAdd.tsx',
   'src/components/RunHistoryMenu.tsx',
   'src/components/SessionShareButton.tsx',

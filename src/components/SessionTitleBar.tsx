@@ -113,7 +113,7 @@ export function SessionTitleBar({
             <Icon size={16} />
           </button>
         ))}
-        {paneActions && (paneActions.onSplitRow || (!paneActions.solo && paneActions.onClose)) && (
+        {paneActions && !paneActions.solo && (paneActions.onSplitRow || paneActions.onClose) && (
           <div
             className={`flex shrink-0 items-center gap-0.5 ${
               (runOf && onSelectRun) || session.own || onFind || onDownload
@@ -132,7 +132,7 @@ export function SessionTitleBar({
                 <Columns2 size={15} />
               </button>
             )}
-            {!paneActions.solo && paneActions.onClose && (
+            {paneActions.onClose && (
               <button
                 type="button"
                 data-pane-close
