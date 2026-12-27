@@ -183,15 +183,13 @@ export function RepoPicker({
     })
   const options = [...bridgedRepos, ...(catalog.data?.repos ?? [])]
   const byId = new Map(options.map((o) => [o.id, o]))
-  const recent = [
-    ...bridgedRepos,
-    ...(recentIds
-      .map((id) => byId.get(id))
-      .filter((o): o is RepoOption => Boolean(o && !o.id.startsWith('bridge-context-')))),
-  ]
+  const recentOptionIds = [...new Set([...recentIds, ...bridgedRepos.map((o) => o.id)])]
+  const recent = recentOptionIds
+    .map((id) => byId.get(id))
+    .filter((o): o is RepoOption => Boolean(o))
   // Browse lists what's neither recent nor already attached — so re-selecting an
   // attached repo can't re-fire its attach (and re-attach the GitHub connector).
-  const rest = options.filter((o) => !recentIds.includes(o.id) && !isAdded(o))
+  const rest = options.filter((o) => !recentOptionIds.includes(o.id) && !isAdded(o))
 
   // Attach without closing and return to the list (clears any prompt). The
   // attach funnel promotes the repo into Recent (mapping it back by path/remote),

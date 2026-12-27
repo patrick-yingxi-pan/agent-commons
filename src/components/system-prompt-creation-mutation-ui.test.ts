@@ -4,7 +4,11 @@ import { join } from 'node:path'
 import { read, ROOT, stripComments } from '../../tests/helpers/source.ts'
 
 test('New Prompt holds one exact creation intent until authoritative acknowledgement', () => {
-  const view = stripComments(read(join(ROOT, 'src', 'components', 'SectionView.tsx')))
+  const view = stripComments(
+    read(join(ROOT, 'src', 'components', 'SectionView.tsx')) +
+      '\n' +
+      read(join(ROOT, 'src', 'components', 'A2aCardDialog.tsx')),
+  )
   const legacy = stripComments(read(join(ROOT, 'src', 'api', 'commands.ts')))
   const commands = stripComments(read(join(ROOT, 'src', 'api', 'systemPromptCreationCommands.ts')))
   const store = stripComments(read(join(ROOT, 'server', 'store', 'index.ts')))
