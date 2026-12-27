@@ -35,6 +35,7 @@ export const SECTIONS = [
   'agents',
   'models',
   'contexts',
+  'bridges',
   'customize',
   'admin',
 ]

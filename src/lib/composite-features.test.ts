@@ -21,6 +21,7 @@ test('the composite capability catalog is total and names the standing page feat
     'projects',
     'artifacts',
     'contexts',
+    'bridges',
     'models',
     'agents',
     'scheduled',

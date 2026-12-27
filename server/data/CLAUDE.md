@@ -27,7 +27,7 @@ and its sibling lock.
 ## What lives here
 
 The seeded world: sessions, projects, artifacts, repos and diffs, terminal
-output, saved contexts, providers, prompts, workers, runners, commissions. This
+output, saved contexts, providers, prompts, workers, bridges, commissions. This
 is the **declared mock boundary** — data is fixture *by design*, deterministic
 and reviewable, so a reader can tell what is built from what is staged
 ([`docs/spec/11-mock-boundary.md`](../../docs/spec/11-mock-boundary.md)).

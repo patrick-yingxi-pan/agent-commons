@@ -13,12 +13,12 @@ const valid = {
   text: 'captured text\n',
 }
 
-test('accepts exact cloud and runner served-text snapshots and UUID v4 ids only', () => {
+test('accepts exact cloud and bridge served-text snapshots and UUID v4 ids only', () => {
   assert.equal(isSnapshotId(valid.snapshotId), true)
   assert.equal(isSnapshotId('aaaaaaaa-aaaa-1aaa-8aaa-aaaaaaaaaaaa'), false)
   assert.equal(isSnapshotId('AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA'), false)
   assert.equal(isServedTextSnapshot(valid), true)
-  assert.equal(isServedTextSnapshot({ ...valid, sourceId: 'runner:runner_7' }), true)
+  assert.equal(isServedTextSnapshot({ ...valid, sourceId: 'bridge:bridge_7' }), true)
 })
 
 test('requires the exact own-key snapshot shape and rejects malformed provenance, time, path, and text', () => {
@@ -27,7 +27,7 @@ test('requires the exact own-key snapshot shape and rejects malformed provenance
     [],
     { ...valid, version: 2 },
     { ...valid, snapshotId: 'not-a-uuid' },
-    { ...valid, sourceId: 'runner:' },
+    { ...valid, sourceId: 'bridge:' },
     { ...valid, sourceId: 'ui-host' },
     { ...valid, capturedAt: '2026-02-30T12:00:00.000Z' },
     { ...valid, capturedAt: '2026-10-04T12:00:00Z' },
@@ -122,9 +122,9 @@ test('an attachment binds a saved snapshot to the exact source and source-qualif
   }
   assert.equal(isAttachmentInput(attachment), true)
   assert.equal(isAttachmentInput({ ...attachment, id: fsRecentKey('cloud', 'other.txt') }), false)
-  assert.equal(isAttachmentInput({ ...attachment, source: { ...attachment.source, id: 'runner:other' } }), false)
-  assert.equal(isAttachmentInput({ ...attachment, source: { ...attachment.source, kind: 'runner' } }), false)
-  assert.equal(isAttachmentInput({ ...attachment, textSnapshot: { ...valid, sourceId: 'runner:other' } }), false)
+  assert.equal(isAttachmentInput({ ...attachment, source: { ...attachment.source, id: 'bridge:other' } }), false)
+  assert.equal(isAttachmentInput({ ...attachment, source: { ...attachment.source, kind: 'bridge' } }), false)
+  assert.equal(isAttachmentInput({ ...attachment, textSnapshot: { ...valid, sourceId: 'bridge:other' } }), false)
   assert.equal(isAttachmentInput({ ...attachment, textSnapshot: { ...valid, path: 'other.txt' } }), false)
   assert.equal(isAttachmentInput({ ...attachment, kind: 'photo' }), false)
   assert.equal(isAttachmentInput({ ...attachment, previewText: 'preview is not the saved body' }), false)

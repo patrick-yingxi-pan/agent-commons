@@ -20,6 +20,7 @@ import {
   Children,
   Fragment,
   createContext,
+  lazy,
   useContext,
   useEffect,
   useId,
@@ -30,19 +31,14 @@ import {
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import {
   useAgents,
-  useAgentToolCatalog,
   useAttention,
   useCommissions,
   useContributions,
   useDiscussions,
-  useMyDiscussions,
   useMyOrgs,
   useOpenSubGoals,
   useOwnerProfile,
-  useProviders,
-  useSystemPrompts,
 } from '../api'
-import { useAgentRequests } from '../api/agentRequestList.ts'
 import { useRelations } from '../controller/useRelations'
 import { useContextRegistryProjection } from '../controller/useContextRegistryProjection.ts'
 import { resolveSavedContext } from '../lib/savedContextIdentity.ts'
@@ -60,7 +56,7 @@ import {
 } from '../lib/sidebar'
 import { RAIL_INSTANCE_CAP, SECTION_INSTANCE_KEY } from '../lib/subviews'
 import { useSectionFilter } from '../lib/useSectionFilter'
-import { groupProjects, listDiscussions, listProjects, listProviders } from '../lib/sectionLists'
+import { groupProjects, listProjects } from '../lib/sectionLists'
 import {
   OWNER_PROFILE_SECTIONS,
   PROJECT_SECTIONS,
@@ -69,10 +65,17 @@ import {
   type OwnerProfileSectionId,
   type ProjectSectionId,
 } from '../lib/compositeSections'
-import { AGENT_SECTIONS, agentSectionForSubview, agentToolLabel } from '../lib/agentStructure'
-import { modelCollectionSections, type CollectionSection } from '../lib/collectionSections'
+import { type CollectionSection } from '../lib/collectionSections'
 import { DeferredContextChildren } from './DeferredContextChildren.tsx'
 import { DeferredArtifactChildren } from './DeferredArtifactChildren.tsx'
+import { DeferredRailChildrenBoundary } from './DeferredRailChildren.tsx'
+
+const LazyAgentTreeChildren = lazy(() =>
+  import('./InfraRailChildren.tsx').then((m) => ({ default: m.InfraAgentTreeChildren })),
+)
+const LazyProviderChildren = lazy(() => import('./InfraRailChildren.tsx').then((m) => ({ default: m.InfraProviderChildren })))
+const LazyBridgeChildren = lazy(() => import('./InfraRailChildren.tsx').then((m) => ({ default: m.InfraBridgeChildren })))
+const LazyDiscussionChildren = lazy(() => import('./InfraRailChildren.tsx').then((m) => ({ default: m.InfraDiscussionChildren })))
 import { railFoldAffects, type RailFoldSignal } from '../lib/railSplit'
 import {
   capCollectionProjection,
@@ -131,7 +134,7 @@ function useForcedRailAncestor(key: string): boolean {
   return useRailRootAncestorKeys().has(key)
 }
 
-function RailTreeNode({ nodeKey, children }: { nodeKey: string; children: ReactNode }) {
+export function RailTreeNode({ nodeKey, children }: { nodeKey: string; children: ReactNode }) {
   return <div data-rail-node-key={nodeKey}>{children}</div>
 }
 
@@ -333,7 +336,7 @@ export function ShowAllRow({ hidden, open, onToggle }: { hidden: number; open: b
 /** Keep the canonical head compact without making the currently addressed
  * resource disappear. This matters when a new split remounts a branch whose
  * source view had temporarily unfolded its tail. */
-function cappedWithActive<T>(
+export function cappedWithActive<T>(
   rows: T[],
   showAll: boolean,
   active: (row: T) => boolean,
@@ -564,301 +567,18 @@ function ProfileResourceRows({ nodeKey, rows, empty }: { nodeKey: string; rows: 
 }
 
 /** Agents is a composite rather than a flat surface switcher. The same
- * `AGENT_SECTIONS` map drives its root page; this projection adds the runtime
- * resource leaves below Ready agents, Prompts, and Tools. */
-export function AgentTreeChildren({
-  activeSubview,
-  activeSeed,
-  onOpenSubview,
-  onOpenDetail,
-  foldSignal,
-}: {
+ * `AGENT_SECTIONS` map drives its root page; its disclosed rail subtree loads on demand. */
+export function AgentTreeChildren(props: {
   activeSubview: string | null
   activeSeed?: PaneSeed | null
   onOpenSubview: (id: string) => void
   onOpenDetail: InstanceChildProps['onOpenDetail']
   foldSignal?: RailFoldSignal | null
 }) {
-  const agents = useAgents().data ?? []
-  const prompts = useSystemPrompts().data ?? []
-  const tools = useAgentToolCatalog().data?.entries ?? []
-  const ownsOpenAgent = !!activeSeed?.agentId && agents.some((agent) => agent.id === activeSeed.agentId)
-  const activeTop = activeSeed?.agentId
-    ? (ownsOpenAgent ? 'ready-agents' : 'discover')
-    : activeSeed?.agentRequestId
-      ? 'coordination'
-    : activeSeed?.promptId || activeSeed?.toolId
-      ? 'building-blocks'
-      : agentSectionForSubview(activeSubview)?.id ?? null
-  const initiallyOpen: string[] = AGENT_SECTIONS.flatMap((section) => {
-    const open: string[] = section.id === activeTop ? [section.id] : []
-    if (section.children.some((child) => child.id === activeSubview)) open.push(section.id)
-    if (activeSeed?.promptId) open.push('prompts')
-    if (activeSeed?.toolId) open.push('tools')
-    return open
-  })
-  const [open, setOpen] = useState<Set<string>>(() => new Set(initiallyOpen))
-  const forcedAncestors = useRailRootAncestorKeys()
-  useEffect(() => {
-    setOpen((current) => {
-      const next = new Set(current)
-      let changed = false
-      for (const id of initiallyOpen) {
-        if (!next.has(id)) {
-          next.add(id)
-          changed = true
-        }
-      }
-      return changed ? next : current
-    })
-  }, [activeTop, activeSubview, activeSeed?.promptId, activeSeed?.toolId, activeSeed?.agentRequestId])
-  useEffect(() => {
-    if (!foldSignal) return
-    const nodes = [
-      ...AGENT_SECTIONS.map((section) => ({
-        id: section.id,
-        key: railNodeKey('section', 'agents', 'section', section.id),
-      })),
-      {
-        id: 'prompts',
-        key: railNodeKey('section', 'agents', 'section', 'building-blocks', 'material', 'prompts'),
-      },
-      {
-        id: 'tools',
-        key: railNodeKey('section', 'agents', 'section', 'building-blocks', 'material', 'tools'),
-      },
-    ]
-    setOpen((current) => {
-      const next = new Set(current)
-      for (const node of nodes) {
-        if (!railFoldAffects(foldSignal, node.key)) continue
-        foldSignal.expanded ? next.add(node.id) : next.delete(node.id)
-      }
-      return next
-    })
-  }, [foldSignal])
-  const toggle = (id: string) => setOpen((current) => {
-    const next = new Set(current)
-    next.has(id) ? next.delete(id) : next.add(id)
-    return next
-  })
-
   return (
-    <>
-      {AGENT_SECTIONS.map((section) => {
-        const hasChildren = section.id === 'ready-agents' || section.children.length > 0
-        const count = section.id === 'ready-agents'
-          ? agents.length
-          : section.id === 'building-blocks'
-            ? prompts.length + tools.length
-            : undefined
-        const pageActive =
-          (activeSubview === section.id && !activeSeed?.agentId && !activeSeed?.promptId && !activeSeed?.toolId) ||
-          (section.id === 'discover' && !!activeSeed?.agentId && !ownsOpenAgent)
-        const sectionKey = railNodeKey('section', 'agents', 'section', section.id)
-        const expanded = open.has(section.id) || forcedAncestors.has(sectionKey)
-        return (
-          <RailTreeNode key={section.id} nodeKey={sectionKey}>
-            <AgentStructureRow
-              label={section.label}
-              count={count}
-              active={pageActive}
-              expanded={expanded}
-              hasChildren={hasChildren}
-              onToggle={() => toggle(section.id)}
-              onOpen={() => onOpenSubview(section.id)}
-            />
-            {hasChildren && expanded && (
-              <RailTreeBranch data-agent-section={section.id}>
-                {section.id === 'ready-agents' ? (
-                  <AgentLeafList
-                    nodeKeyFor={(id) => railNodeKey('section', 'agents', 'section', section.id, 'item', id)}
-                    rows={agents.map((agent) => ({ id: agent.id, label: agent.label }))}
-                    empty="No ready agents yet."
-                    activeId={activeSeed?.agentId ?? null}
-                    onOpen={(id) => onOpenDetail('agents', { agentId: id })}
-                  />
-                ) : section.id === 'building-blocks' ? (
-                  <>
-                    <AgentMaterialBranch
-                      nodeKey={railNodeKey('section', 'agents', 'section', section.id, 'material', 'prompts')}
-                      id="prompts"
-                      label="Prompts"
-                      count={prompts.length}
-                      active={activeSubview === 'prompts' && !activeSeed?.promptId}
-                      expanded={
-                        open.has('prompts') ||
-                        forcedAncestors.has(railNodeKey('section', 'agents', 'section', section.id, 'material', 'prompts'))
-                      }
-                      onToggle={() => toggle('prompts')}
-                      onOpen={() => onOpenSubview('prompts')}
-                    >
-                      <AgentLeafList
-                        nodeKeyFor={(id) => railNodeKey('section', 'agents', 'section', section.id, 'material', 'prompts', 'item', id)}
-                        rows={prompts.map((prompt) => ({ id: prompt.id, label: prompt.label }))}
-                        empty="No prompts yet."
-                        activeId={activeSeed?.promptId ?? null}
-                        onOpen={(id) => onOpenDetail('agents', { promptId: id })}
-                      />
-                    </AgentMaterialBranch>
-                    <AgentMaterialBranch
-                      nodeKey={railNodeKey('section', 'agents', 'section', section.id, 'material', 'tools')}
-                      id="tools"
-                      label="Tools"
-                      count={tools.length}
-                      active={activeSubview === 'tools' && !activeSeed?.toolId}
-                      expanded={
-                        open.has('tools') ||
-                        forcedAncestors.has(railNodeKey('section', 'agents', 'section', section.id, 'material', 'tools'))
-                      }
-                      onToggle={() => toggle('tools')}
-                      onOpen={() => onOpenSubview('tools')}
-                    >
-                      <AgentLeafList
-                        nodeKeyFor={(id) => railNodeKey('section', 'agents', 'section', section.id, 'material', 'tools', 'item', id)}
-                        rows={tools.map((tool) => ({ id: tool.name, label: agentToolLabel(tool.name) }))}
-                        empty="No tools available."
-                        activeId={activeSeed?.toolId ?? null}
-                        onOpen={(id) => onOpenDetail('agents', { toolId: id })}
-                      />
-                    </AgentMaterialBranch>
-                  </>
-                ) : section.id === 'coordination' ? (
-                  section.children.map((child) => child.id === 'requests' ? (
-                    <Fragment key={child.id}>
-                      <SubNavRow
-                        nodeKey={railNodeKey('section', 'agents', 'section', section.id, 'subview', child.id)}
-                        label={child.label}
-                        kind="view"
-                        active={activeSubview === child.id && !activeSeed?.agentRequestId}
-                        onClick={() => onOpenSubview(child.id)}
-                      />
-                      <AgentRequestsRail
-                        activeId={activeSeed?.agentRequestId ?? null}
-                        onOpen={(id) => onOpenDetail('agents', { agentRequestId: id })}
-                      />
-                    </Fragment>
-                  ) : (
-                    <SubNavRow
-                      key={child.id}
-                      nodeKey={railNodeKey('section', 'agents', 'section', section.id, 'subview', child.id)}
-                      label={child.label}
-                      kind="view"
-                      active={activeSubview === child.id}
-                      onClick={() => onOpenSubview(child.id)}
-                    />
-                  ))
-                ) : null}
-              </RailTreeBranch>
-            )}
-          </RailTreeNode>
-        )
-      })}
-    </>
-  )
-}
-
-/** Mounted only while Coordination is expanded; opening unrelated Agents
- * branches does not fetch the private request history. Labels show task text,
- * never the private request id. */
-function AgentRequestsRail({ activeId, onOpen }: {
-  activeId: string | null
-  onOpen: (id: string) => void
-}) {
-  const query = useAgentRequests()
-  const rows = query.data ?? []
-  if (query.status === 'loading' && !query.data) return <NoRowsRow>Loading requests…</NoRowsRow>
-  if (query.status === 'error' && !query.data) return <NoRowsRow>Requests unavailable.</NoRowsRow>
-  if (rows.length === 0) return <NoRowsRow>No Agent requests yet.</NoRowsRow>
-  return (
-    <RailTreeBranch data-agent-material="requests">
-      {rows.map((row) => {
-        const nodeKey = railNodeKey('section', 'agents', 'section', 'coordination', 'subview', 'requests', 'item', row.id)
-        return (
-          <SubNavRow
-            key={row.id}
-            nodeKey={nodeKey}
-            label={row.task || 'Agent request'}
-            title={row.task || 'Agent request'}
-            active={activeId === row.id}
-            onClick={() => onOpen(row.id)}
-          />
-        )
-      })}
-    </RailTreeBranch>
-  )
-}
-
-function AgentStructureRow({
-  label,
-  count,
-  active,
-  expanded,
-  hasChildren,
-  onToggle,
-  onOpen,
-}: {
-  label: string
-  count?: number
-  active: boolean
-  expanded: boolean
-  hasChildren: boolean
-  onToggle: () => void
-  onOpen: () => void
-}) {
-  return (
-    <div data-rail-node-row data-rail-entry-kind="group" className={sidebarEntryClass('group', active)}>
-      {hasChildren
-        ? <RailEntryLead label={label} expanded={expanded} onToggle={onToggle} />
-        : <RailEntryLead />}
-      <button data-rail-entry onClick={onOpen} aria-current={active ? 'page' : undefined} className="min-w-0 flex-1 truncate text-left">{label}</button>
-      {count !== undefined && <span className="shrink-0 text-[10px] font-normal text-ink-faint">{count}</span>}
-    </div>
-  )
-}
-
-function AgentMaterialBranch({ nodeKey, id, label, count, active, expanded, onToggle, onOpen, children }: {
-  nodeKey: string
-  id: string
-  label: string
-  count: number
-  active: boolean
-  expanded: boolean
-  onToggle: () => void
-  onOpen: () => void
-  children: ReactNode
-}) {
-  return (
-    <RailTreeNode nodeKey={nodeKey}>
-      <AgentStructureRow label={label} count={count} active={active} expanded={expanded} hasChildren={count > 0} onToggle={onToggle} onOpen={onOpen} />
-      {count > 0 && expanded && <RailTreeBranch data-agent-material={id}>{children}</RailTreeBranch>}
-    </RailTreeNode>
-  )
-}
-
-function AgentLeafList({ rows, empty, activeId, onOpen, nodeKeyFor }: {
-  rows: { id: string; label: string }[]
-  empty: string
-  activeId: string | null
-  onOpen: (id: string) => void
-  nodeKeyFor: (id: string) => string
-}) {
-  const [showAll, setShowAll] = useState(false)
-  const rootPath = useRailRootPathKeys()
-  if (rows.length === 0) return <NoRowsRow>{empty}</NoRowsRow>
-  const visible = cappedWithActive(
-    rows,
-    showAll,
-    (row) => row.id === activeId || rootPath.has(nodeKeyFor(row.id)),
-  )
-  const hidden = rows.length - visible.length
-  return (
-    <>
-      {visible.map((row) => (
-        <SubNavRow nodeKey={nodeKeyFor(row.id)} key={row.id} label={row.label} title={row.label} active={activeId === row.id} onClick={() => onOpen(row.id)} />
-      ))}
-      {(showAll || hidden > 0) && <ShowAllRow hidden={hidden} open={showAll} onToggle={() => setShowAll((value) => !value)} />}
-    </>
+    <DeferredRailChildrenBoundary label="agents">
+      <LazyAgentTreeChildren {...props} />
+    </DeferredRailChildrenBoundary>
   )
 }
 
@@ -1143,6 +863,8 @@ export function SectionInstanceChildren({
       return <ContextChildren foldSignal={foldSignal} {...props} />
     case 'models':
       return <ProviderChildren foldSignal={foldSignal} {...props} />
+    case 'bridges':
+      return <BridgeChildren foldSignal={foldSignal} {...props} />
     case 'discussions':
       return <DiscussionChildren {...props} />
     default:
@@ -1153,17 +875,19 @@ export function SectionInstanceChildren({
 /** The shared shape of every instance list: order by the section's filter, show
  *  the head, fold the tail into one row. Callers hand it rows already reduced
  *  to (id, label) so this stays free of every entity type. */
+export type InstanceRowsProps = {
+  section: SectionId
+  rows: { id: string; label: string }[]
+  empty: string
+} & InstanceChildProps
+
 function InstanceRows({
   section,
   rows,
   empty,
   activeId,
   onOpenDetail,
-}: {
-  section: SectionId
-  rows: { id: string; label: string }[]
-  empty: string
-} & InstanceChildProps) {
+}: InstanceRowsProps) {
   const key = SECTION_INSTANCE_KEY[section]
   const projection = flatCollectionProjection({
     section,
@@ -1525,7 +1249,14 @@ export function CollectionSectionRows({
     section,
     fallbackLabel: section,
     empty,
-    itemNoun: section === 'models' ? 'provider' : section === 'contexts' ? 'context' : 'artifact',
+    itemNoun:
+      section === 'models'
+        ? 'provider'
+        : section === 'bridges'
+          ? 'bridge'
+          : section === 'contexts'
+            ? 'context'
+            : 'artifact',
     groups: groups.map((group) => ({
       key: group.id,
       label: group.label,
@@ -1554,34 +1285,25 @@ function ContextChildren({ foldSignal, ...props }: InstanceChildProps & { foldSi
 }
 
 function ProviderChildren({ foldSignal, ...props }: InstanceChildProps & { foldSignal?: RailFoldSignal | null }) {
-  const [filter] = useSectionFilter('models')
-  const rows = listProviders(useProviders().data ?? [], filter)
-  const groups = modelCollectionSections(rows).map((group) => ({
-    ...group,
-    items: group.items.map((provider) => ({ id: provider.id, label: provider.label, seed: { providerId: provider.id } })),
-  }))
   return (
-    <CollectionSectionRows
-      section="models"
-      groups={groups}
-      empty="No providers here yet."
-      foldSignal={foldSignal}
-      {...props}
-    />
+    <DeferredRailChildrenBoundary label="models">
+      <LazyProviderChildren renderRows={CollectionSectionRows} foldSignal={foldSignal} {...props} />
+    </DeferredRailChildrenBoundary>
+  )
+}
+
+function BridgeChildren({ foldSignal, ...props }: InstanceChildProps & { foldSignal?: RailFoldSignal | null }) {
+  return (
+    <DeferredRailChildrenBoundary label="bridges">
+      <LazyBridgeChildren renderRows={CollectionSectionRows} foldSignal={foldSignal} {...props} />
+    </DeferredRailChildrenBoundary>
   )
 }
 
 function DiscussionChildren(props: InstanceChildProps) {
-  const [filter] = useSectionFilter('discussions')
-  const rows = listDiscussions(useMyDiscussions().data ?? [], filter)
   return (
-    <InstanceRows
-      section="discussions"
-      // The thread's opening post IS its title — through the shared trimmer, so
-      // the rail can't cut mid-word where the page doesn't (contract/social.ts).
-      rows={rows.map((d) => ({ id: d.id, label: discussionTitle(d.posts[0]?.body, 60) }))}
-      empty="No threads here yet."
-      {...props}
-    />
+    <DeferredRailChildrenBoundary label="discussions">
+      <LazyDiscussionChildren renderRows={InstanceRows} {...props} />
+    </DeferredRailChildrenBoundary>
   )
 }

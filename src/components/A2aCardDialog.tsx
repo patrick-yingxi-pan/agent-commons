@@ -1,19 +1,36 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Bot, Check, ExternalLink, MinusCircle, Share2, X } from 'lucide-react'
-import type { A2aAgentCard, AgentDirectoryEntry, ProposeAgentChangeRequest } from '../../contract/index.ts'
-import { useMe } from '../api/hooks.ts'
+import { Bot, Check, ExternalLink, FileText, MinusCircle, Share2, X } from 'lucide-react'
+import {
+  MAX_SYSTEM_PROMPT_BODY_CHARS,
+  type A2aAgentCard,
+  type AgentDirectoryEntry,
+  type ProposeAgentChangeRequest,
+  type SystemPromptEntry,
+} from '../../contract/index.ts'
+import { useAgentForks, useAgentResolvedWork, useMe } from '../api/hooks.ts'
 import {
   enqueueAgentProposalCreation,
   isAgentProposalCreationHeld,
 } from '../controller/agentProposalCreationMutations.ts'
+import { enqueueSystemPromptCreation } from '../controller/systemPromptCreationMutations.ts'
+import { updateSystemPromptDefinition } from '../controller/systemPromptDefinitionMutations.ts'
 import { useRelations } from '../controller/useRelations.tsx'
 import { SOFT_BUTTON_CLASS } from '../lib/button.ts'
-import { DIALOG_SURFACE_CLASS } from '../lib/dialog.ts'
+import {
+  BOUNDED_DIALOG_BODY_CLASS,
+  BOUNDED_DIALOG_LAYER_CLASS,
+  BOUNDED_DIALOG_PANEL_CLASS,
+  DIALOG_SURFACE_CLASS,
+  dialogReadRegionProps,
+} from '../lib/dialog.ts'
 import { FORM_INPUT_CLASS } from '../lib/formInput.ts'
 import { INLINE_ACTION_CLASS } from '../lib/inlineAction.ts'
+import { relativeTime } from '../lib/relativeTime.ts'
 import { SCRIM_CLASS } from '../lib/scrim'
+import { useBoundedDialog } from '../lib/useBoundedDialog.ts'
 import { useFocusTrap } from '../lib/useFocusTrap.ts'
+import { DefaultToggle } from './Checkbox.tsx'
 import { CopyButton } from './CopyButton.tsx'
 import { FormDialog, FormField } from './FormDialog.tsx'
 import { OwnerLink } from './PublicFace.tsx'
@@ -46,6 +63,8 @@ export default function A2aCardDialog({
   const [state, setState] = useState<'loading' | 'loaded' | 'error'>('loading')
   const dialogRef = useRef<HTMLDivElement>(null)
   useFocusTrap(dialogRef, onClose)
+  useBoundedDialog(dialogRef)
+  const safeExternalUrl = /^https?:\/\//i.test(url) ? url : undefined
 
   useEffect(() => {
     const controller = new AbortController()
@@ -83,20 +102,25 @@ export default function A2aCardDialog({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex justify-center px-4 pt-[10dvh]"
+      className={BOUNDED_DIALOG_LAYER_CLASS}
       onClick={(event) => event.stopPropagation()}
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
     >
       <div className={`${SCRIM_CLASS} backdrop-blur-[1px]`} aria-hidden onMouseDown={onClose} />
-      <div ref={dialogRef} className={`relative flex max-h-[80dvh] w-[560px] max-w-full flex-col ${DIALOG_SURFACE_CLASS}`}>
+      <div
+        ref={dialogRef}
+        data-bounded-dialog="a2a-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className={`${BOUNDED_DIALOG_PANEL_CLASS} w-[560px] ${DIALOG_SURFACE_CLASS}`}
+      >
         <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
           <div className="flex items-center gap-2">
             <Share2 size={18} className="text-ink-soft" />
             <span className="text-[15px] font-semibold text-ink">{title}</span>
           </div>
           <button
+            type="button"
             onClick={onClose}
             title="Close"
             aria-label="Close"
@@ -106,11 +130,11 @@ export default function A2aCardDialog({
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5" aria-live="polite">
+        <div className={`${BOUNDED_DIALOG_BODY_CLASS} space-y-4 p-5`} aria-live="polite">
           <div>
             <p className={CARD_LABEL_CLASS}>Card URL — hand this to a foreign agent framework</p>
             <div className="flex items-center gap-2 rounded-lg border border-line bg-panel px-3 py-2">
-              <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[12px] text-ink">{url}</code>
+              <code tabIndex={0} className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[12px] text-ink">{url}</code>
               <CopyButton text={url} label="Copy" ariaLabel="Copy card URL" />
             </div>
           </div>
@@ -124,10 +148,15 @@ export default function A2aCardDialog({
           {state === 'error' && (
             <div className="rounded-lg border border-line bg-panel-2 px-3 py-2.5 text-[12px] leading-relaxed text-ink-soft">
               Couldn’t read the card from here — a foreign instance may be unreachable or block cross-origin
-              reads. Copy the URL above to hand it on, or{' '}
-              <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-medium text-accent hover:underline">
-                open it raw <ExternalLink size={11} />
-              </a>
+              reads. Copy the URL above to hand it on
+              {safeExternalUrl ? (
+                <>
+                  , or{' '}
+                  <a href={safeExternalUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-medium text-accent hover:underline">
+                    open it raw <ExternalLink size={11} />
+                  </a>
+                </>
+              ) : null}
               .
             </div>
           )}
@@ -209,18 +238,23 @@ export default function A2aCardDialog({
                 <div className="mb-1 flex items-center justify-between gap-2">
                   <p className={`${CARD_LABEL_CLASS} mb-0`}>Raw card (JSON)</p>
                   <div className="flex items-center gap-3">
-                    <a
-                      href={url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] text-ink-faint transition hover:text-ink"
-                    >
-                      <ExternalLink size={11} /> Open raw
-                    </a>
+                    {safeExternalUrl && (
+                      <a
+                        href={safeExternalUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] text-ink-faint transition hover:text-ink"
+                      >
+                        <ExternalLink size={11} /> Open raw
+                      </a>
+                    )}
                     <CopyButton text={rawJson} label="Copy JSON" ariaLabel="Copy raw card JSON" />
                   </div>
                 </div>
-                <pre className="max-h-52 overflow-auto rounded-lg border border-line bg-panel p-3 font-mono text-[11px] leading-relaxed text-ink-soft">
+                <pre
+                  {...dialogReadRegionProps('Raw card JSON')}
+                  className="max-h-52 overflow-auto rounded-lg border border-line bg-panel p-3 font-mono text-[11px] leading-relaxed text-ink-soft"
+                >
                   {rawJson}
                 </pre>
               </div>
@@ -229,7 +263,7 @@ export default function A2aCardDialog({
         </div>
 
         <div className="flex shrink-0 items-center justify-end border-t border-line bg-panel px-5 py-3">
-          <button onClick={onClose} className={`${SOFT_BUTTON_CLASS} px-3.5 py-1.5 text-[13px]`}>
+          <button type="button" onClick={onClose} className={`${SOFT_BUTTON_CLASS} px-3.5 py-1.5 text-[13px]`}>
             Done
           </button>
         </div>
@@ -315,6 +349,7 @@ export function ProposeChangeDialog({
         />{' '}
         — the owner reviews and merges or declines.{' '}
         <button
+          type="button"
           onClick={() => {
             if (!held) onBack()
           }}
@@ -355,5 +390,200 @@ export function ProposeChangeDialog({
         />
       </FormField>
     </FormDialog>
+  )
+}
+
+export function PromptDialog({ prompt, onClose }: { prompt: SystemPromptEntry | null; onClose: () => void }) {
+  const original = useRef(prompt).current
+  const tenantId = useMe().data?.tenant.id
+  const [label, setLabel] = useState(prompt?.label ?? '')
+  const [family, setFamily] = useState(prompt?.targetFamily ?? 'claude')
+  const [bodyText, setBodyText] = useState(prompt?.body ?? '')
+  const [isDefault, setIsDefault] = useState(prompt?.isDefault ?? false)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const labelChanged = !!prompt && label.trim() !== (original?.label ?? '')
+  const familyChanged = !!prompt && family.trim() !== (original?.targetFamily ?? '')
+  const bodyChanged = !!prompt && bodyText.trim() !== (original?.body ?? '')
+  const defaultChanged = !!prompt && isDefault !== (original?.isDefault ?? false)
+  const hasEditChanges = labelChanged || familyChanged || bodyChanged || defaultChanged
+  const canSubmit =
+    label.trim().length > 0 &&
+    family.trim().length > 0 &&
+    bodyText.trim().length > 0 &&
+    bodyText.trim().length <= MAX_SYSTEM_PROMPT_BODY_CHARS &&
+    (!!prompt || !!tenantId) &&
+    (!prompt || hasEditChanges) &&
+    !busy
+
+  const submit = async () => {
+    if (!canSubmit) return
+    setBusy(true)
+    setError(null)
+    try {
+      if (prompt) {
+        const outcome = await updateSystemPromptDefinition(prompt.id, {
+          ...(labelChanged ? { label: label.trim() } : {}),
+          ...(familyChanged ? { targetFamily: family.trim() } : {}),
+          ...(bodyChanged ? { body: bodyText.trim() } : {}),
+          ...(defaultChanged ? { isDefault } : {}),
+        })
+        if (outcome === 'discarded') {
+          setError('Your held edits were not saved. Review the latest prompt, then apply what you still want.')
+          setBusy(false)
+          return
+        }
+      } else {
+        const outcome = await enqueueSystemPromptCreation({
+          tenantId: tenantId!,
+          request: {
+            label: label.trim(),
+            targetFamily: family.trim(),
+            body: bodyText.trim(),
+            ...(isDefault ? { isDefault: true } : {}),
+          },
+        })
+        if (outcome === 'discarded') {
+          setError('Your prompt details are still here. Review them, then create again when ready.')
+          setBusy(false)
+          return
+        }
+      }
+      onClose()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save this prompt.')
+      setBusy(false)
+    }
+  }
+
+  return (
+    <FormDialog
+      title={prompt ? 'Edit prompt' : 'New prompt'}
+      icon={<FileText size={18} className="text-ink-soft" />}
+      submitLabel={prompt ? 'Save' : 'Create'}
+      canSubmit={canSubmit}
+      onSubmit={submit}
+      onClose={onClose}
+      error={error}
+      busy={busy}
+    >
+      <FormField label="Name">
+        <input
+          value={label}
+          onChange={(e) => setLabel(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && submit()}
+          placeholder="e.g. Concise code reviewer"
+          className={FORM_INPUT_CLASS}
+        />
+      </FormField>
+      <FormField label="Model family">
+        <input
+          value={family}
+          onChange={(e) => setFamily(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && submit()}
+          placeholder="claude"
+          className={FORM_INPUT_CLASS}
+        />
+        <span className="mt-1 block text-[11px] text-ink-faint">
+          Picking this prompt on a provider of a different family shows a fit warning.
+        </span>
+      </FormField>
+      <FormField label="Prompt">
+        <textarea
+          value={bodyText}
+          onChange={(e) => setBodyText(e.target.value)}
+          rows={5}
+          maxLength={MAX_SYSTEM_PROMPT_BODY_CHARS}
+          placeholder="The system prompt an Agent drives the model with."
+          className={`${FORM_INPUT_CLASS} resize-none leading-relaxed`}
+        />
+      </FormField>
+      <DefaultToggle checked={isDefault} onChange={setIsDefault} entity="prompt" />
+    </FormDialog>
+  )
+}
+
+export function AgentResolvedWork({ agentId, totalContributions = 0 }: { agentId: string; totalContributions?: number }) {
+  const rel = useRelations()
+  const items = useAgentResolvedWork(agentId).data ?? []
+  if (items.length === 0 && totalContributions === 0) return null
+  if (items.length === 0)
+    return (
+      <FormField label="Resolved work (0)">
+        <p className="rounded-lg border border-line bg-panel-2 p-2.5 text-[11px] leading-snug text-ink-faint">
+          None publicly visible — the contribution count also credits work on private projects, which stays private.
+        </p>
+      </FormField>
+    )
+  return (
+    <FormField label={`Resolved work (${items.length})`}>
+      <ul className="max-h-24 space-y-1 overflow-y-auto rounded-lg border border-line bg-panel-2 p-2.5 text-[11px] leading-snug text-ink-soft">
+        {items.map((it, i) => (
+          <li key={`${it.projectId}-${it.resolvedAt}-${i}`} className="flex items-baseline gap-1.5">
+            <button
+              type="button"
+              onClick={() => rel.navigate('projects', it.projectId, it.itemId)}
+              className={`min-w-0 flex-1 truncate text-left ${INLINE_ACTION_CLASS}`}
+              title="Open this work item — the contribution's own page"
+            >
+              {it.subGoal}
+            </button>
+            <button
+              type="button"
+              onClick={() => rel.navigate('projects', it.projectId)}
+              className={INLINE_ACTION_CLASS}
+              title={`Open ${it.projectName}`}
+            >
+              {it.projectName}
+            </button>
+            <span className="shrink-0 text-ink-faint">{relativeTime(it.resolvedAt)}</span>
+          </li>
+        ))}
+      </ul>
+    </FormField>
+  )
+}
+
+export function AgentPublicForks({
+  agentId,
+  totalForks,
+  onOpenAgent,
+}: {
+  agentId: string
+  totalForks: number
+  onOpenAgent: (agentId: string) => void
+}) {
+  const rel = useRelations()
+  const items = useAgentForks(agentId).data ?? []
+  if (totalForks === 0 && items.length === 0) return null
+  return (
+    <FormField label={`Public forks (${items.length})`}>
+      {items.length === 0 ? (
+        <p className="rounded-lg border border-line bg-panel-2 p-2.5 text-[11px] leading-snug text-ink-faint">
+          None published yet — a fork lives in its owner’s private registry until they publish it.
+        </p>
+      ) : (
+        <ul className="max-h-24 space-y-1 overflow-y-auto rounded-lg border border-line bg-panel-2 p-2.5 text-[11px] leading-snug text-ink-soft">
+          {items.map((f) => (
+            <li key={f.agentId} className="flex items-baseline gap-1.5">
+              <button
+                type="button"
+                onClick={() => onOpenAgent(f.agentId)}
+                className={`min-w-0 truncate text-left ${INLINE_ACTION_CLASS}`}
+                title="Open this fork's page"
+              >
+                {f.label}
+              </button>
+              <span className="min-w-0 flex-1 truncate">
+                <OwnerLink ownerName={f.owner} own={f.own} onClick={() => rel.openOwner(f.owner)} />
+              </span>
+              {f.forkedAtVersion !== undefined && (
+                <span className="shrink-0 text-ink-faint">forked at v{f.forkedAtVersion}</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </FormField>
   )
 }

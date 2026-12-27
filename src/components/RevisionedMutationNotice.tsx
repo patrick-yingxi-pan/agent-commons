@@ -13,7 +13,7 @@ export function RevisionedMutationNotice({
   onDiscard,
 }: {
   kind: 'model-preferences' | 'artifact-create' | 'structured-artifact' | 'mcp-connection' | 'account-transition' | 'conversation' | 'conversation-delete' | 'session-compaction' | 'discussion-session-launch' | 'discussion-read' | 'discussion-post-delete' | 'discussion-state' | 'session-fork' | 'tool-activity-decision' | 'relation-action-decision' | 'api-token-mint' | 'api-token-revoke' | 'org-create' | 'org-invite-owner' | 'org-invite-verdict' | 'admin-action' | 'routine' | 'routine-create' | 'routine-run' | 'routine-delete' | 'dispatch-create' | 'artifact' | 'artifact-metadata' | 'proposal' | 'agent' | 'agent-create' | 'agent-fork' | 'agent-import' | 'agent-delete' | 'agent-proposal-create' | 'agent-proposal-comment-create' | 'agent-proposal-verdict' | 'provider' | 'provider-create' | 'provider-delete' | 'provider-connection' | 'provider-catalog-refresh' | 'provider-secret-rotation' | 'system-prompt' | 'system-prompt-create' | 'system-prompt-delete' | 'commission' | 'commission-create' | 'commission-delete' | 'delegation-create' | 'delegation-revoke' | 'delegated-judgment' | 'contribution-create' | 'contribution-land' | 'contribution-effect' | 'contribution-crystallization' | 'contribution-envelope-approval' | 'contribution-envelope-proposal' | 'contribution-comment-create' | 'contribution-review' | 'contribution-require-review' | 'open-work-create' | 'work-item-comment-create' | 'work-item-retract' | 'subgoal-claim' | 'subgoal-release' | 'social-proposal-create' | 'saved-context' | 'saved-context-create' | 'saved-context-delete' | 'standing-relationship' | 'commons-like' | 'notification-read' | 'grant' | 'social-post'
-    | 'artifact-lifecycle' | 'artifact-history-restore' | 'artifact-delete' | 'commission-mcp'
+    | 'artifact-lifecycle' | 'artifact-history-restore' | 'artifact-delete' | 'commission-mcp' | 'bridge'
   mutation: RevisionedMutationStatus
   pendingLabel: string
   discardLabel?: string
@@ -68,6 +68,7 @@ export function RevisionedMutationNotice({
       data-provider-connection={kind === 'provider-connection' ? phase : undefined}
       data-provider-catalog-refresh={kind === 'provider-catalog-refresh' ? phase : undefined}
       data-provider-secret-rotation={kind === 'provider-secret-rotation' ? phase : undefined}
+      data-bridge-mutation={kind === 'bridge' ? phase : undefined}
       data-system-prompt-definition-mutation={kind === 'system-prompt' ? phase : undefined}
       data-system-prompt-creation={kind === 'system-prompt-create' ? phase : undefined}
       data-system-prompt-deletion={kind === 'system-prompt-delete' ? phase : undefined}

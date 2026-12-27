@@ -38,7 +38,11 @@ test('the flattened address registry is derived from the visible hierarchy', () 
 })
 
 test('the rail and main page project the same declaration and give every live material a page', () => {
-  const rail = stripComments(read(join(ROOT, 'src', 'components', 'SectionTreeChildren.tsx')))
+  const rail = stripComments(
+    read(join(ROOT, 'src', 'components', 'SectionTreeChildren.tsx')) +
+      '\n' +
+      read(join(ROOT, 'src', 'components', 'InfraRailChildren.tsx')),
+  )
   const page = stripComments(read(join(ROOT, 'src', 'components', 'SectionView.tsx')))
   const addresses = stripComments(read(join(ROOT, 'src', 'lib', 'subviews.ts')))
 

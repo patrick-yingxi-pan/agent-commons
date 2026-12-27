@@ -133,6 +133,7 @@ test('EVERY detail kind names itself — a back label never says the section for
     artifactId: { section: 'artifacts', names: { artifact: { x: 'Launch brief' } }, want: 'Launch brief' },
     artifactRevision: { section: 'artifacts', names: {}, want: 'Version 7', id: '7' },
     providerId: { section: 'models', names: { provider: { x: 'Together' } }, want: 'Together' },
+    bridgeId: { section: 'bridges', names: { bridge: { x: 'Analytics VPC Bridge' } }, want: 'Analytics VPC Bridge' },
   }
   // The two deliberate abstentions, each with its reason in DETAIL_LABEL: a
   // work item / contribution is NESTED under a structural Project section

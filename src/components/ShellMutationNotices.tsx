@@ -42,6 +42,7 @@ import { ProviderCreationMutationNotice } from './ProviderCreationMutationNotice
 import { ProviderConnectionMutationNotice } from './ProviderConnectionMutationNotice'
 import { ProviderCatalogRefreshMutationNotice } from './ProviderCatalogRefreshMutationNotice'
 import { McpConnectionMutationNotice } from './McpConnectionMutationNotice'
+import { BridgeMutationNotice } from './BridgeMutationNotice'
 import { McpStdioSetupNotice } from './McpStdioSetupNotice'
 import { ProviderSecretRotationMutationNotice } from './ProviderSecretRotationMutationNotice'
 import { RelationMutationNotice } from './RelationMutationNotice'
@@ -150,6 +151,7 @@ export function ShellMutationNotices() {
       <ProviderConnectionMutationNotice />
       <ProviderCatalogRefreshMutationNotice />
       <McpConnectionMutationNotice />
+      <BridgeMutationNotice />
       <McpStdioSetupNotice />
       <ProviderSecretRotationMutationNotice />
       <SystemPromptDefinitionMutationNotice />

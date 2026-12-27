@@ -208,7 +208,7 @@ export interface AttachContextRequest {
   label: string
   scope?: string
   /** The filesystem source a `files` / `photos` / `folder` context came from (the
-   *  UI host, a runner, or cloud storage — contract/fs.ts), recorded on the binding
+   *  UI host, a bridge, or cloud storage — contract/fs.ts), recorded on the binding
    *  so effect mediation can resolve the right host. Absent for non-fs contexts. */
   source?: FsSource
 }

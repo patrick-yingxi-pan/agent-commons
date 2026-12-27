@@ -26,7 +26,7 @@ const VIEWPORTS = [
 
 const SOURCES = [
   { id: 'cloud', kind: 'cloud', label: 'Cloud storage' },
-  { id: 'runner:runner-local', kind: 'runner', runnerId: 'runner-local', label: 'Mapped documents' },
+  { id: 'bridge:bridge-local', kind: 'bridge', bridgeId: 'bridge-local', label: 'Mapped documents' },
 ]
 
 const FORMATS = [
@@ -35,7 +35,7 @@ const FORMATS = [
     make: (marker: string) => pdfFixture({ pages: [`${marker} first page`, 'second page'] }),
   },
   {
-    ext: 'docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', sourceId: 'runner:runner-local', name: 'brief.docx',
+    ext: 'docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', sourceId: 'bridge:bridge-local', name: 'brief.docx',
     make: (marker: string) => docxFixture({ paragraphs: [marker, 'Word body'] }),
   },
   {
@@ -43,7 +43,7 @@ const FORMATS = [
     make: (marker: string) => xlsxFixture({ sheets: [{ name: 'Visible data', rows: [[marker, 42]] }] }),
   },
   {
-    ext: 'pptx', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', sourceId: 'runner:runner-local', name: 'brief.pptx',
+    ext: 'pptx', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', sourceId: 'bridge:bridge-local', name: 'brief.pptx',
     make: (marker: string) => pptxFixture({ slides: [{ name: 'Visible slide', shapes: [marker, 'Presentation body'] }] }),
   },
 ] as const
@@ -111,15 +111,15 @@ async function createModelSession(page: Page) {
   return { endpoint, sessionId }
 }
 
-async function registerMappedRunner(page: Page) {
-  const response = await page.request.post('/api/v1/runners', { data: {
-    id: 'runner-local', label: 'Mapped documents', host: 'e2e',
+async function registerMappedBridge(page: Page) {
+  const response = await page.request.post('/api/v1/bridges/register', { data: {
+    id: 'bridge-local', label: 'Mapped documents', host: 'e2e',
     capabilities: [
       { type: 'fs.read', scopes: ['~/projects'] },
       { type: 'fs.list', scopes: ['~/projects'] },
     ],
   } })
-  expect(response.ok(), 'the served refresh uses a real registered runner authority').toBe(true)
+  expect(response.ok(), 'the served refresh uses a real registered bridge authority').toBe(true)
 }
 
 async function fileRow(page: Page, picker: ReturnType<Page['getByRole']>, name: string) {
@@ -533,11 +533,11 @@ test('invalid Refresh leaves the previous document snapshot readable and retryab
 
 test('lost Refresh acknowledgement replays the same parsed snapshot without another source read', async ({ page }) => {
   test.setTimeout(ms(90_000))
-  await registerMappedRunner(page)
+  await registerMappedBridge(page)
   const sessionId = await createSession(page)
   const marker = `LOST_ACK_${randomUUID().slice(0, 8)}`
   const file: CapturedFile = {
-    sourceId: 'runner:runner-local', path: 'documents/replay.pdf', name: 'replay.pdf', ext: 'pdf', mimeType: FORMATS[0].mimeType,
+    sourceId: 'bridge:bridge-local', path: 'documents/replay.pdf', name: 'replay.pdf', ext: 'pdf', mimeType: FORMATS[0].mimeType,
     bytes: pdfFixture({ pages: [marker] }), marker, size: 0, mtime: 1,
   }
   let sourceVersion = 0

@@ -47,12 +47,13 @@ test('pushRecent prepends and broadcasts recents.changed', () => {
   assert.equal(got[0].ids[0], 'repo-zzz')
 })
 
-test('registry: native mode seeds the co-located runner with fs/terminal/process', () => {
-  const ids = store.registry.list().map((a) => a.id)
-  assert.ok(ids.includes('runner-local'))
-  const local = store.registry.get('runner-local')
+test('bridges: native mode seeds the co-located Bridge with fs/terminal/process and non-deletable custody', () => {
+  const ids = store.bridges.list().map((b) => b.id)
+  assert.ok(ids.includes('bridge-local'))
+  const local = store.bridges.get('bridge-local')
   assert.ok(local)
   assert.equal(local.status, 'online')
+  assert.equal(local.deletable, false)
   assert.ok(local.capabilities.some((c) => c.type === 'fs.read'))
   assert.ok(local.capabilities.some((c) => c.type === 'terminal'))
 })

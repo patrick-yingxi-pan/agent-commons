@@ -366,7 +366,7 @@ or run tools, because the relay carries plain text, not tool calls.*
   enrollment protocol**: presenting the secret on `GET /relay/poll` *is* the binding
   (§7.3) — the first poll emits `relay.connected` (net-new `ServerEvent`s in
   `contract/events.ts`), a TTL-sized silence emits `relay.disconnected`. Still **not a
-  new `CapabilityType`**: a `'cognition'` member on `contract/agents.ts`'s union would
+  new `CapabilityType`**: a `'cognition'` member on `contract/bridges.ts`'s union would
   leak into `isMonotonic`, the fs-source picker, the invoke path, and
   `commissionAdmitsTarget` — a non-host concept in every host-capability switch; the
   cognition/host axes stay orthogonal (D9).
@@ -1031,5 +1031,5 @@ the repoint remedy in the message).
   `providerConfig`).
 - **The runner broker** this mirrors: [`capability-broker-architecture.md`](capability-broker-architecture.md)
   (D1 relay-default, D2 agent-as-system-of-record / pull-sync, D3 content audit, "the model relay");
-  `server/registry.ts`, `server/journal.ts`, the `RUNNER_ENROLL_TOKEN` + `timingSafeEqual` bearer wall in
+  `server/bridgeRegistry.ts`, `server/bridgeJournal.ts`, the `RUNNER_ENROLL_TOKEN` + `timingSafeEqual` bearer wall in
   `server/routes/index.ts`.

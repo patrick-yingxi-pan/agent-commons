@@ -39,6 +39,10 @@ export default defineConfig({
         manualChunks(id) {
           const path = id.split('\\').join('/')
           if (path.endsWith('/src/components/FormDialog.tsx')) return 'resource-form'
+          // Shared resource-page templates and header/filter controls must not fold
+          // lazy section modules (TaskPartnersPage, BridgesSection) back into the
+          // full SectionPane navigation chunk.
+          if (path.endsWith('/src/components/PageActionButton.tsx')) return 'resource-page'
           if (
             path.endsWith('/src/components/ResourceVisuals.tsx') ||
             path.endsWith('/src/components/WorkspaceTopologyVisual.tsx') ||

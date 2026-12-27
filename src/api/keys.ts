@@ -34,8 +34,7 @@ export const keys = {
   /** The Agent tool catalog — the names an explicit tool grant can spell out (INV-9:
    *  an omitted grant is the empty set, so "all tools" must be stated, from a live read). */
   agentTools: 'agent-tools',
-  /** Worker Agents (docs/agent-commons.md, D6). Distinct from `runners` below — whose
-   *  cache key is the legacy string 'agents' from before the D6 rename. */
+  /** Worker Agents (docs/agent-commons.md, D6). */
   workerAgents: 'worker-agents',
   agentRequests: 'agent-requests',
   agentRequestOptions: 'agent-request-options',
@@ -100,8 +99,8 @@ export const keys = {
     const family = id === undefined ? 'conversation-search' : `conversation-search:${JSON.stringify(id)}`
     return q === undefined ? family : `${family}:${JSON.stringify([q, offset])}`
   },
-  runners: 'agents',
-  runnerEffects: (id: string) => `runner-effects:${id}`,
+  bridges: 'bridges',
+  bridgeEffects: (id: string) => `bridge-effects:${id}`,
   resourceStatus: (key: string) => `resource:${key}`,
   sessions: 'sessions',
   session: (id: string) => `session:${id}`,
@@ -168,7 +167,7 @@ const agentPath = childPath('/agents')
 const connectionPath = childPath('/mcp-connections')
 const providerPath = childPath('/providers')
 const agentRequestPath = childPath('/agent-requests')
-const runnerPath = childPath('/runners')
+const bridgePath = childPath('/bridges')
 const schedulePath = childPath('/schedules')
 const contributionPath = (projectId: string, cid: string) => projectPath(projectId) + '/contributions/' + encodePathSegment(cid)
 
@@ -340,11 +339,13 @@ export const paths = {
   // are intentionally absent here — no live UI flow calls them. They exist behind the
   // capability gate and are exercised by the contract via tests + `BACKEND=remote`
   // (which 409s them); that gate, not a client caller, is what demonstrates portability.
-  runners: '/runners',
-  runner: (id: string) => `${runnerPath(id)}`,
-  runnerInvoke: (id: string) => `${runnerPath(id)}/invoke`,
-  runnerEffects: (id: string) => `${runnerPath(id)}/effects`,
-  runnerSync: (id: string) => `${runnerPath(id)}/sync`,
+  bridges: '/bridges',
+  bridge: (id: string) => `${bridgePath(id)}`,
+  bridgeCreationSecret: (key: string) => `/bridges/creation-secret/${encodePathSegment(key)}`,
+  bridgeRotateSecret: (id: string) => `${bridgePath(id)}/rotate-secret`,
+  bridgeInvoke: (id: string) => `${bridgePath(id)}/invoke`,
+  bridgeEffects: (id: string) => `${bridgePath(id)}/effects`,
+  bridgeSync: (id: string) => `${bridgePath(id)}/sync`,
   resource: (key: string) => `/resources/${encodePathSegment(key)}`,
   resourceReserve: (key: string) => `/resources/${encodePathSegment(key)}/reserve`,
   reservationCommit: (id: string) => `/reservations/${encodePathSegment(id)}/commit`,

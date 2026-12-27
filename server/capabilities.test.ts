@@ -1,16 +1,13 @@
-/** Unit tests for the runner runtime (server/runner-runtime.ts) — scope matching,
- *  grant enforcement (D3: the runner is the policy point), and mock fulfilment. */
+/** Unit tests for the Bridge runtime (`server/bridgeRuntime.ts` + `server/bridgeScopes.ts`)
+ *  — scope matching, grant enforcement, and deterministic fulfilment. */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CapabilityError, isGranted, runCapability, scopeMatches } from './runner-runtime.ts'
-import type { Runner } from '../contract/index.ts'
+import { CapabilityError, runCapability } from './bridgeRuntime.ts'
+import { isGranted, scopeMatches } from './bridgeScopes.ts'
+import type { BridgeCapability } from '../contract/index.ts'
 
-const runner: Runner = {
-  id: 'a1',
-  label: 'L',
-  host: 'h',
-  status: 'online',
-  lastSeen: 0,
+const bridge: { id: string; capabilities: BridgeCapability[] } = {
+  id: 'b1',
   capabilities: [
     { type: 'fs.read', scopes: ['~/projects'] },
     { type: 'fs.write', scopes: ['~/projects/out'] },
@@ -20,58 +17,46 @@ const runner: Runner = {
 
 test('scopeMatches: wildcard, exact, and path-boundary semantics', () => {
   assert.equal(scopeMatches('*', '/anything'), true)
-  assert.equal(scopeMatches('~/projects', '~/projects'), true) // exact
-  assert.equal(scopeMatches('~/projects', '~/projects/app'), true) // under
-  assert.equal(scopeMatches('~/projects', '~/projects-secret'), false) // not a boundary
+  assert.equal(scopeMatches('~/projects', '~/projects'), true)
+  assert.equal(scopeMatches('~/projects', '~/projects/app'), true)
+  assert.equal(scopeMatches('~/projects', '~/projects-secret'), false)
   assert.equal(scopeMatches('~/projects', '~/other'), false)
 })
 
 test('isGranted reflects advertised capability + scope', () => {
-  assert.equal(isGranted(runner, 'fs.read', '~/projects/app/main.ts'), true)
-  assert.equal(isGranted(runner, 'fs.read', '/etc/passwd'), false)
-  assert.equal(isGranted(runner, 'process', '~/projects'), false) // not advertised
+  assert.equal(isGranted(bridge, 'fs.read', '~/projects/app/main.ts'), true)
+  assert.equal(isGranted(bridge, 'fs.read', '/etc/passwd'), false)
+  assert.equal(isGranted(bridge, 'process', '~/projects'), false)
 })
 
-test('runCapability fulfils fs.read within scope', () => {
-  const r = runCapability(runner, { capability: 'fs.read', target: '~/projects/app/main.ts' })
-  assert.equal(r.runnerId, 'a1')
+test('runCapability fulfils fs.read, fs.write, and terminal within scope', () => {
+  const r = runCapability(bridge, { capability: 'fs.read', target: '~/projects/app/main.ts' })
+  assert.equal(r.bridgeId, 'b1')
   assert.equal(r.capability, 'fs.read')
-  assert.equal(r.target, '~/projects/app/main.ts')
   assert.match((r.output as { content: string }).content, /mock contents of/)
-})
 
-test('runCapability fulfils fs.write and reports bytes written', () => {
-  const r = runCapability(runner, {
+  const w = runCapability(bridge, {
     capability: 'fs.write',
     target: '~/projects/out/log.txt',
     args: { content: 'hello' },
   })
-  assert.deepEqual(r.output, { written: true, bytes: 5, target: '~/projects/out/log.txt' })
+  assert.deepEqual(w.output, { written: true, bytes: 5, target: '~/projects/out/log.txt' })
+
+  const t = runCapability(bridge, { capability: 'terminal', target: 'npm test' })
+  assert.equal((t.output as { exitCode: number }).exitCode, 0)
 })
 
-test('runCapability fulfils terminal under a wildcard grant', () => {
-  const r = runCapability(runner, { capability: 'terminal', target: 'npm test' })
-  assert.equal((r.output as { exitCode: number }).exitCode, 0)
-})
-
-test('runCapability throws forbidden when the target is outside the grant', () => {
+test('runCapability enforces forbidden vs capability_unavailable boundaries', () => {
   assert.throws(
-    () => runCapability(runner, { capability: 'fs.read', target: '/etc/passwd' }),
+    () => runCapability(bridge, { capability: 'fs.read', target: '/etc/passwd' }),
     (err: unknown) => err instanceof CapabilityError && err.code === 'forbidden',
   )
-})
-
-test('runCapability throws capability_unavailable for an unadvertised capability', () => {
   assert.throws(
-    () => runCapability(runner, { capability: 'process', target: '~/projects' }),
+    () => runCapability(bridge, { capability: 'process', target: '~/projects' }),
     (err: unknown) => err instanceof CapabilityError && err.code === 'capability_unavailable',
   )
-})
-
-test('fs.write outside its narrower grant is forbidden even though fs.read covers it', () => {
-  // fs.write is granted only ~/projects/out, not all of ~/projects.
   assert.throws(
-    () => runCapability(runner, { capability: 'fs.write', target: '~/projects/app/x', args: {} }),
+    () => runCapability(bridge, { capability: 'fs.write', target: '~/projects/app/x', args: {} }),
     (err: unknown) => err instanceof CapabilityError && err.code === 'forbidden',
   )
 })

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState } from 'react'
 import { Layers } from 'lucide-react'
-import { useProviders, useRunners } from '../api'
+import { useBridges, useProviders } from '../api'
 import { useDismissable } from '../lib/useDismissable'
 import { POPOVER_SURFACE } from '../lib/popover'
 import { usePopoverShift } from '../lib/usePopoverShift'
@@ -9,21 +9,23 @@ import { DeferredLoadBoundary } from './DeferredLoadBoundary'
 const ProvidersControlBody = lazy(() =>
   import('./ProvidersControlBody').then((module) => ({ default: module.ProvidersControlBody })),
 )
+const BridgesControlBody = lazy(() =>
+  import('./BridgesControl').then((module) => ({ default: module.BridgesControlBody })),
+)
 
 /** Unified composer status popover for standing account runtime fabric:
- *  model providers (read-only details loaded on demand) and connected hosts.
- *  Replaces the pair of bare icon+count gauges so the composer footer stays
- *  focused on writing, context attachment, and model selection. */
+ *  Layer-2 model providers (read-only details loaded on demand) and Layer-1
+ *  Connected Bridges (with provisioned resource counts and a quick door to `/bridges`). */
 export function RuntimeStatusControl() {
   const [open, setOpen] = useState(false)
   const wrapRef = useDismissable<HTMLDivElement>(open, () => setOpen(false))
   const popRef = usePopoverShift<HTMLDivElement>(open)
 
   const providers = useProviders().data ?? []
-  const runnersQ = useRunners()
-  const runners = runnersQ.data ?? []
-  const online = runners.filter((runner) => runner.status === 'online')
-  const label = `Environment — ${providers.length} provider${providers.length === 1 ? '' : 's'}, ${online.length} host${online.length === 1 ? '' : 's'} online`
+  const bridgesQ = useBridges()
+  const bridges = bridgesQ.data ?? []
+  const online = bridges.filter((b) => b.status === 'online')
+  const label = `Environment — ${providers.length} provider${providers.length === 1 ? '' : 's'}, ${online.length} bridge${online.length === 1 ? '' : 's'} online`
 
   return (
     <div ref={wrapRef} className="relative">
@@ -62,7 +64,12 @@ export function RuntimeStatusControl() {
                 </p>
               }
             >
-              <ProvidersControlBody providers={providers} runners={runners} onlineCount={online.length} runnersError={runnersQ.status === 'error'} />
+              <ProvidersControlBody providers={providers} />
+              <BridgesControlBody
+                bridges={bridges}
+                failed={bridgesQ.status === 'error'}
+                onClose={() => setOpen(false)}
+              />
             </Suspense>
           </DeferredLoadBoundary>
         </div>

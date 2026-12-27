@@ -28,7 +28,7 @@ with `tenant_id` on every row (F2). The contract types the UI sees are identical
 
 ### 2.1 Entities (system of record)
 
-Derived from `contract/entities.ts`, `contract/cowork.ts`, `contract/agents.ts`,
+Derived from `contract/entities.ts`, `contract/cowork.ts`, `contract/bridges.ts`,
 `contract/commission.ts`. Every row carries `id` (ULID), `tenant_id`, `created_at`,
 `updated_at`; mutable user content carries `created_by`.
 

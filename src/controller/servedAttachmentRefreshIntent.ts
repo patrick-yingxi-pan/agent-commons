@@ -43,7 +43,7 @@ export function createServedAttachmentRefreshIntent(sessionId: string, attachmen
       }
       const source = parseFsRecentKey(attachmentId)
       if (!source || current.source?.id !== source.sourceId ||
-          current.source.kind !== (source.sourceId === 'cloud' ? 'cloud' : 'runner')) throw new Error('This served file is no longer attached.')
+          current.source.kind !== (source.sourceId === 'cloud' ? 'cloud' : 'bridge')) throw new Error('This served file is no longer attached.')
       if (sessionId !== DRAFT_ID && !documentFormatForName(source.entryId) && !isServedImageFileName(source.entryId)) {
         return deps.refresh(sessionId, attachmentId, { expectedSnapshotId, requestId }, expectedSessionUserId)
       }

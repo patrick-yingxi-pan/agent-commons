@@ -217,18 +217,18 @@ test('recursive cloud folder selection saves distinct nested paths for reload an
   }
 })
 
-test('the runner folder picker exposes recursive scope and requests a v2 tree copy', async ({ page }) => {
+test('the bridge folder picker exposes recursive scope and requests a v2 tree copy', async ({ page }) => {
   test.setTimeout(ms(90_000))
-  const tenant = `tenant-recursive-runner-${randomUUID()}`
+  const tenant = `tenant-recursive-bridge-${randomUUID()}`
   await page.context().setExtraHTTPHeaders({ 'x-user-id': 'user-ada', 'x-tenant-id': tenant })
-  const runner = await page.request.post('/api/v1/runners', { data: {
-    id: 'runner-local', label: 'Recursive runner fixture', host: 'e2e',
+  const bridge = await page.request.post('/api/v1/bridges/register', { data: {
+    id: 'bridge-local', label: 'Recursive bridge fixture', host: 'e2e',
     capabilities: [
       { type: 'fs.read', scopes: ['~/projects'] },
       { type: 'fs.list', scopes: ['~/projects'] },
     ],
   } })
-  expect(runner.ok(), 'the runner has explicit list and read authority').toBe(true)
+  expect(bridge.ok(), 'the bridge has explicit list and read authority').toBe(true)
   const sessionId = await createSession(page, tenant)
   const requests: string[] = []
   page.on('request', (request) => {
@@ -236,25 +236,25 @@ test('the runner folder picker exposes recursive scope and requests a v2 tree co
     if (url.pathname.endsWith('/fs/folder-snapshot')) requests.push(`${url.searchParams.get('source')}|${url.searchParams.get('path')}|${url.searchParams.get('scope') ?? 'flat'}`)
   })
   await page.goto(`/s/${sessionId}`)
-  const { picker, row } = await openFolderPicker(page, 'Recursive runner fixture')
+  const { picker, row } = await openFolderPicker(page, 'Recursive bridge fixture')
   const include = picker.getByRole('checkbox', { name: /Include subfolders/ })
   await expect(include).not.toBeChecked()
   await include.check()
   await expect(picker).toContainText(/Include files up to 16 levels deep, across 64 subfolders and 500 entries/)
   const intake = page.waitForResponse((response) => {
     const url = new URL(response.url())
-    return url.pathname.endsWith('/fs/folder-snapshot') && url.searchParams.get('source') === 'runner:runner-local' && url.searchParams.get('scope') === 'recursive'
+    return url.pathname.endsWith('/fs/folder-snapshot') && url.searchParams.get('source') === 'bridge:bridge-local' && url.searchParams.get('scope') === 'recursive'
   }, { timeout: ms(15_000) })
   await row.click()
   const response = await intake
-  expect(response.ok(), 'runner-backed recursive intake returns successfully').toBe(true)
+  expect(response.ok(), 'bridge-backed recursive intake returns successfully').toBe(true)
   const snapshot = await response.json()
-  expect(snapshot).toMatchObject({ version: 2, scope: 'recursive', sourceId: 'runner:runner-local', path: 'insights-dashboard' })
+  expect(snapshot).toMatchObject({ version: 2, scope: 'recursive', sourceId: 'bridge:bridge-local', path: 'insights-dashboard' })
   expect(snapshot.files.map((file: { name: string }) => file.name)).toEqual(['perf.csv', 'src-notes.md', 'ui-sketch.svg'])
-  expect(requests).toEqual(['runner:runner-local|insights-dashboard|recursive'])
+  expect(requests).toEqual(['bridge:bridge-local|insights-dashboard|recursive'])
   await picker.getByRole('button', { name: 'Done', exact: true }).click()
   const state = await (await page.request.get(`/api/v1/sessions/${sessionId}`)).json()
-  expect(state.workspace.workspaces.flatMap((workspace: { folders?: Array<{ id: string; snapshot?: unknown }> }) => workspace.folders ?? []).find((folder: { id: string }) => folder.id === 'runner:runner-local::insights-dashboard')?.snapshot).toEqual(snapshot)
+  expect(state.workspace.workspaces.flatMap((workspace: { folders?: Array<{ id: string; snapshot?: unknown }> }) => workspace.folders ?? []).find((folder: { id: string }) => folder.id === 'bridge:bridge-local::insights-dashboard')?.snapshot).toEqual(snapshot)
 })
 
 test('an empty recursive capture is explicit and remains an empty saved copy', async ({ page }, info) => {

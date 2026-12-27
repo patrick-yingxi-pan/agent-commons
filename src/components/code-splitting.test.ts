@@ -5,8 +5,12 @@ import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { ROOT, read, stripComments } from '../../tests/helpers/source.ts'
 
-test('the eager Agent Requests rail reads through a narrow list door without loading decisions', () => {
-  const rail = stripComments(read(join(ROOT, 'src/components/SectionTreeChildren.tsx')))
+test('the deferred Agent Requests rail reads through a narrow list door without loading decisions', () => {
+  const rail = stripComments(
+    read(join(ROOT, 'src/components/SectionTreeChildren.tsx')) +
+      '\n' +
+      read(join(ROOT, 'src/components/InfraRailChildren.tsx')),
+  )
   assert.match(rail, /import \{ useAgentRequests \} from '\.\.\/api\/agentRequestList\.ts'/)
   assert.doesNotMatch(rail, /from '\.\.\/api\/agentRequests\.ts'/)
   const list = stripComments(read(join(ROOT, 'src/api/agentRequestList.ts')))

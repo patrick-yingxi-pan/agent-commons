@@ -48,7 +48,7 @@ test('permanent deletion is reviewed, owner-only, cascade-bound and exactly repl
     state: 'trashed', expectedRevision: 0,
   }, headers(owner))).status, 200)
   const unrelatedConversation = store.createSession('Preserve unrelated conversation.', owner)
-  store.recordAudit({ channel: 'host-invoke', capability: 'test.preserved', target: 'unrelated', outcome: 'fulfilled', tenantId: owner })
+  store.recordAudit({ channel: 'bridge-invoke', capability: 'test.preserved', target: 'unrelated', outcome: 'fulfilled', tenantId: owner })
   const auditCount = store.listAuditLog(owner).length
 
   assert.equal((await call('GET', `/artifacts/${id}/deletion-preview`, undefined, headers(reader))).status, 404)

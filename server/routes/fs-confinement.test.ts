@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { MAX_CONTENT_BYTES } from '../fs.ts'
 
-test('cloud and runner routes hide unsafe paths, preserve real content and refuse oversized bytes', async (t) => {
+test('cloud and bridge routes hide unsafe paths, preserve real content and refuse oversized bytes', async (t) => {
   const parent = mkdtempSync(join(tmpdir(), 'agent-commons-fs-route-'))
   const root = join(parent, 'served')
   const outside = join(parent, 'outside')
@@ -22,19 +22,19 @@ test('cloud and runner routes hide unsafe paths, preserve real content and refus
   symlinkSync(join(outside, 'missing'), join(root, 'broken.txt'))
   const large = openSync(join(root, 'large.bin'), 'w')
   try { ftruncateSync(large, MAX_CONTENT_BYTES + 1) } finally { closeSync(large) }
-  const prior = [process.env.CONTEXT_CLOUD_ROOT, process.env.CONTEXT_RUNNER_ROOT]
+  const prior = [process.env.CONTEXT_CLOUD_ROOT, process.env.CONTEXT_BRIDGE_ROOT]
   t.after(() => {
-    for (const [i, name] of ['CONTEXT_CLOUD_ROOT', 'CONTEXT_RUNNER_ROOT'].entries()) {
+    for (const [i, name] of ['CONTEXT_CLOUD_ROOT', 'CONTEXT_BRIDGE_ROOT'].entries()) {
       if (prior[i] === undefined) delete process.env[name]
       else process.env[name] = prior[i]
     }
     rmSync(parent, { recursive: true, force: true })
   })
   process.env.CONTEXT_CLOUD_ROOT = root
-  process.env.CONTEXT_RUNNER_ROOT = root
+  process.env.CONTEXT_BRIDGE_ROOT = root
   // Import after the fixture configuration: the real store owns source readers.
   const { call, callRaw } = await import('../testkit/http.ts')
-  for (const source of ['cloud', 'runner:runner-local']) {
+  for (const source of ['cloud', 'bridge:bridge-local']) {
     const url = (route: string, path?: string) => `/fs/${route}?source=${encodeURIComponent(source)}${path === undefined ? '' : `&path=${encodeURIComponent(path)}`}`
     const catalog = await call('GET', url('catalog'))
     assert.equal(catalog.status, 200)

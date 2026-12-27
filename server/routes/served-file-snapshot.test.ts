@@ -282,54 +282,42 @@ test('initial served image admission requires current exact-path authority and a
   assert.equal(denied.status, 400, 'matching metadata cannot attach another tenant’s unowned image asset')
   assert.deepEqual(store.sessionWorkspace(owner.id)?.attachments[0]?.imageSnapshot, initialReceipt)
 
-  const runnerId = 'runner-local'
-  const currentRunner = store.registry.get(runnerId)
-  assert.ok(currentRunner)
-  const original = { id: runnerId, label: currentRunner.label, host: currentRunner.host, capabilities: structuredClone(currentRunner.capabilities) }
-  t.after(() => { store.registry.register(original) })
-  const source = { id: `runner:${runnerId}`, kind: 'runner' as const, label: currentRunner.label, runnerId }
+  const bridgeId = 'bridge-local'
+  const currentBridge = store.bridges.get(bridgeId)
+  assert.ok(currentBridge)
+  const originalCaps = structuredClone(currentBridge.capabilities)
+  t.after(() => { store.setBridgeCapabilities(bridgeId, originalCaps) })
+  const source = { id: `bridge:${bridgeId}`, kind: 'bridge' as const, label: currentBridge.label, bridgeId }
   const path = 'insights-dashboard/photos/cover.png'
-  const runnerTarget = attachment(`runner:${runnerId}::${path}`, { label: 'cover.png', kind: 'photo', source, previewText: undefined })
-  const runnerReceipt = servedImageSnapshot(ownAsset.json, { sourceId: source.id, path })
-  store.registry.register({
-    id: runnerId, label: original.label, host: original.host,
-    capabilities: [{ type: 'fs.read', scopes: ['~/projects/insights-dashboard/other.png'] }],
-  })
-  assert.equal((await attach(owner.id, owner.headers, [{ ...runnerTarget, imageSnapshot: runnerReceipt }])).status, 400,
-    'a different runner path grant does not authorize initial image admission')
+  const bridgeTarget = attachment(`bridge:${bridgeId}::${path}`, { label: 'cover.png', kind: 'photo', source, previewText: undefined })
+  const bridgeReceipt = servedImageSnapshot(ownAsset.json, { sourceId: source.id, path })
+  store.setBridgeCapabilities(bridgeId, [{ type: 'fs.read', scopes: ['~/projects/insights-dashboard/other.png'] }])
+  assert.equal((await attach(owner.id, owner.headers, [{ ...bridgeTarget, imageSnapshot: bridgeReceipt }])).status, 400,
+    'a different bridge path grant does not authorize initial image admission')
   assert.deepEqual(store.sessionWorkspace(owner.id)?.attachments[0]?.imageSnapshot, initialReceipt)
-  store.registry.register({
-    id: runnerId, label: original.label, host: original.host,
-    capabilities: [{ type: 'fs.read', scopes: [`~/projects/${path}`] }],
-  })
-  assert.equal((await attach(owner.id, owner.headers, [{ ...runnerTarget, imageSnapshot: runnerReceipt }])).status, 200,
-    'the exact current runner path grant permits initial image admission')
+  store.setBridgeCapabilities(bridgeId, [{ type: 'fs.read', scopes: [`~/projects/${path}`] }])
+  assert.equal((await attach(owner.id, owner.headers, [{ ...bridgeTarget, imageSnapshot: bridgeReceipt }])).status, 200,
+    'the exact current bridge path grant permits initial image admission')
 })
 
-test('runner image Refresh checks the current exact fs.read path, then permits exact replay after revocation', async (t) => {
-  const runnerId = 'runner-local'
-  const currentRunner = store.registry.get(runnerId)
-  assert.ok(currentRunner)
-  const original = { id: runnerId, label: currentRunner.label, host: currentRunner.host, capabilities: structuredClone(currentRunner.capabilities) }
-  t.after(() => { store.registry.register(original) })
-  const source = { id: `runner:${runnerId}`, kind: 'runner' as const, label: currentRunner.label, runnerId }
+test('bridge image Refresh checks the current exact fs.read path, then permits exact replay after revocation', async (t) => {
+  const bridgeId = 'bridge-local'
+  const currentBridge = store.bridges.get(bridgeId)
+  assert.ok(currentBridge)
+  const originalCaps = structuredClone(currentBridge.capabilities)
+  t.after(() => { store.setBridgeCapabilities(bridgeId, originalCaps) })
+  const source = { id: `bridge:${bridgeId}`, kind: 'bridge' as const, label: currentBridge.label, bridgeId }
   const owner = await ownedSession()
   const path = 'insights-dashboard/photos/cover.png'
-  const id = `runner:${runnerId}::${path}`
-  store.registry.register({
-    id: runnerId, label: original.label, host: original.host,
-    capabilities: [{ type: 'fs.read', scopes: ['~/projects/insights-dashboard/photos/cover.png'] }],
-  })
+  const id = `bridge:${bridgeId}::${path}`
+  store.setBridgeCapabilities(bridgeId, [{ type: 'fs.read', scopes: ['~/projects/insights-dashboard/photos/cover.png'] }])
   const target = attachment(id, { label: 'cover.png', kind: 'photo', source })
   assert.equal((await attach(owner.id, owner.headers, [target])).status, 200)
   const uploaded = await uploadImage(owner.tenant)
   const frozen = servedImageSnapshot(uploaded.json, { sourceId: source.id, path })
   assert.equal((await refreshImage(owner.id, id, null, frozen, owner.headers)).status, 200)
 
-  store.registry.register({
-    id: runnerId, label: original.label, host: original.host,
-    capabilities: [{ type: 'fs.read', scopes: ['~/projects/insights-dashboard/other.png'] }],
-  })
+  store.setBridgeCapabilities(bridgeId, [{ type: 'fs.read', scopes: ['~/projects/insights-dashboard/other.png'] }])
   const replay = await refreshImage(owner.id, id, null, frozen, owner.headers)
   assert.equal(replay.status, 200)
   assert.deepEqual(replay.json.workspace.attachments[0].imageSnapshot, frozen)
@@ -338,41 +326,35 @@ test('runner image Refresh checks the current exact fs.read path, then permits e
     'a different path grant does not authorize fresh image Refresh')
 })
 
-test('runner document Refresh requires its current exact path grant even when another fs.read grant remains', async (t) => {
-  const runnerId = 'runner-local'
-  const currentRunner = store.registry.get(runnerId)
-  assert.ok(currentRunner)
-  const original = { id: runnerId, label: currentRunner.label, host: currentRunner.host, capabilities: structuredClone(currentRunner.capabilities) }
-  t.after(() => { store.registry.register(original) })
-  const source = { id: `runner:${runnerId}`, kind: 'runner' as const, label: currentRunner.label, runnerId }
+test('bridge document Refresh requires its current exact path grant even when another fs.read grant remains', async (t) => {
+  const bridgeId = 'bridge-local'
+  const currentBridge = store.bridges.get(bridgeId)
+  assert.ok(currentBridge)
+  const originalCaps = structuredClone(currentBridge.capabilities)
+  t.after(() => { store.setBridgeCapabilities(bridgeId, originalCaps) })
+  const source = { id: `bridge:${bridgeId}`, kind: 'bridge' as const, label: currentBridge.label, bridgeId }
   const owner = await ownedSession()
-  store.registry.register({
-    id: runnerId, label: original.label, host: original.host,
-    capabilities: [{ type: 'fs.read', scopes: ['~/projects/insights-dashboard/brief.pdf'] }],
-  })
+  store.setBridgeCapabilities(bridgeId, [{ type: 'fs.read', scopes: ['~/projects/insights-dashboard/brief.pdf'] }])
   const pdfPath = 'insights-dashboard/brief.pdf'
-  const pdfId = `runner:${runnerId}::${pdfPath}`
+  const pdfId = `bridge:${bridgeId}::${pdfPath}`
   assert.equal((await attach(owner.id, owner.headers, [attachment(pdfId, { label: 'brief.pdf', source })])).status, 200)
-  const pdf = documentSnapshot({ sourceId: `runner:${runnerId}`, path: pdfPath })
+  const pdf = documentSnapshot({ sourceId: `bridge:${bridgeId}`, path: pdfPath })
   const initial = await refreshDocument(owner.id, pdfId, null, pdf, owner.headers)
   assert.equal(initial.status, 200)
   const reads = countSnapshotReads(t, () => { throw new Error('a v2 receipt replay must not read source content') })
 
-  store.registry.register({
-    id: runnerId, label: original.label, host: original.host,
-    capabilities: [
-      { type: 'fs.read', scopes: ['~/projects/insights-dashboard/other.pdf'] },
-      { type: 'fs.read', scopes: ['~/projects/insights-dashboard/src-notes.md'] },
-    ],
-  })
+  store.setBridgeCapabilities(bridgeId, [
+    { type: 'fs.read', scopes: ['~/projects/insights-dashboard/other.pdf'] },
+    { type: 'fs.read', scopes: ['~/projects/insights-dashboard/src-notes.md'] },
+  ])
   const revokedReplay = await refreshDocument(owner.id, pdfId, null, pdf, owner.headers)
   assert.equal(revokedReplay.status, 200, 'an acknowledged exact receipt remains recoverable after source permission is revoked')
   assert.deepEqual(store.sessionWorkspace(owner.id)?.attachments[0]?.textSnapshot, pdf)
   const changedSameKey = await refreshDocument(owner.id, pdfId, null, documentSnapshot({
-    sourceId: `runner:${runnerId}`, path: pdfPath, text: 'different retry payload',
+    sourceId: `bridge:${bridgeId}`, path: pdfPath, text: 'different retry payload',
   }), owner.headers)
   assert.equal(changedSameKey.status, 409, 'a changed payload cannot reuse the receipt even after permission is revoked')
-  const freshRequest = documentSnapshot({ snapshotId: RETRY_ID, sourceId: `runner:${runnerId}`, path: pdfPath })
+  const freshRequest = documentSnapshot({ snapshotId: RETRY_ID, sourceId: `bridge:${bridgeId}`, path: pdfPath })
   const freshRefusal = await refreshDocument(owner.id, pdfId, REQUEST_ID, freshRequest, owner.headers)
   assert.equal(freshRefusal.status, 409, 'revoked exact-path authority still blocks a new refresh')
   assert.equal(reads.length, 0, 'receipt replay and refused fresh intent perform no source content reads')
@@ -417,7 +399,7 @@ test('stale snapshots, detached references, malformed bodies, and read failures 
 test('legacy source-kind mismatches refuse refresh before reading the source', async (t) => {
   const owner = await ownedSession()
   const mismatched = attachment('cloud::notes.md', {
-    source: { id: 'cloud', kind: 'runner', label: 'Misclassified cloud source' },
+    source: { id: 'cloud', kind: 'bridge', label: 'Misclassified cloud source' },
   })
   assert.equal((await attach(owner.id, owner.headers, [mismatched])).status, 200, 'legacy metadata can already exist')
   const before = structuredClone(store.sessionWorkspace(owner.id))
@@ -520,7 +502,7 @@ test('document Refresh held across detach and reattach cannot adopt the new atta
 test('context-state rejects malformed initial snapshot attachments atomically', async () => {
   const owner = await ownedSession()
   const badSnapshots = [
-    { ...snapshot(), sourceId: 'runner:elsewhere' },
+    { ...snapshot(), sourceId: 'bridge:elsewhere' },
     { ...snapshot(), path: '../outside.md' },
     { ...snapshot(), extra: 'unrecognized field' },
   ]

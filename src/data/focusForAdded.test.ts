@@ -78,13 +78,13 @@ test('removing a shared workspace detaches every source-folder binding, not only
       label: 'Workspace',
       artifacts: [
         { id: 'a1', name: 'one', kind: 'doc', meta: '', source: { id: 'cloud::one', label: 'one/' } },
-        { id: 'a2', name: 'two', kind: 'doc', meta: '', source: { id: 'runner::two', label: 'two/' } },
+        { id: 'a2', name: 'two', kind: 'doc', meta: '', source: { id: 'bridge:local::two', label: 'two/' } },
       ],
     }],
   } as unknown as Live
   assert.deepEqual(detachOperationsForFocuses(live, [{ kind: 'workspace', id: WS_ID }]), [
     { action: 'detach', contextId: WS_ID },
     { action: 'detach', contextId: 'cloud::one' },
-    { action: 'detach', contextId: 'runner::two' },
+    { action: 'detach', contextId: 'bridge:local::two' },
   ])
 })

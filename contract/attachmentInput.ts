@@ -39,7 +39,7 @@ export function workspaceInputAttachments(workspace?: Pick<SessionWorkspace, 'at
       const path = `${folderSnapshot.path}/${artifact.name}`
       const attachment: Attachment = {
         id: fsRecentKey(folderSnapshot.sourceId, path), label: `${artifact.source?.label ?? ''}${artifact.name}`,
-        kind: 'file', source: { id: folderSnapshot.sourceId, kind: folderSnapshot.sourceId === 'cloud' ? 'cloud' : 'runner', label: folderSnapshot.sourceId },
+        kind: 'file', source: { id: folderSnapshot.sourceId, kind: folderSnapshot.sourceId === 'cloud' ? 'cloud' : 'bridge', label: folderSnapshot.sourceId },
         ...(typeof snapshot.text === 'string' ? { textSnapshot: { version: 1 as const, snapshotId: folderSnapshot.snapshotId, capturedAt: folderSnapshot.capturedAt, sourceId: folderSnapshot.sourceId, path, text: snapshot.text } } : {}),
       }
       return [attachment]
@@ -122,7 +122,7 @@ export function isAttachmentInput(value: unknown): value is Attachment {
     const source = item.source as Record<string, unknown> | undefined
     const snapshot = item.textSnapshot
     if (!source || source.id !== snapshot.sourceId ||
-        source.kind !== (snapshot.sourceId === 'cloud' ? 'cloud' : 'runner') ||
+        source.kind !== (snapshot.sourceId === 'cloud' ? 'cloud' : 'bridge') ||
         item.id !== fsRecentKey(snapshot.sourceId, snapshot.path)) return false
   }
   if (item.imageSnapshot !== undefined) {
@@ -131,13 +131,13 @@ export function isAttachmentInput(value: unknown): value is Attachment {
     const source = item.source as Record<string, unknown> | undefined
     const snapshot = item.imageSnapshot
     if (!source || source.id !== snapshot.sourceId ||
-        source.kind !== (snapshot.sourceId === 'cloud' ? 'cloud' : 'runner') ||
+        source.kind !== (snapshot.sourceId === 'cloud' ? 'cloud' : 'bridge') ||
         item.id !== fsRecentKey(snapshot.sourceId, snapshot.path)) return false
   }
   if (item.source !== undefined) {
     if (!item.source || typeof item.source !== 'object' || Array.isArray(item.source)) return false
     const source = item.source as Record<string, unknown>
-    if (!['ui-host', 'cloud', 'runner'].includes(source.kind as string)) return false
+    if (!['ui-host', 'cloud', 'bridge'].includes(source.kind as string)) return false
     if (typeof source.id !== 'string' || !source.id || typeof source.label !== 'string') return false
   }
   return true

@@ -811,6 +811,39 @@ export async function buildComprehensive(): Promise<PersistedState> {
   const { accounts } = await import('../server/accounts.ts')
   accounts.mintApiTokenWithReceipt('user-ada', 'playground token', 'playground-token-mint')
   store.accountsMutated()
+
+  // ── Bridges (Layer-1 resource connectivity + retirement receipts) ── exercise
+  // both active paired-Bridge persistence and keyed creation retirement.
+  const activeBridge = store.createBridge(
+    store.defaultTenantId(),
+    {
+      label: 'Playground Edge Bridge',
+      host: 'edge-playground.local',
+      offerings: [
+        {
+          offeringId: 'playground-notes',
+          family: 'filesystem',
+          label: 'Playground Notes',
+          detail: '~/notes · snapshot fixture',
+          scopes: ['~/notes'],
+          monotonic: true,
+          deliveryMode: 'snapshot',
+          descriptor: { family: 'filesystem', rootLabel: '~/notes', writable: false },
+        },
+      ],
+    },
+    { logicalKey: 'snapshot-bridge-active', ownerUserId: 'user-ada', serverOrigin: 'http://127.0.0.1:8787' },
+  )
+  store.updateBridge(store.defaultTenantId(), activeBridge.bridge.id, {
+    provisions: [{ offeringId: 'playground-notes', provisioned: true }],
+    expectedRevision: 0,
+  })
+  const retiredBridge = store.createBridge(
+    store.defaultTenantId(),
+    { label: 'Retired Playground Bridge', host: 'retired-edge.local' },
+    { logicalKey: 'snapshot-bridge-retired', ownerUserId: 'user-ada', serverOrigin: 'http://127.0.0.1:8787' },
+  )
+  store.deleteBridge(store.defaultTenantId(), retiredBridge.bridge.id, 0)
   const watchedItem = store.postOpenSubGoal(PROJECT_ID, { subGoal: 'playground-watched-item', type: 'charge', target: 'budget:playground' }, store.defaultTenantId(), builder)
   store.commentOnOpenSubGoal(
     PROJECT_ID,

@@ -32,6 +32,15 @@ const DeferredA2aCardDialog = lazy(() => import('./A2aCardDialog.tsx'))
 const DeferredProposeChangeDialog = lazy(() =>
   import('./A2aCardDialog.tsx').then((m) => ({ default: m.ProposeChangeDialog })),
 )
+const DeferredPromptDialog = lazy(() =>
+  import('./A2aCardDialog.tsx').then((m) => ({ default: m.PromptDialog })),
+)
+const DeferredAgentResolvedWork = lazy(() =>
+  import('./A2aCardDialog.tsx').then((m) => ({ default: m.AgentResolvedWork })),
+)
+const DeferredAgentPublicForks = lazy(() =>
+  import('./A2aCardDialog.tsx').then((m) => ({ default: m.AgentPublicForks })),
+)
 const DeferredAppearanceCard = lazy(() => import('./AppearanceCard.tsx'))
 const DeferredSystemPromptCard = lazy(() =>
   import('./AppearanceCard.tsx').then((m) => ({ default: m.SystemPromptCard })),
@@ -183,7 +192,7 @@ import { ActorByline, AgentActor, Byline, CreditLine, OwnerLink, IdentityMark } 
 import { TextDiff } from './TextDiff'
 import { CopyButton } from './CopyButton'
 import { RelayBadge } from './RelaySecretPanel.tsx'
-import { CheckboxRow, DefaultBadge, DefaultToggle } from './Checkbox'
+import { CheckboxRow, DefaultBadge } from './Checkbox'
 import { Spinner } from './Spinner'
 import { BackButton, PageBackContext } from './BackButton'
 import { PageActionButton } from './PageActionButton'
@@ -287,8 +296,6 @@ import {
   useApiTokens,
   useAgents,
   useAgentDirectory,
-  useAgentForks,
-  useAgentResolvedWork,
   useCommissions,
   useCommissionAuthority,
   useOpenSubGoals,
@@ -430,10 +437,8 @@ import {
 } from '../controller/providerDeletionMutations.ts'
 import {
   isSystemPromptDefinitionHeld,
-  updateSystemPromptDefinition,
   useSystemPromptDefinitionMutationStatus,
 } from '../controller/systemPromptDefinitionMutations'
-import { enqueueSystemPromptCreation } from '../controller/systemPromptCreationMutations'
 import {
   useDelegationRevocationStatus,
 } from '../controller/delegationRevocationMutations.ts'
@@ -643,7 +648,6 @@ import {
   type ProjectRole,
   type SystemPromptEntry,
   DEFAULT_PROVIDER_ID,
-  MAX_SYSTEM_PROMPT_BODY_CHARS,
 } from '../../contract/index.ts'
 import { authorityLabel, providerPlanLabel } from '../lib/agentCommonsLabels'
 import { ArtifactDetailPage, KIND_ICON, KIND_LABEL } from './artifactPreview'
@@ -756,6 +760,33 @@ class DelegationPanelBoundary extends Component<{ children: ReactNode }, { faile
 }
 
 const TaskPartnersPage = lazy(() => import('./TaskPartnersPage'))
+const BridgesSection = lazy(() => import('./BridgesSection.tsx').then((module) => ({ default: module.BridgesSection })))
+
+function BridgeProvenanceDoor({
+  bridge,
+  onNavigate,
+}: {
+  bridge: { id: string; label: string; status: 'online' | 'offline' }
+  onNavigate: (id: string) => void
+}) {
+  return (
+    <button
+      type="button"
+      data-bridge-provenance={bridge.id}
+      onClick={(e) => {
+        e.stopPropagation()
+        onNavigate(bridge.id)
+      }}
+      className={`inline-flex min-h-6 min-w-6 shrink-0 items-center gap-1 rounded px-1 text-[11px] text-ink-soft hover:text-ink ${STANDING_DOOR_CLASS}`}
+    >
+      <span
+        aria-hidden="true"
+        className={`inline-block h-1.5 w-1.5 rounded-full ${bridge.status === 'online' ? 'bg-ok' : 'bg-ink-faint'}`}
+      />
+      via {bridge.label}
+    </button>
+  )
+}
 const TaskWorkList = lazy(() => import('./TaskWorkPage').then(module => ({default: module.TaskWorkList})))
 const TaskWorkDetail = lazy(() => import('./TaskWorkPage').then(module => ({default: module.TaskWorkDetail})))
 
@@ -796,6 +827,7 @@ export function SectionView({
   focusArtifactRevision = null,
   focusArtifactMatch = null,
   focusProviderId = null,
+  focusBridgeId = null,
   railProjectionActive = false,
   onOpenAgentPage,
   onOpenRequest,
@@ -879,6 +911,8 @@ export function SectionView({
   focusArtifactMatch?: string | null
   /** A provider expanded in the Models list (UI-19); null = the plain list. */
   focusProviderId?: string | null
+  /** A Layer-1 Bridge open on its canonical page (`/bridges/:id`); null = overview. */
+  focusBridgeId?: string | null
   /** True only for the focused split pane. Rail commands must never be
    * consumed by a second pane that happens to show the same section. */
   railProjectionActive?: boolean
@@ -923,6 +957,25 @@ export function SectionView({
       />
     ) : section === 'contexts' ? (
       <ContextsSection collectionSectionId={focusCollectionSectionId} contextId={focusContextId} onBack={onBack} backTo={backTo} />
+    ) : section === 'bridges' ? (
+      <DeferredLoadBoundary
+        fallback={
+          <InlineOperationStatus
+            tone="alert"
+            message="Couldn’t load Bridges. Copy unsent drafts before reloading."
+            action={{ label: 'Reload app', onClick: () => window.location.reload() }}
+          />
+        }
+      >
+        <Suspense fallback={<p role="status">Loading bridges…</p>}>
+          <BridgesSection
+            collectionSectionId={focusCollectionSectionId}
+            bridgeId={focusBridgeId}
+            onBack={onBack}
+            backTo={backTo}
+          />
+        </Suspense>
+      </DeferredLoadBoundary>
     ) : section === 'models' ? (
       <ModelsSection collectionSectionId={focusCollectionSectionId} providerId={focusProviderId} onBack={onBack} backTo={backTo} />
     ) : section === 'agents' ? (
@@ -8128,6 +8181,7 @@ function ContextRow({
   mutationHeld: boolean
   onRemove: () => void
 }) {
+  const rel = useRelations()
   const Icon = contextIcon(ctx)
   const connected = ctx.status === 'connected'
   const mcpConn = useMcpConnections().data?.connections.find((c) => c.id === ctx.id)
@@ -8166,6 +8220,7 @@ function ContextRow({
                 {ctx.origin === 'local' ? 'Local' : 'GitHub'}
               </span>
             )}
+            {ctx.bridge && <BridgeProvenanceDoor bridge={ctx.bridge} onNavigate={(id) => rel.navigate('bridges', id)} />}
           </div>
           <div className="truncate text-[12px] text-ink-faint">{ctx.detail}</div>
         </div>
@@ -8200,27 +8255,31 @@ function ContextRow({
 
         {/* Hover-revealed actions — same idiom as the panel's per-folder delete. */}
         {!isExternalMcpId(ctx.id) && <div className={`flex items-center gap-1 focus-within:opacity-100 ${HOVER_REVEAL}`}>
-          {ctx.kind !== 'repo' && (
-            <Tooltip label={connected ? 'Disconnect' : 'Connect'}>
+          {!ctx.bridge && (
+            <>
+              {ctx.kind !== 'repo' && (
+                <Tooltip label={connected ? 'Disconnect' : 'Connect'}>
+                  <button
+                    onClick={onToggle}
+                    disabled={mutationHeld}
+                    aria-label={connected ? `Disconnect ${ctx.label}` : `Connect ${ctx.label}`}
+                    className="flex h-7 w-7 items-center justify-center rounded-md text-ink-faint transition hover:bg-panel-2 hover:text-ink disabled:cursor-wait disabled:opacity-50"
+                  >
+                    {connected ? <Unplug size={14} /> : <Plug size={14} />}
+                  </button>
+                </Tooltip>
+              )}
               <button
-                onClick={onToggle}
+                onClick={onRemove}
                 disabled={mutationHeld}
-                aria-label={connected ? `Disconnect ${ctx.label}` : `Connect ${ctx.label}`}
-                className="flex h-7 w-7 items-center justify-center rounded-md text-ink-faint transition hover:bg-panel-2 hover:text-ink disabled:cursor-wait disabled:opacity-50"
+                title="Remove from contexts"
+                aria-label={`Remove ${ctx.label} from contexts`}
+                className="flex h-7 w-7 items-center justify-center rounded-md text-ink-faint transition hover:bg-removed-bg hover:text-removed disabled:cursor-wait disabled:opacity-50"
               >
-                {connected ? <Unplug size={14} /> : <Plug size={14} />}
+                <Trash2 size={14} />
               </button>
-            </Tooltip>
+            </>
           )}
-          <button
-            onClick={onRemove}
-            disabled={mutationHeld}
-            title="Remove from contexts"
-            aria-label={`Remove ${ctx.label} from contexts`}
-            className="flex h-7 w-7 items-center justify-center rounded-md text-ink-faint transition hover:bg-removed-bg hover:text-removed disabled:cursor-wait disabled:opacity-50"
-          >
-            <Trash2 size={14} />
-          </button>
         </div>}
       </div>
     </div>
@@ -8313,24 +8372,36 @@ function ContextDetail({
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          {!isRepo && (
+          {ctx.bridge ? (
             <button
-              onClick={onToggle}
-              disabled={mutationHeld}
-              className="flex items-center gap-1.5 rounded-md border border-line-strong bg-surface px-3 py-1.5 text-[13px] font-medium text-ink transition hover:border-accent disabled:cursor-wait disabled:opacity-50"
+              type="button"
+              onClick={() => rel.navigate('bridges', ctx.bridge!.id)}
+              className="flex items-center gap-1.5 rounded-md border border-line-strong bg-surface px-3 py-1.5 text-[13px] font-medium text-ink transition hover:border-accent"
             >
-              {connected ? <Unplug size={14} /> : <Plug size={14} />}
-              {connected ? 'Disconnect' : 'Connect'}
+              Manage on {ctx.bridge.label}
             </button>
+          ) : (
+            <>
+              {!isRepo && (
+                <button
+                  onClick={onToggle}
+                  disabled={mutationHeld}
+                  className="flex items-center gap-1.5 rounded-md border border-line-strong bg-surface px-3 py-1.5 text-[13px] font-medium text-ink transition hover:border-accent disabled:cursor-wait disabled:opacity-50"
+                >
+                  {connected ? <Unplug size={14} /> : <Plug size={14} />}
+                  {connected ? 'Disconnect' : 'Connect'}
+                </button>
+              )}
+              <button
+                onClick={onRemove}
+                disabled={mutationHeld}
+                className="flex items-center gap-1.5 rounded-md border border-line px-3 py-1.5 text-[13px] font-medium text-ink-soft transition hover:border-removed hover:bg-removed-bg hover:text-removed disabled:cursor-wait disabled:opacity-50"
+              >
+                <Trash2 size={14} />
+                Remove
+              </button>
+            </>
           )}
-          <button
-            onClick={onRemove}
-            disabled={mutationHeld}
-            className="flex items-center gap-1.5 rounded-md border border-line px-3 py-1.5 text-[13px] font-medium text-ink-soft transition hover:border-removed hover:bg-removed-bg hover:text-removed disabled:cursor-wait disabled:opacity-50"
-          >
-            <Trash2 size={14} />
-            Remove
-          </button>
         </div>
       </header>
 
@@ -8566,7 +8637,11 @@ function AgentCommonsSection({
         />
       )}
       {creating === 'agent' && <AgentDialog agent={null} onClose={() => setCreating(null)} />}
-      {creating === 'prompt' && <PromptDialog prompt={null} onClose={() => setCreating(null)} />}
+      {creating === 'prompt' && (
+        <DeferredVisualSection label="the prompt editor" onDismiss={() => setCreating(null)}>
+          <DeferredPromptDialog prompt={null} onClose={() => setCreating(null)} />
+        </DeferredVisualSection>
+      )}
     </CompositeResourcePage>
   )
 }
@@ -9113,102 +9188,6 @@ function ProposalFieldDiff({
   )
 }
 
-/** A published definition's resolved-work TRACK RECORD (surface-audit S10) — the
- *  concrete acts behind its D13 contribution count (a number that is a lineage), the way
- *  a contribution graph links to the actual work. P8-REDACTED server-side to shared-
- *  Project resolutions. Each row is TWO doors (S18): the sub-goal opens the work item's
- *  own page — its timeline IS the contribution's detail — and the project name opens
- *  the project. Reuses the changelog list's styling so the two read as one. */
-function AgentResolvedWork({ agentId, totalContributions = 0 }: { agentId: string; totalContributions?: number }) {
-  const rel = useRelations()
-  const items = useAgentResolvedWork(agentId).data ?? []
-  // Hidden only when there is nothing to explain. A count with an empty PUBLIC list
-  // gets an honest empty state (like Public forks): the count also credits effects
-  // on private projects, which the P8 wall keeps out of this list.
-  if (items.length === 0 && totalContributions === 0) return null
-  if (items.length === 0)
-    return (
-      <FormField label="Resolved work (0)">
-        <p className="rounded-lg border border-line bg-panel-2 p-2.5 text-[11px] leading-snug text-ink-faint">
-          None publicly visible — the contribution count also credits work on private projects, which stays private.
-        </p>
-      </FormField>
-    )
-  return (
-    <FormField label={`Resolved work (${items.length})`}>
-      <ul className="max-h-24 space-y-1 overflow-y-auto rounded-lg border border-line bg-panel-2 p-2.5 text-[11px] leading-snug text-ink-soft">
-        {items.map((it, i) => (
-          <li key={`${it.projectId}-${it.resolvedAt}-${i}`} className="flex items-baseline gap-1.5">
-            <button
-              onClick={() => rel.navigate('projects', it.projectId, it.itemId)}
-              className={`min-w-0 flex-1 truncate text-left ${INLINE_ACTION_CLASS}`}
-              title="Open this work item — the contribution's own page"
-            >
-              {it.subGoal}
-            </button>
-            <button
-              onClick={() => rel.navigate('projects', it.projectId)}
-              className={INLINE_ACTION_CLASS}
-              title={`Open ${it.projectName}`}
-            >
-              {it.projectName}
-            </button>
-            <span className="shrink-0 text-ink-faint">{relativeTime(it.resolvedAt)}</span>
-          </li>
-        ))}
-      </ul>
-    </FormField>
-  )
-}
-
-/** The PUBLIC forks behind a definition's fork counter (D18/S18) — directory entries
- *  whose lineage names this agent, each a door to that fork's own page. Deliberately
- *  a SUBSET of the count: a fork lives in its owner's private registry until
- *  published (GitHub's public-forks shape), and the empty state says so instead of
- *  pretending the count is wrong. Hidden entirely when the count is 0. */
-function AgentPublicForks({
-  agentId,
-  totalForks,
-  onOpenAgent,
-}: {
-  agentId: string
-  totalForks: number
-  onOpenAgent: (agentId: string) => void
-}) {
-  const rel = useRelations()
-  const items = useAgentForks(agentId).data ?? []
-  if (totalForks === 0 && items.length === 0) return null
-  return (
-    <FormField label={`Public forks (${items.length})`}>
-      {items.length === 0 ? (
-        <p className="rounded-lg border border-line bg-panel-2 p-2.5 text-[11px] leading-snug text-ink-faint">
-          None published yet — a fork lives in its owner’s private registry until they publish it.
-        </p>
-      ) : (
-        <ul className="max-h-24 space-y-1 overflow-y-auto rounded-lg border border-line bg-panel-2 p-2.5 text-[11px] leading-snug text-ink-soft">
-          {items.map((f) => (
-            <li key={f.agentId} className="flex items-baseline gap-1.5">
-              <button
-                onClick={() => onOpenAgent(f.agentId)}
-                className={`min-w-0 truncate text-left ${INLINE_ACTION_CLASS}`}
-                title="Open this fork's page"
-              >
-                {f.label}
-              </button>
-              <span className="min-w-0 flex-1 truncate">
-                <OwnerLink ownerName={f.owner} own={f.own} onClick={() => rel.openOwner(f.owner)} />
-              </span>
-              {f.forkedAtVersion !== undefined && (
-                <span className="shrink-0 text-ink-faint">forked at v{f.forkedAtVersion}</span>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-    </FormField>
-  )
-}
-
 /** The version-history timeline of a published definition (D25) — one line per
  *  version: who authored it (a merged proposal, or the owner's own edit), the note, and
  *  when, newest first. A version badge is a number where a lineage lives; this is the
@@ -9523,9 +9502,18 @@ function ProviderDetailPage({
  * provider page — repeating them here made the index a stack of configuration
  * cards rather than a list someone could scan. */
 function ProviderRow({ provider, onOpen }: { provider: ModelProvider; onOpen: () => void }) {
+  const rel = useRelations()
   const isSession = provider.kind === 'session'
   const modelCount = provider.models?.length ?? 0
-  const descriptor = isSession ? 'Session relay' : provider.modelFamily
+  const baseDescriptor = isSession ? 'Session relay' : provider.modelFamily
+  const descriptor = provider.bridge ? (
+    <>
+      {baseDescriptor} ·{' '}
+      <BridgeProvenanceDoor bridge={provider.bridge} onNavigate={(id) => rel.navigate('bridges', id)} />
+    </>
+  ) : (
+    baseDescriptor
+  )
   const meta = isSession
     ? provider.online
       ? 'connected'
@@ -9567,6 +9555,7 @@ function ProviderDetailSections({
   deleting: boolean
 }) {
   const [error, setError] = useState<string | null>(null)
+  const rel = useRelations()
   const me = useMe().data
   useProviderDefinitionMutationStatus()
   useProviderDeletionStatus()
@@ -9576,7 +9565,7 @@ function ProviderDetailSections({
   const [confirmingRemoval, setConfirmingRemoval] = useState(false)
   const isSession = provider.kind === 'session'
   const usage = useProviderUsage(provider.id, provider.defaultModelId).data
-  const manageable = provider.tenantId !== undefined
+  const manageable = provider.tenantId !== undefined && !provider.bridge
   const mutationHeld = deleting || isProviderDefinitionHeld(provider.id) || isProviderConnectionHeld(provider.id)
   const controlsHeld = mutationHeld
   const requestRemoval = () => {
@@ -9660,6 +9649,11 @@ function ProviderDetailSections({
       </div>
       <p className="mt-2 text-[12px] text-ink-soft">Grants {authorityLabel(provider.authority)}</p>
       <p className="mt-0.5 text-[12px] text-ink-faint">{providerPlanLabel(provider)}</p>
+      {provider.bridge && (
+        <div className="mt-1.5">
+          <BridgeProvenanceDoor bridge={provider.bridge} onNavigate={(id) => rel.navigate('bridges', id)} />
+        </div>
+      )}
       {!isSession && provider.replyOutputTokens !== undefined && (
         <p data-provider-reply-output-limit className="mt-1 text-[11px] text-ink-faint">
           Reply output limit: {provider.replyOutputTokens.toLocaleString()} tokens per model call.
@@ -9809,17 +9803,6 @@ function ProviderDetailSections({
   )
 }
 
-/** ── The A2A Agent Card viewer (D20) ─────────────────────────────────────────
- *  A published Agent's (or an imported peer's) machine-readable front door,
- *  *presented* — not dumped. Clicking "A2A card" used to navigate the browser to the
- *  raw JSON endpoint; this fetches the card and lays it out instead: the endpoint URL
- *  (the artifact you hand a foreign agent framework) with Copy front-and-centre, a
- *  legible summary (identity · protocol · capabilities · skills · auth), and the raw
- *  JSON with its own Copy plus an "Open raw" escape hatch. It is a read-only viewer
- *  with copy affordances, so it mirrors RelaySecretPanel's shell — not the FormDialog
- *  form shell. The fetch is client-side: a same-origin card loads; a foreign
- *  `importedFrom` card that blocks cross-origin reads degrades honestly to the URL +
- *  Copy + Open-raw (never the surprise raw tab the old link produced). */
 /** System prompts (D10) — the reusable, target-family-tagged prompts an Agent starts
  *  from. Each shows its target family and a downgrade warning when it wouldn't fit the
  *  default-else-first provider's family (the pure `promptFitWarning` against the same
@@ -9851,7 +9834,11 @@ function PromptsTab() {
           />
         ))
       )}
-      {editing && <PromptDialog prompt={editing} onClose={() => setEditing(null)} />}
+      {editing && (
+        <DeferredVisualSection label="the prompt editor" onDismiss={() => setEditing(null)}>
+          <DeferredPromptDialog prompt={editing} onClose={() => setEditing(null)} />
+        </DeferredVisualSection>
+      )}
     </div>
   )
 }
@@ -9916,121 +9903,6 @@ function ToolsTab() {
     <DeferredVisualSection label="tools">
       <DeferredToolsTabBody />
     </DeferredVisualSection>
-  )
-}
-
-/** Create / edit a library system prompt. The model family drives the D10 fit warning;
- *  the body is the text an Agent built from this entry drives the model with. */
-function PromptDialog({ prompt, onClose }: { prompt: SystemPromptEntry | null; onClose: () => void }) {
-  // Freeze the opening row so ambient invalidation cannot reinterpret a remote
-  // change as local intent while this draft is held for conflict recovery.
-  const original = useRef(prompt).current
-  const tenantId = useMe().data?.tenant.id
-  const [label, setLabel] = useState(prompt?.label ?? '')
-  const [family, setFamily] = useState(prompt?.targetFamily ?? 'claude')
-  const [bodyText, setBodyText] = useState(prompt?.body ?? '')
-  // The default flag (the UI shortcut) — sent only when changed, like ProviderDialog's.
-  const [isDefault, setIsDefault] = useState(prompt?.isDefault ?? false)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const labelChanged = !!prompt && label.trim() !== (original?.label ?? '')
-  const familyChanged = !!prompt && family.trim() !== (original?.targetFamily ?? '')
-  const bodyChanged = !!prompt && bodyText.trim() !== (original?.body ?? '')
-  const defaultChanged = !!prompt && isDefault !== (original?.isDefault ?? false)
-  const hasEditChanges = labelChanged || familyChanged || bodyChanged || defaultChanged
-  const canSubmit =
-    label.trim().length > 0 &&
-    family.trim().length > 0 &&
-    bodyText.trim().length > 0 &&
-    bodyText.trim().length <= MAX_SYSTEM_PROMPT_BODY_CHARS &&
-    (!!prompt || !!tenantId) &&
-    (!prompt || hasEditChanges) &&
-    !busy
-
-  const submit = async () => {
-    if (!canSubmit) return
-    setBusy(true)
-    setError(null)
-    try {
-      if (prompt) {
-        const outcome = await updateSystemPromptDefinition(prompt.id, {
-          ...(labelChanged ? { label: label.trim() } : {}),
-          ...(familyChanged ? { targetFamily: family.trim() } : {}),
-          ...(bodyChanged ? { body: bodyText.trim() } : {}),
-          ...(defaultChanged ? { isDefault } : {}),
-        })
-        if (outcome === 'discarded') {
-          setError('Your held edits were not saved. Review the latest prompt, then apply what you still want.')
-          setBusy(false)
-          return
-        }
-      } else {
-        const outcome = await enqueueSystemPromptCreation({
-          tenantId: tenantId!,
-          request: {
-            label: label.trim(),
-            targetFamily: family.trim(),
-            body: bodyText.trim(),
-            ...(isDefault ? { isDefault: true } : {}),
-          },
-        })
-        if (outcome === 'discarded') {
-          setError('Your prompt details are still here. Review them, then create again when ready.')
-          setBusy(false)
-          return
-        }
-      }
-      onClose()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not save this prompt.')
-      setBusy(false)
-    }
-  }
-
-  return (
-    <FormDialog
-      title={prompt ? 'Edit prompt' : 'New prompt'}
-      icon={<FileText size={18} className="text-ink-soft" />}
-      submitLabel={prompt ? 'Save' : 'Create'}
-      canSubmit={canSubmit}
-      onSubmit={submit}
-      onClose={onClose}
-      error={error}
-      busy={busy}
-    >
-      <FormField label="Name">
-        <input
-          value={label}
-          onChange={(e) => setLabel(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && submit()}
-          placeholder="e.g. Concise code reviewer"
-          className={FORM_INPUT_CLASS}
-        />
-      </FormField>
-      <FormField label="Model family">
-        <input
-          value={family}
-          onChange={(e) => setFamily(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && submit()}
-          placeholder="claude"
-          className={FORM_INPUT_CLASS}
-        />
-        <span className="mt-1 block text-[11px] text-ink-faint">
-          Picking this prompt on a provider of a different family shows a fit warning.
-        </span>
-      </FormField>
-      <FormField label="Prompt">
-        <textarea
-          value={bodyText}
-          onChange={(e) => setBodyText(e.target.value)}
-          rows={5}
-          maxLength={MAX_SYSTEM_PROMPT_BODY_CHARS}
-          placeholder="The system prompt an Agent drives the model with."
-          className={`${FORM_INPUT_CLASS} resize-none leading-relaxed`}
-        />
-      </FormField>
-      <DefaultToggle checked={isDefault} onChange={setIsDefault} entity="prompt" />
-    </FormDialog>
   )
 }
 
@@ -10675,7 +10547,11 @@ function PromptDetailPage({
           <AgentFactRow label="Fit" value={warning ?? 'Matches the default provider family'} />
         </div>
       </FoldSection>
-      {editing && prompt.tenantId && <PromptDialog prompt={prompt} onClose={() => setEditing(false)} />}
+      {editing && prompt.tenantId && (
+        <DeferredVisualSection label="the prompt editor" onDismiss={() => setEditing(false)}>
+          <DeferredPromptDialog prompt={prompt} onClose={() => setEditing(false)} />
+        </DeferredVisualSection>
+      )}
       {confirmingRemoval && (
         <ConfirmDialog
           title={`Remove ${prompt.label}?`}
@@ -11099,10 +10975,14 @@ function AgentPublicPage({
                 projects), each row a door to the item's own page; then the public
                 forks behind the fork count. The header counts anchor here. */}
             <div ref={resolvedRef}>
-              <AgentResolvedWork agentId={entry.id} totalContributions={entry.contributions} />
+              <DeferredVisualSection label="resolved work">
+                <DeferredAgentResolvedWork agentId={entry.id} totalContributions={entry.contributions} />
+              </DeferredVisualSection>
             </div>
             <div ref={forksRef}>
-              <AgentPublicForks agentId={entry.id} totalForks={entry.forks} onOpenAgent={onOpenAgent} />
+              <DeferredVisualSection label="public forks">
+                <DeferredAgentPublicForks agentId={entry.id} totalForks={entry.forks} onOpenAgent={onOpenAgent} />
+              </DeferredVisualSection>
             </div>
             {entry.contributions === 0 && entry.forks === 0 && <Empty>No public work or forks yet.</Empty>}
           </div>
@@ -11820,7 +11700,7 @@ function AdminOpsPanel() {
     { label: 'Backend', value: ops.backend },
     { label: 'Uptime', value: uptime },
     { label: 'Store epoch', value: String(ops.epoch) },
-    { label: 'Runners', value: counts(ops.runnersByStatus) },
+    { label: 'Bridges', value: counts(ops.bridgesByStatus) },
     { label: 'Dispatch runs', value: counts(ops.dispatchByStatus) },
     { label: 'Model turns', value: counts(ops.turnsByOutcome) },
     { label: 'Requests', value: counts(ops.requestsByMethod) },

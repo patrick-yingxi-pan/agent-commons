@@ -463,7 +463,6 @@ test('every ServerEvent type is gated or explicitly declared global', () => {
     'hello',
     'message.start', 'message.delta', 'message.relations', 'message.escalation',
     'message.toolActivity', 'message.end',
-    'runner.connected', 'runner.disconnected', 'runner.capabilities.changed', 'runner.effect',
     'relay.connected', 'relay.disconnected', 'relay.activity',
     'dispatch.changed', 'notification.changed', 'session.contexts.changed',
   ])

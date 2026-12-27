@@ -6,7 +6,11 @@ import { ROOT, read, stripComments } from '../../tests/helpers/source.ts'
 
 test('Requests keeps its named structural section and canonical selected rail row in every projection', () => {
   const page = stripComments(read(join(ROOT, 'src/components/SectionView.tsx')))
-  const tree = stripComments(read(join(ROOT, 'src/components/SectionTreeChildren.tsx')))
+  const tree = stripComments(
+    read(join(ROOT, 'src/components/SectionTreeChildren.tsx')) +
+      '\n' +
+      read(join(ROOT, 'src/components/InfraRailChildren.tsx')),
+  )
   const check = (source: string) => {
     assert.match(source, /<AgentNestedGroup title="Requests"[^>]*onOpen=\{\(\) => onOpenSubview\('requests'\)\}>\s*<AgentRequestsSummary/)
     assert.match(source, /<FoldSection title="Requests"[^\n]*onOpenSubview\('requests'\)[^\n]*\n\s*<AgentRequestsSummary/)

@@ -68,6 +68,8 @@ export type NavLocation =
       artifactMatch?: string | null
       /** A model provider focused in the list (`/models/:id`, UI-19). Absent ≡ null. */
       providerId?: string | null
+      /** A Layer-1 Bridge focused on its canonical page (`/bridges/:id`). Absent ≡ null. */
+      bridgeId?: string | null
     }
 
 /** The display name for each cross-cutting section (its list page). */
@@ -77,6 +79,7 @@ export const SECTION_LABELS: Record<SectionId, string> = {
   projects: 'Projects',
   artifacts: 'Artifacts',
   contexts: 'Contexts',
+  bridges: 'Bridges',
   models: 'Models',
   agents: 'Agents',
   scheduled: 'Routines',
@@ -117,7 +120,8 @@ export function sameLocation(a: NavLocation, b: NavLocation): boolean {
       (a.artifactId ?? null) === (b.artifactId ?? null) &&
       (a.artifactRevision ?? null) === (b.artifactRevision ?? null) &&
       (a.artifactMatch ?? null) === (b.artifactMatch ?? null) &&
-      (a.providerId ?? null) === (b.providerId ?? null)
+      (a.providerId ?? null) === (b.providerId ?? null) &&
+      (a.bridgeId ?? null) === (b.bridgeId ?? null)
     )
   return false
 }
@@ -138,7 +142,7 @@ export function pushLocation(stack: NavLocation[], leaving: NavLocation, to: Nav
  *  `resolveBackLabel` handed a half-filled map degrades exactly like the bug it
  *  replaced, silently, so "is it total?" and "is it fed?" are two questions and
  *  both are asked (`src/lib/nav.test.ts`). */
-export const BACK_LABEL_SOURCES = ['project', 'schedule', 'discussion', 'artifact', 'context', 'provider', 'agent', 'prompt', 'tool'] as const
+export const BACK_LABEL_SOURCES = ['project', 'schedule', 'discussion', 'artifact', 'context', 'provider', 'bridge', 'agent', 'prompt', 'tool'] as const
 
 /** Live display names for the back label, one map per registry, keyed by id.
  *  Supplied by `BackButton` from the same api hooks the pages themselves read
@@ -184,6 +188,7 @@ const DETAIL_LABEL: {
   artifactRevision: (id) => `Version ${id}`,
   artifactMatch: () => undefined,
   providerId: (id, n) => n.provider?.[id],
+  bridgeId: (id, n) => n.bridge?.[id],
 }
 
 /** The label for the back button: the destination it will return to, NAMED.

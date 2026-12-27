@@ -14,7 +14,17 @@ import { join } from 'node:path'
 import { ROOT, read, resourcePageComponent, sectionViewComponent, stripComments } from '../../tests/helpers/source.ts'
 import { SECTION_INSTANCE_KEY } from './subviews.ts'
 
-const fn = (name: string) => stripComments(sectionViewComponent(name))
+const bridgesSrc = () => stripComments(read(join(ROOT, 'src', 'components', 'BridgesSection.tsx')))
+const fn = (name: string) => {
+  if (name === 'BridgesSection' || name === 'BridgeDetailPage' || name === 'BridgeSynopsisRow') {
+    const src = bridgesSrc()
+    const start = src.search(new RegExp(`(?:export\\s+)?function\\s+${name}\\b`))
+    assert.ok(start >= 0, `BridgesSection.tsx defines ${name}`)
+    const next = src.slice(start + 1).search(/\n(?:export\s+)?function\s+\w+\b/)
+    return next < 0 ? src.slice(start) : src.slice(start, start + 1 + next)
+  }
+  return stripComments(sectionViewComponent(name))
+}
 const templateFn = (name: string) => stripComments(resourcePageComponent(name))
 
 test('every reading main page uses the one reading column', () => {
@@ -32,6 +42,7 @@ test('collection roots derive from the composite frame and the one runtime colle
     'ProjectsSection',
     'ArtifactsSection',
     'ContextsSection',
+    'BridgesSection',
     'ModelsSection',
     'ScheduledSection',
     'DiscussionsSection',
@@ -56,10 +67,10 @@ test('collection roots derive from the composite frame and the one runtime colle
       `${name} declares runtime data through the typed projection grammar`,
     )
   }
-  for (const name of ['ProjectsSection', 'ArtifactsSection', 'ContextsSection', 'ModelsSection', 'ScheduledSection']) {
+  for (const name of ['ProjectsSection', 'ArtifactsSection', 'ContextsSection', 'BridgesSection', 'ModelsSection', 'ScheduledSection']) {
     assert.match(fn(name), /<CompositePageControls\b/, `${name} exposes the composite view-control toolbar`)
   }
-  const consumers = stripComments(read(join(ROOT, 'src', 'components', 'SectionView.tsx')))
+  const consumers = stripComments(read(join(ROOT, 'src', 'components', 'SectionView.tsx'))) + '\n' + bridgesSrc()
   const openings = [...consumers.matchAll(/<CompositeResourcePage\b([^>]*)>/g)]
   assert.ok(openings.length >= collections.length + otherCompositePages.length - 1, 'the section-scope scan has subjects')
   for (const opening of openings) {
@@ -147,13 +158,14 @@ test('every instance rail branch resolves to an honest canonical main page', () 
     projects: 'ProjectDetail',
     artifacts: 'ArtifactDetailPage',
     contexts: 'ContextDetail',
+    bridges: 'BridgeDetailPage',
     models: 'ProviderDetailPage',
     scheduled: 'ScheduledDetail',
     discussions: 'DiscussionPage',
   } as const
   assert.deepEqual(Object.keys(detailBySection).sort(), Object.keys(SECTION_INSTANCE_KEY).sort())
 
-  const sectionView = stripComments(read(join(ROOT, 'src', 'components', 'SectionView.tsx')))
+  const sectionView = stripComments(read(join(ROOT, 'src', 'components', 'SectionView.tsx'))) + '\n' + bridgesSrc()
   for (const [section, detail] of Object.entries(detailBySection)) {
     assert.match(sectionView, new RegExp(`<${detail}\\b`), `${section} routes an instance to ${detail}`)
   }
@@ -189,6 +201,7 @@ test('a recognized detail URL that cannot resolve keeps one honest unavailable m
     ['ProjectsSection', 'projectId', 'Project'],
     ['ArtifactsSection', 'artifactId', 'Artifact'],
     ['ContextsSection', 'contextId', 'Context'],
+    ['BridgesSection', 'bridgeId', 'Bridge'],
     ['ModelsSection', 'providerId', 'Provider'],
     ['ScheduledSection', 'scheduleId', 'Routine'],
   ] as const) {
@@ -251,6 +264,7 @@ test('every detail page derives from the template matching its resource nature',
 
   for (const name of [
     'ContextDetail',
+    'BridgeDetailPage',
     'ProviderDetailPage',
     'AgentPublicPage',
     'PromptDetailPage',

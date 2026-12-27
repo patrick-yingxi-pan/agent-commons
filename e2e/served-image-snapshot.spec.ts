@@ -25,7 +25,7 @@ const VIEWPORTS = [
 
 const SOURCES = [
   { id: 'cloud', kind: 'cloud', label: 'Cloud storage' },
-  { id: 'runner:runner-local', kind: 'runner', runnerId: 'runner-local', label: 'Mapped images' },
+  { id: 'bridge:bridge-local', kind: 'bridge', bridgeId: 'bridge-local', label: 'Mapped images' },
 ]
 
 type ServedImage = {
@@ -105,7 +105,7 @@ async function seedLegacyImage(page: Page, sessionId: string, image: ServedImage
 async function createModelSession(page: Page) {
   const tenant = `tenant-served-image-model-${randomUUID()}`
   await page.context().setExtraHTTPHeaders({ 'x-user-id': 'user-ada', 'x-tenant-id': tenant })
-  await registerMappedRunner(page)
+  await registerMappedBridge(page)
   const endpoint = await startMessagesFixture()
   const provider = await page.request.post('/api/v1/providers', { data: {
     label: `Served image fixture ${randomUUID()}`, modelFamily: 'claude', effortLevels: ['Default'],
@@ -115,15 +115,15 @@ async function createModelSession(page: Page) {
   return { endpoint, sessionId: await createSession(page, (await provider.json()).id, tenant) }
 }
 
-async function registerMappedRunner(page: Page) {
-  const response = await page.request.post('/api/v1/runners', { data: {
-    id: 'runner-local', label: 'Mapped images', host: 'e2e',
+async function registerMappedBridge(page: Page) {
+  const response = await page.request.post('/api/v1/bridges/register', { data: {
+    id: 'bridge-local', label: 'Mapped images', host: 'e2e',
     capabilities: [
       { type: 'fs.read', scopes: ['~/projects'] },
       { type: 'fs.list', scopes: ['~/projects'] },
     ],
   } })
-  expect(response.ok(), 'runner-backed Refresh has registered filesystem authority').toBe(true)
+  expect(response.ok(), 'bridge-backed Refresh has registered filesystem authority').toBe(true)
 }
 
 async function openPicker(page: Page, kind: 'Files' | 'Photos') {
@@ -284,7 +284,7 @@ test('served Photo and Files images normalize into durable snapshots reused by r
   const { endpoint, sessionId } = await createModelSession(page)
   const images: ServedImage[] = [
     { sourceId: 'cloud', path: 'photos/cover.png', name: 'cover.png', mimeType: 'image/png', bytes: imageFixture(), width: 160, height: 80, kind: 'photo' },
-    { sourceId: 'runner:runner-local', path: 'projects/cover.bmp', name: 'cover.bmp', mimeType: 'image/bmp', bytes: bitmapFixture(160, 80), width: 160, height: 80, kind: 'file' },
+    { sourceId: 'bridge:bridge-local', path: 'projects/cover.bmp', name: 'cover.bmp', mimeType: 'image/bmp', bytes: bitmapFixture(160, 80), width: 160, height: 80, kind: 'file' },
     { sourceId: 'cloud', path: 'projects/diagram.svg', name: 'diagram.svg', mimeType: 'image/svg+xml', bytes: svgFixture(160, 80, { viewBoxOnly: true }), width: 160, height: 80, kind: 'file' },
   ]
   const reads = await serveImages(page, images)
@@ -370,10 +370,10 @@ async function exerciseServedImageRefresh(page: Page, kind: 'file' | 'photo') {
   test.setTimeout(ms(120_000))
   const tenant = `tenant-served-image-refresh-${randomUUID()}`
   await page.context().setExtraHTTPHeaders({ 'x-user-id': 'user-ada', 'x-tenant-id': tenant })
-  await registerMappedRunner(page)
+  await registerMappedBridge(page)
   const sessionId = await createSession(page, undefined, tenant)
   const image: ServedImage = {
-    sourceId: 'runner:runner-local', path: 'projects/refresh.bmp', name: 'refresh.bmp', mimeType: 'image/bmp',
+    sourceId: 'bridge:bridge-local', path: 'projects/refresh.bmp', name: 'refresh.bmp', mimeType: 'image/bmp',
     bytes: bitmapFixture(160, 80), width: 160, height: 80, kind,
   }
   let sourceRead = 0

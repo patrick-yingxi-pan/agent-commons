@@ -4,7 +4,7 @@ export function isSnapshotId(value: unknown): value is string {
 }
 
 export function isServedSourceId(value: unknown): value is string {
-  return typeof value === 'string' && /^(cloud|runner:[A-Za-z0-9_-]+)$/.test(value)
+  return typeof value === 'string' && /^(cloud|bridge:[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?)$/.test(value)
 }
 
 export function isServedPath(value: unknown): value is string {

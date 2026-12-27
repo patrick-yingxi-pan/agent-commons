@@ -20,7 +20,6 @@ import type { ScheduledRun } from './cowork.ts'
 import type { RelationOp } from './relations.ts'
 import type { AuditEntry } from './audit.ts'
 import type { ContextTypeId } from './contexts.ts'
-import type { Runner, CapabilityEffect } from './agents.ts'
 
 /** ── Reply-stream events (one assistant turn) ── */
 /** An admitted operation is cancellable before the provider produces a message.
@@ -208,30 +207,21 @@ export interface SessionContextsChangedEvent {
   type: 'session.contexts.changed'
   sessionId: string
 }
-/** A native runner connected — a new enrollment, or a known runner returning from
- *  offline (its durable identity re-bound). Carries the full runner record so the
- *  registry cache can upsert it without a refetch. */
-export interface RunnerConnectedEvent {
-  type: 'runner.connected'
-  runner: Runner
+/** A Bridge's connectivity, offerings, provisioning, or lifecycle changed.
+ *  Invalidation-only and tenant-scoped: clients refetch authorized canonical state
+ *  through `/bridges` (and dependent Layer-2 registries). */
+export interface BridgeChangedEvent {
+  type: 'bridge.changed'
+  bridgeId: string
+  tenantId?: string
 }
-/** A native runner disconnected. Its identity persists (marked offline) so a later
- *  reconnect re-binds; the UI shows it offline rather than dropping it. */
-export interface RunnerDisconnectedEvent {
-  type: 'runner.disconnected'
-  runnerId: string
-}
-/** An online runner re-advertised its capabilities (a grant added or revoked). */
-export interface RunnerCapabilitiesChangedEvent {
-  type: 'runner.capabilities.changed'
-  runner: Runner
-}
-/** A capability effect was projected into the server's record (D2) — from a
- *  relayed invoke or a synced outbox. Broadcast so every client's view of that
- *  runner's effect log converges without polling. */
-export interface RunnerEffectEvent {
-  type: 'runner.effect'
-  effect: CapabilityEffect
+/** A capability effect was projected into a Bridge's bounded journal.
+ *  Invalidation-only and tenant-scoped so raw targets/outputs never cross SSE. */
+export interface BridgeEffectEvent {
+  type: 'bridge.effect'
+  bridgeId: string
+  commandId: string
+  tenantId?: string
 }
 /** A resource's reservation ledger changed (D5) — a reservation was acquired,
  *  committed, released, or the capacity was set. Carries the resource id so a
@@ -537,10 +527,8 @@ export type ServerEvent =
   | SessionUpdatedEvent
   | SessionRemovedEvent
   | SessionContextsChangedEvent
-  | RunnerConnectedEvent
-  | RunnerDisconnectedEvent
-  | RunnerCapabilitiesChangedEvent
-  | RunnerEffectEvent
+  | BridgeChangedEvent
+  | BridgeEffectEvent
   | ReservationChangedEvent
   | RelayConnectedEvent
   | RelayDisconnectedEvent

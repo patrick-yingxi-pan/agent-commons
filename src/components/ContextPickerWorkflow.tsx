@@ -81,6 +81,7 @@ export function WorkflowBody({
   const addedRepoIds = repos.map((r) => r.id)
   const addedFolderIds = workspaces.flatMap(workspaceFolders).map((folder) => folder.id)
   const catalog = useContextCatalog(type === 'connector')
+  const savedContexts = useSavedContexts().data?.contexts ?? []
 
   if (type === 'folder') {
     return <FolderPicker maxRows={maxRows} onAdd={onAttach} onClose={onClose} addedIds={addedFolderIds} attachments={attachments} sessionId={sessionId} referenceCopiesEnabled={referenceCopiesEnabled} />
@@ -101,22 +102,38 @@ export function WorkflowBody({
     )
   }
   if (type === 'connector') {
+    const bridgedConnectors = savedContexts
+      .filter((c) => c.kind === 'connector' && c.bridge)
+      .map((c) => ({
+        id: c.id,
+        label: c.label,
+        kind: (c.connectorKind ?? 'connector') as 'github' | 'connector',
+        meta: `via ${c.bridge!.label}`,
+      }))
+    const connectorOptions = [...bridgedConnectors, ...(catalog.data?.connectors ?? [])]
     return (
       <>
         <ContextCatalogNotice query={catalog} />
-        {catalog.data?.connectors.length ? (
+        {connectorOptions.length ? (
           <ListPicker
             type="connector"
             maxRows={maxRows}
-            options={catalog.data.connectors}
-            developmentFixtures={catalog.data.developmentFixtures}
+            options={connectorOptions}
+            developmentFixtures={catalog.data?.developmentFixtures}
+            trailingAuthoritativeIds={bridgedConnectors.map((c) => c.id)}
             connectedLabel="Connected"
             browseLabel="Connect a new account…"
             browseTitle="Connect an account"
             location={['Connectors']}
             rowIcon={<Plug size={16} />}
             browseIcon={<Plug size={15} />}
-            rowMeta={(_c, connected) => (connected ? 'Ready to use' : 'Set up to connect')}
+            rowMeta={(c, connected) =>
+              'meta' in c && typeof c.meta === 'string' && c.meta
+                ? c.meta
+                : connected
+                  ? 'Ready to use'
+                  : 'Set up to connect'
+            }
             toContext={(c) => ({
               kind: 'connector',
               connector: { id: c.id, label: c.label, kind: c.kind ?? 'connector' },
@@ -165,6 +182,7 @@ function McpPicker({
 }) {
   const registry = useMcpConnections()
   const catalog = useContextCatalog()
+  const savedContexts = useSavedContexts().data?.contexts ?? []
   const external = (registry.data?.connections ?? [])
     .filter((connection) => connection.status === 'connected' && connection.execution === 'approval-required')
     .map((connection) => ({
@@ -173,8 +191,17 @@ function McpPicker({
       meta: `${connection.executableTools?.length ?? 0} tools · Approval required for every call`,
       external: true,
     }))
+  const bridgedMcp = savedContexts
+    .filter((c) => c.kind === 'mcp' && c.bridge)
+    .map((c) => ({
+      id: c.id,
+      label: c.label,
+      meta: c.detail,
+      external: true,
+    }))
   const options = [
     ...external,
+    ...bridgedMcp,
     ...(catalog.data?.mcp ?? []).map((option) => ({ ...option, external: false })),
   ]
   return (
@@ -186,6 +213,7 @@ function McpPicker({
         options={options}
         developmentFixtures={catalog.data?.developmentFixtures}
         authoritativeIds={external.map((connection) => connection.id)}
+        trailingAuthoritativeIds={bridgedMcp.map((c) => c.id)}
         connectedLabel="Available"
         browseLabel="Add an MCP server…"
         browseTitle="MCP Registry"
@@ -225,6 +253,7 @@ function ListPicker<T extends { id: string; label: string }>({
   options,
   developmentFixtures = false,
   authoritativeIds = [],
+  trailingAuthoritativeIds = [],
   connectedLabel,
   browseLabel,
   browseTitle,
@@ -242,8 +271,10 @@ function ListPicker<T extends { id: string; label: string }>({
   maxRows: number
   options: readonly T[]
   developmentFixtures?: boolean
-  /** Registry-owned ready rows do not depend on local recency to be reusable. */
+  /** Registry-owned ready rows prepended ahead of fixture recents. */
   authoritativeIds?: readonly string[]
+  /** Provisioned Bridge rows appended after active recents so top-4 MRU rows never shift. */
+  trailingAuthoritativeIds?: readonly string[]
   connectedLabel: string
   browseLabel: string
   browseTitle: string
@@ -274,7 +305,7 @@ function ListPicker<T extends { id: string; label: string }>({
     (useSavedContexts().data?.contexts ?? []).filter((c) => c.kind === type).map((c) => [c.id, c.status]),
   )
   const byId = new Map(options.map((o) => [o.id, o]))
-  const availableIds = [...new Set([...authoritativeIds, ...recentIds])]
+  const availableIds = [...new Set([...authoritativeIds, ...recentIds, ...trailingAuthoritativeIds])]
   const connected = availableIds.map((id) => byId.get(id)).filter(Boolean) as T[]
   const rest = options.filter((o) => !availableIds.includes(o.id))
 
@@ -341,10 +372,10 @@ function ListPicker<T extends { id: string; label: string }>({
 const SOURCE_ICON: Record<FsSource['kind'], typeof Cloud> = {
   'ui-host': Laptop,
   cloud: Cloud,
-  runner: Server,
+  bridge: Server,
 }
 
-/** The source switcher — This computer · Cloud storage · each runner. */
+/** The source switcher — This computer · Cloud storage · each provisioned Bridge. */
 function SourceSwitcher({
   sources,
   active,

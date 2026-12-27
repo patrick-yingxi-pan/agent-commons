@@ -8,28 +8,32 @@
  *     desktop). Picked previews persist through the conversation workspace;
  *     bounded local text can be model input. The catalog/content endpoints below
  *     do NOT gain filesystem authority over this source.
- *   • `runner`   — a connected native runner's host, reached through the broker
- *     (`fs.list` / `fs.read`, with a broker bytes route proxying the runner).
+ *   • `bridge`   — a connected Bridge's host, reached through the broker
+ *     (`fs.list` / `fs.read`, with a broker bytes route proxying the Bridge).
  *   • `cloud`    — the web backend's own storage, served from a root on its disk.
  *
  *  Framework- and Node-free (imported verbatim by both the UI and the server);
  *  see docs/capability-broker-architecture.md for the source model. */
 import type { Artifact, ArtifactKind } from './entities.ts'
+import type { BridgeProvenance } from './bridges.ts'
 
 /** Which of the three filesystem sources an entry / attachment came from. */
-export type FsSourceKind = 'ui-host' | 'runner' | 'cloud'
+export type FsSourceKind = 'ui-host' | 'bridge' | 'cloud'
 
 /** A filesystem source the picker can browse. `id` is the addressing handle the
  *  catalog/content endpoints take (`?source=<id>`): `'ui-host'`, `'cloud'`, or
- *  `'runner:<runnerId>'`. `runnerId` is set only for `kind: 'runner'`. */
+ *  `'bridge:<bridgeId>'` / `'bridge:<bridgeId>:<offeringId>'`. `bridgeId` is set
+ *  only for `kind: 'bridge'`. */
 export interface FsSource {
   id: string
   kind: FsSourceKind
   /** Human label for the source switcher ("This computer", "Cloud storage",
-   *  the runner's label). */
+   *  the Bridge's label). */
   label: string
-  /** The runner this source maps to (present iff `kind === 'runner'`). */
-  runnerId?: string
+  /** The Bridge this source maps to (present iff `kind === 'bridge'`). */
+  bridgeId?: string
+  /** Optional serve-time provenance linking back to the provisioning Bridge. */
+  bridge?: BridgeProvenance
 }
 
 /** A file in a source's catalog. `id` is the source-relative path (url-safe), the
@@ -100,8 +104,8 @@ export interface FsFileContent {
  *  `ui-host` entries are client-side and session-only, so they don't get persisted here.
  *
  *  Invariant: a source id never contains `::`. The fixed sources (`cloud`, `ui-host`)
- *  don't, and a `runner:<id>` source id is `::`-free because runner ids are validated
- *  to a safe slug at registration (server `POST /runners`). That lets `parseFsRecentKey`
+ *  don't, and a `bridge:<id>` source id is `::`-free because bridge ids are validated
+ *  to a safe slug at registration (server `POST /bridges`). That lets `parseFsRecentKey`
  *  split on the *first* `::` and keep any `::` in the entry path intact. */
 export function fsRecentKey(sourceId: string, entryId: string): string {
   return `${sourceId}::${entryId}`

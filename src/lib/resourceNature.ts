@@ -25,6 +25,7 @@ export const ACCOUNT_RESOURCE_NATURE = {
   context: 'atomic',
   discussion: 'atomic',
   model: 'atomic',
+  bridge: 'atomic',
   agent: 'atomic',
 } as const
 

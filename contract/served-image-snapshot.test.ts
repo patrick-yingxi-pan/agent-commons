@@ -62,22 +62,22 @@ test('binds a served snapshot to a source-qualified attachment and refuses compe
   assert.equal(attachmentInput.isAttachmentInput(servedAttachment()), true)
   const invalid = [
     servedAttachment({ id: fsRecentKey('cloud', 'photos/other.jpg') }),
-    servedAttachment({ source: { id: 'runner:elsewhere', kind: 'runner', label: 'Runner' } }),
-    servedAttachment({ source: { ...servedAttachment().source, kind: 'runner' } }),
+    servedAttachment({ source: { id: 'bridge:elsewhere', kind: 'bridge', label: 'Bridge' } }),
+    servedAttachment({ source: { ...servedAttachment().source, kind: 'bridge' } }),
     servedAttachment({ kind: 'file', label: 'notes.txt', id: fsRecentKey('cloud', 'docs/notes.txt'), imageSnapshot: { ...snapshot, path: 'docs/notes.txt' } }),
     servedAttachment({ image: snapshot.image }),
     servedAttachment({ textSnapshot: { version: 1 } }),
     servedAttachment({ previewText: 'not the captured image' }),
     servedAttachment({ documentImport: { format: 'pdf', status: 'ready' } }),
     servedAttachment({ previewUrl: 'blob:https://example.test/image' }),
-    servedAttachment({ imageSnapshot: { ...snapshot, sourceId: 'runner:elsewhere' } }),
+    servedAttachment({ imageSnapshot: { ...snapshot, sourceId: 'bridge:elsewhere' } }),
     servedAttachment({ imageSnapshot: { ...snapshot, path: 'photos/other.jpg' } }),
   ]
   for (const value of invalid) assert.equal(attachmentInput.isAttachmentInput(value), false)
 
-  for (const sourceId of ['cloud', 'runner:runner_7']) {
+  for (const sourceId of ['cloud', 'bridge:bridge_7']) {
     const path = 'photos/capture.svg'
-    const source = { id: sourceId, kind: sourceId === 'cloud' ? 'cloud' : 'runner', label: sourceId }
+    const source = { id: sourceId, kind: sourceId === 'cloud' ? 'cloud' : 'bridge', label: sourceId }
     assert.equal(attachmentInput.isAttachmentInput({
       ...servedAttachment(),
       id: fsRecentKey(sourceId, path),

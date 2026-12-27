@@ -73,6 +73,8 @@ export interface PaneSeed {
   artifactMatch?: string
   /** A model provider's canonical detail page (UI-19/UI-33). */
   providerId?: string
+  /** A Layer-1 Bridge's canonical detail page (`/bridges/:id`). */
+  bridgeId?: string
 }
 
 /** The ONE list of detail-id keys a pane location carries — every mapping that
@@ -80,7 +82,7 @@ export interface PaneSeed {
  *  its canonical NavLocation, a page's focus state → its reported seed) walks
  *  THIS list, so adding a detail kind is a one-line change here instead of a
  *  hunt across three hand-copied field lists. */
-export const PANE_SEED_KEYS = ['collectionSectionId', 'projectSectionId', 'projectId', 'scheduleSectionId', 'scheduleId', 'ownerSectionId', 'ownerName', 'workItemId', 'contributionId', 'agentId', 'promptId', 'toolId', 'agentRequestId', 'contextId', 'adminUserId', 'partnerApplication', 'discussionId', 'artifactId', 'artifactRevision', 'artifactMatch', 'providerId'] as const
+export const PANE_SEED_KEYS = ['collectionSectionId', 'projectSectionId', 'projectId', 'scheduleSectionId', 'scheduleId', 'ownerSectionId', 'ownerName', 'workItemId', 'contributionId', 'agentId', 'promptId', 'toolId', 'agentRequestId', 'contextId', 'adminUserId', 'partnerApplication', 'discussionId', 'artifactId', 'artifactRevision', 'artifactMatch', 'providerId', 'bridgeId'] as const
 type SeedKey = (typeof PANE_SEED_KEYS)[number]
 // Compile-time lock: the key list and PaneSeed stay in lock-step — adding a
 // detail id to one without the other fails typecheck here.
@@ -157,6 +159,7 @@ export function seedFor(section: SectionId, id?: string, subId?: string): PaneSe
     }
   }
   if (section === 'models') return { providerId: id }
+  if (section === 'bridges') return { bridgeId: id }
   return null
 }
 

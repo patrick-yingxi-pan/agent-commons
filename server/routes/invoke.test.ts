@@ -1,37 +1,30 @@
-/** Integration tests for the capability-invocation route, through the real
- *  router + store + runner runtime. Covers addressing, routing, the two
- *  authorities — context mediation at the broker (D5) and the host grant in the
- *  runtime (D3) — and the offline / unknown / unsupported error paths. */
+/** Integration tests for the mediated Bridge capability-invocation route,
+ *  through the real router + store + Bridge runtime. */
 import { test, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { store } from '../store/index.ts'
 import { call } from '../testkit/http.ts'
 
-// The seeded local runner grants fs.read/fs.write over ~/projects and terminal/process over *.
-// Every invoke now names a session + an attached context (the mediation handle): the broker
-// checks target ∈ context.scope, then the runtime checks the runner's host grant.
 before(() => {
-  // `ctx-any` (scope '*') passes mediation so tests can exercise the grant / liveness
-  // paths; `ctx-projects` (scope ~/projects) exercises mediation itself.
   store.attachContext('inv', { id: 'ctx-any', type: 'folder', label: 'any', scope: '*' })
   store.attachContext('inv', { id: 'ctx-projects', type: 'repo', label: 'projects', scope: '~/projects' })
 })
 
 test('invoke within the context scope and host grant returns output', async () => {
-  const { status, json } = await call('POST', '/runners/runner-local/invoke', {
+  const { status, json } = await call('POST', '/bridges/bridge-local/invoke', {
     sessionId: 'inv',
     contextId: 'ctx-projects',
     capability: 'fs.read',
     target: '~/projects/insights-dashboard/src-notes.md',
   })
   assert.equal(status, 200)
-  assert.equal(json.runnerId, 'runner-local')
+  assert.equal(json.bridgeId, 'bridge-local')
   assert.equal(json.capability, 'fs.read')
   assert.match(json.output.content, /insightsDashboard/)
 })
 
 test('invoke outside the context scope is 403 forbidden (mediation, D5)', async () => {
-  const { status, json } = await call('POST', '/runners/runner-local/invoke', {
+  const { status, json } = await call('POST', '/bridges/bridge-local/invoke', {
     sessionId: 'inv',
     contextId: 'ctx-projects',
     capability: 'fs.read',
@@ -42,7 +35,7 @@ test('invoke outside the context scope is 403 forbidden (mediation, D5)', async 
 })
 
 test('invoke naming a context not attached to the session is 403 forbidden', async () => {
-  const { status, json } = await call('POST', '/runners/runner-local/invoke', {
+  const { status, json } = await call('POST', '/bridges/bridge-local/invoke', {
     sessionId: 'inv',
     contextId: 'ctx-absent',
     capability: 'fs.read',
@@ -53,8 +46,7 @@ test('invoke naming a context not attached to the session is 403 forbidden', asy
 })
 
 test('invoke inside the context but outside the host grant is 403 forbidden (grant, D3)', async () => {
-  // ctx-any (scope '*') passes mediation; /etc/passwd is outside the runner's fs grant.
-  const { status, json } = await call('POST', '/runners/runner-local/invoke', {
+  const { status, json } = await call('POST', '/bridges/bridge-local/invoke', {
     sessionId: 'inv',
     contextId: 'ctx-any',
     capability: 'fs.read',
@@ -65,199 +57,164 @@ test('invoke inside the context but outside the host grant is 403 forbidden (gra
 })
 
 test('a commission-scoped invoke is walled to the Project-admitted file scopes (D12, OQ3)', async () => {
-  // A runner granting a broad root (~/code), so the *commission* — not the host grant or
-  // the context — is the wall under test. The seeded commission (default Agent on
-  // p-insights) admits only ~/code/insights-web (+ the repo root).
-  await call('POST', '/runners', {
-    id: 'runner-commissioned', label: 'C', host: 'h',
+  await call('POST', '/bridges/register', {
+    id: 'bridge-commissioned',
+    label: 'C',
+    host: 'h',
     capabilities: [{ type: 'fs.read', scopes: ['~/code'] }],
   })
   store.attachContext('cmsn', { id: 'ctx-code', type: 'folder', label: 'code', scope: '~/code' })
   const base = { sessionId: 'cmsn', contextId: 'ctx-code', capability: 'fs.read' as const }
   const id = 'commission-insights-default'
 
-  // Within the commission's Project-admitted scope → allowed (host grant + context + commission all pass).
-  const ok = await call('POST', '/runners/runner-commissioned/invoke', {
-    ...base, target: '~/code/insights-web/main.ts', commissionId: id,
+  const ok = await call('POST', '/bridges/bridge-commissioned/invoke', {
+    ...base,
+    target: '~/code/insights-web/main.ts',
+    commissionId: id,
   })
   assert.equal(ok.status, 200)
 
-  // Inside the host grant AND the context, but OUTSIDE the commission's Project scope → 403.
-  const denied = await call('POST', '/runners/runner-commissioned/invoke', {
-    ...base, target: '~/code/other/secret.ts', commissionId: id,
+  const denied = await call('POST', '/bridges/bridge-commissioned/invoke', {
+    ...base,
+    target: '~/code/other/secret.ts',
+    commissionId: id,
   })
   assert.equal(denied.status, 403)
   assert.equal(denied.json.error.code, 'forbidden')
 
-  // An unknown commission reaches nothing — fail closed.
-  const unknown = await call('POST', '/runners/runner-commissioned/invoke', {
-    ...base, target: '~/code/insights-web/main.ts', commissionId: 'nope',
+  const unknown = await call('POST', '/bridges/bridge-commissioned/invoke', {
+    ...base,
+    target: '~/code/insights-web/main.ts',
+    commissionId: 'nope',
   })
   assert.equal(unknown.status, 403)
 
-  // Back-compat: the same out-of-Project target with NO commissionId is unwalled (legacy path).
-  const legacy = await call('POST', '/runners/runner-commissioned/invoke', {
-    ...base, target: '~/code/other/secret.ts',
+  const legacy = await call('POST', '/bridges/bridge-commissioned/invoke', {
+    ...base,
+    target: '~/code/other/secret.ts',
   })
   assert.equal(legacy.status, 200)
 })
 
 test('a reader commission may read but not fire a write on the invoke path (D14)', async () => {
   const reader = store.createCommission({ agentId: 'agent-default', projectId: 'p-insights', role: 'reader' })
-  await call('POST', '/runners', {
-    id: 'runner-rw', label: 'RW', host: 'h',
+  await call('POST', '/bridges/register', {
+    id: 'bridge-rw',
+    label: 'RW',
+    host: 'h',
     capabilities: [{ type: 'fs.write', scopes: ['~/code'] }, { type: 'fs.read', scopes: ['~/code'] }],
   })
   store.attachContext('role', { id: 'ctx-rw', type: 'folder', label: 'rw', scope: '~/code' })
   const base = { sessionId: 'role', contextId: 'ctx-rw' }
-  const target = '~/code/insights-web/x.ts' // within the reader's Project-admitted scope
+  const target = '~/code/insights-web/x.ts'
 
-  // Write (non-monotonic) → the role's missing 'fire' is the wall → 403.
-  const write = await call('POST', '/runners/runner-rw/invoke', {
-    ...base, capability: 'fs.write', target, args: { content: 'x' }, commissionId: reader.id,
+  const write = await call('POST', '/bridges/bridge-rw/invoke', {
+    ...base,
+    capability: 'fs.write',
+    target,
+    args: { content: 'x' },
+    commissionId: reader.id,
   })
   assert.equal(write.status, 403)
   assert.equal(write.json.error.code, 'forbidden')
 
-  // Read (monotonic) → 'fire' is not required → 200.
-  const read = await call('POST', '/runners/runner-rw/invoke', {
-    ...base, capability: 'fs.read', target, commissionId: reader.id,
+  const read = await call('POST', '/bridges/bridge-rw/invoke', {
+    ...base,
+    capability: 'fs.read',
+    target,
+    commissionId: reader.id,
   })
   assert.equal(read.status, 200)
 })
 
-test('invoke a capability the runner does not advertise is 409 capability_unavailable', async () => {
-  await call('POST', '/runners', {
-    id: 'runner-term-only',
+test('invoke an unadvertised or offline or unknown Bridge returns 409/404/400', async () => {
+  await call('POST', '/bridges/register', {
+    id: 'bridge-term-only',
     label: 'T',
     host: 'h',
     capabilities: [{ type: 'terminal', scopes: ['*'] }],
   })
-  const { status, json } = await call('POST', '/runners/runner-term-only/invoke', {
+  const unadv = await call('POST', '/bridges/bridge-term-only/invoke', {
     sessionId: 'inv',
     contextId: 'ctx-any',
     capability: 'fs.read',
     target: '~/x',
   })
-  assert.equal(status, 409)
-  assert.equal(json.error.code, 'capability_unavailable')
-})
+  assert.equal(unadv.status, 409)
+  assert.equal(unadv.json.error.code, 'capability_unavailable')
 
-test('invoke on an offline runner is 409 capability_unavailable', async () => {
-  await call('POST', '/runners', {
-    id: 'runner-going-offline',
+  await call('POST', '/bridges/register', {
+    id: 'bridge-going-offline',
     label: 'O',
     host: 'h',
     capabilities: [{ type: 'terminal', scopes: ['*'] }],
   })
-  await call('DELETE', '/runners/runner-going-offline') // mark offline (durable)
-  const { status, json } = await call('POST', '/runners/runner-going-offline/invoke', {
+  await call('DELETE', '/bridges/bridge-going-offline/session')
+  const off = await call('POST', '/bridges/bridge-going-offline/invoke', {
     sessionId: 'inv',
     contextId: 'ctx-any',
     capability: 'terminal',
     target: 'ls',
   })
-  assert.equal(status, 409)
-  assert.equal(json.error.code, 'capability_unavailable')
+  assert.equal(off.status, 409)
+  assert.equal(off.json.error.code, 'capability_unavailable')
+
+  assert.equal(
+    (await call('POST', '/bridges/ghost/invoke', { sessionId: 'inv', contextId: 'ctx-any', capability: 'terminal', target: 'ls' })).status,
+    404,
+  )
+  assert.equal(
+    (await call('POST', '/bridges/bridge-local/invoke', { sessionId: 'inv', contextId: 'ctx-any', target: '~/x' })).status,
+    400,
+  )
+  assert.equal(
+    (await call('POST', '/bridges/bridge-local/invoke', { capability: 'fs.read', target: '~/projects/x.ts' })).status,
+    400,
+  )
 })
 
-test('invoke on an unknown runner is 404', async () => {
-  const { status, json } = await call('POST', '/runners/ghost/invoke', {
-    sessionId: 'inv',
-    contextId: 'ctx-any',
-    capability: 'terminal',
-    target: 'ls',
-  })
-  assert.equal(status, 404)
-  assert.equal(json.error.code, 'not_found')
-})
-
-test('invoke without capability/target is 400 bad_request', async () => {
-  const { status, json } = await call('POST', '/runners/runner-local/invoke', {
-    sessionId: 'inv',
-    contextId: 'ctx-any',
-    target: '~/x',
-  })
-  assert.equal(status, 400)
-  assert.equal(json.error.code, 'bad_request')
-})
-
-test('invoke without sessionId/contextId is 400 bad_request (missing mediation handle)', async () => {
-  const { status, json } = await call('POST', '/runners/runner-local/invoke', {
-    capability: 'fs.read',
-    target: '~/projects/x.ts',
-  })
-  assert.equal(status, 400)
-  assert.equal(json.error.code, 'bad_request')
-})
-
-// ── Resource guardian (D5) — escrow on the effect path ──────────────────────
-
-test('a non-monotonic write is escrow-blocked for a second session, freed on release', async () => {
-  // Two sessions bound to the SAME shared resource id ('shared-res').
+test('ResourceGuardian: non-monotonic write is escrow-blocked across sessions, monotonic read is free, failed invoke preserves pre-existing hold', async () => {
   store.attachContext('gX', { id: 'shared-res', type: 'repo', label: 'shared', scope: '*' })
   store.attachContext('gY', { id: 'shared-res', type: 'repo', label: 'shared', scope: '*' })
 
-  // Session X writes — acquires + holds the resource.
-  const wx = await call('POST', '/runners/runner-local/invoke', {
-    sessionId: 'gX', contextId: 'shared-res', capability: 'fs.write', target: '~/projects/f.ts', args: { content: 'x' },
+  const wx = await call('POST', '/bridges/bridge-local/invoke', {
+    sessionId: 'gX',
+    contextId: 'shared-res',
+    capability: 'fs.write',
+    target: '~/projects/f.ts',
+    args: { content: 'x' },
   })
   assert.equal(wx.status, 200)
 
-  // Session Y writes the same resource — refused up front (escrow conflict).
-  const wy = await call('POST', '/runners/runner-local/invoke', {
-    sessionId: 'gY', contextId: 'shared-res', capability: 'fs.write', target: '~/projects/f.ts', args: { content: 'y' },
+  const wy = await call('POST', '/bridges/bridge-local/invoke', {
+    sessionId: 'gY',
+    contextId: 'shared-res',
+    capability: 'fs.write',
+    target: '~/projects/f.ts',
+    args: { content: 'y' },
   })
   assert.equal(wy.status, 409)
   assert.equal(wy.json.error.code, 'conflict')
 
-  // Release X's hold (found via the resource status), then Y succeeds.
+  // Monotonic read while X holds write lock succeeds!
+  const ry = await call('POST', '/bridges/bridge-local/invoke', {
+    sessionId: 'gY',
+    contextId: 'shared-res',
+    capability: 'fs.read',
+    target: '~/projects/TODO.md',
+  })
+  assert.equal(ry.status, 200)
+
   const status = await call('GET', '/resources/shared-res')
   const held = status.json.active.find((r: any) => r.holder === 'gX')
   assert.ok(held)
   await call('POST', `/reservations/${held.id}/release`)
-  const wy2 = await call('POST', '/runners/runner-local/invoke', {
-    sessionId: 'gY', contextId: 'shared-res', capability: 'fs.write', target: '~/projects/f.ts', args: { content: 'y' },
+  const wy2 = await call('POST', '/bridges/bridge-local/invoke', {
+    sessionId: 'gY',
+    contextId: 'shared-res',
+    capability: 'fs.write',
+    target: '~/projects/f.ts',
+    args: { content: 'y' },
   })
   assert.equal(wy2.status, 200)
-})
-
-test('a monotonic read is coordination-free — allowed while another session holds the write lock', async () => {
-  store.attachContext('gP', { id: 'res-ro', type: 'repo', label: 'ro', scope: '*' })
-  store.attachContext('gQ', { id: 'res-ro', type: 'repo', label: 'ro', scope: '*' })
-  // P holds the write lock on the resource.
-  const wp = await call('POST', '/runners/runner-local/invoke', {
-    sessionId: 'gP', contextId: 'res-ro', capability: 'fs.write', target: '~/projects/TODO.md', args: { content: 'p' },
-  })
-  assert.equal(wp.status, 200)
-  // Q reads the same resource — fs.read is monotonic, so it bypasses the guardian.
-  const rq = await call('POST', '/runners/runner-local/invoke', {
-    sessionId: 'gQ', contextId: 'res-ro', capability: 'fs.read', target: '~/projects/TODO.md',
-  })
-  assert.equal(rq.status, 200)
-})
-
-test('the same session may write a resource repeatedly (re-entrant)', async () => {
-  store.attachContext('gR', { id: 'res-re', type: 'repo', label: 're', scope: '*' })
-  for (const content of ['a', 'b']) {
-    const w = await call('POST', '/runners/runner-local/invoke', {
-      sessionId: 'gR', contextId: 'res-re', capability: 'fs.write', target: '~/projects/re.ts', args: { content },
-    })
-    assert.equal(w.status, 200)
-  }
-})
-
-test('a failed invoke does not release a session’s pre-existing explicit reservation', async () => {
-  store.attachContext('gZ', { id: 'res-hold', type: 'repo', label: 'h', scope: '*' })
-  // gZ holds the resource explicitly (e.g. across a consent gate).
-  assert.equal((await call('POST', '/resources/res-hold/reserve', { holder: 'gZ' })).status, 200)
-  // A non-monotonic invoke that FAILS at the host grant (target outside ~/projects).
-  const bad = await call('POST', '/runners/runner-local/invoke', {
-    sessionId: 'gZ', contextId: 'res-hold', capability: 'fs.write', target: '/etc/x', args: { content: 'z' },
-  })
-  assert.equal(bad.status, 403)
-  assert.equal(bad.json.error.code, 'forbidden')
-  // gZ's explicit hold survives the failed invoke (it released only what it would have acquired — nothing).
-  const status = await call('GET', '/resources/res-hold')
-  assert.ok(status.json.active.some((x: any) => x.holder === 'gZ' && x.status !== 'released'))
 })

@@ -9,8 +9,8 @@ test('folder recents derive identity from explicit folder records with no artifa
 })
 
 test('folder recents preserve legacy artifact identity and skip session-only UI-host folders', () => {
-  const legacy = { kind: 'folder', label: 'legacy', artifacts: [{ id: 'a', name: 'a', kind: 'doc', meta: '', source: { id: 'runner:one::legacy', label: 'legacy/' } }], source: { id: 'runner:one', kind: 'runner', label: 'Runner' } } as AddedContext
+  const legacy = { kind: 'folder', label: 'legacy', artifacts: [{ id: 'a', name: 'a', kind: 'doc', meta: '', source: { id: 'bridge:one::legacy', label: 'legacy/' } }], source: { id: 'bridge:one', kind: 'bridge', label: 'Bridge' } } as AddedContext
   const local = { kind: 'folder', label: 'local', folder: { id: 'ui-host::local', label: 'local/' }, artifacts: [], source: { id: 'ui-host', kind: 'ui-host', label: 'This computer' } } as AddedContext
-  assert.equal(folderRecentId(legacy as Extract<AddedContext, { kind: 'folder' }>), 'runner:one::legacy')
+  assert.equal(folderRecentId(legacy as Extract<AddedContext, { kind: 'folder' }>), 'bridge:one::legacy')
   assert.equal(folderRecentId(local as Extract<AddedContext, { kind: 'folder' }>), undefined)
 })

@@ -15,7 +15,7 @@ import { ROOT, read } from '../../tests/helpers/source.ts'
 const GAUGE_BUTTON = /h-7 items-center gap-1 rounded-lg px-1\.5/
 const POPOVER_SHELL = /absolute bottom-full right-0 z-20/
 
-const GAUGES = ['src/components/HostsControl.tsx', 'src/components/ProvidersControl.tsx']
+const GAUGES = ['src/components/BridgesControl.tsx', 'src/components/ProvidersControl.tsx']
 
 test('GaugePopover owns the shared ambient-gauge chrome', () => {
   const src = read(join(ROOT, 'src', 'components', 'GaugePopover.tsx'))

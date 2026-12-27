@@ -113,6 +113,7 @@ test('every kind the rail LISTS is addressable — a rail child is a place (UI-1
     projects: 'projectId',
     artifacts: 'artifactId',
     contexts: 'contextId',
+    bridges: 'bridgeId',
     models: 'providerId',
     scheduled: 'scheduleId',
     discussions: 'discussionId',

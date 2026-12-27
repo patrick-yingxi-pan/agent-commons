@@ -19,7 +19,7 @@ test('local access is explicit and missing or failed discovery cannot substitute
     for (const data of [undefined, [], [cloud]]) {
       const query = { status, data, error: undefined }
       assert.equal(selectedFsSource(query, 'ui-host', local), local)
-      assert.equal(selectedFsSource(query, 'runner:gone', local), undefined)
+      assert.equal(selectedFsSource(query, 'bridge:gone', local), undefined)
       assert.equal(selectedFsSource(query, 'cloud', local), status === 'success' && data?.length ? cloud : undefined)
     }
   }

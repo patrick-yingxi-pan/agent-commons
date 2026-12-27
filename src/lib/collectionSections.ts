@@ -1,4 +1,4 @@
-import type { ArtifactItem, ModelProvider, Project, SavedContext, SavedContextKind, SectionId } from '../types.ts'
+import type { ArtifactItem, Bridge, ModelProvider, Project, SavedContext, SavedContextKind, SectionId } from '../types.ts'
 import type { LocalFolderConnection } from '../../contract/localFolderCapture.ts'
 import type { LocalGitConnection } from '../../contract/localGitCapture.ts'
 import type { SectionFilterValue } from './sectionFilter.ts'
@@ -12,7 +12,7 @@ export type CollectionSection<T> = {
   items: T[]
 }
 
-export const COLLECTION_SECTION_HOSTS = ['artifacts', 'contexts', 'models'] as const satisfies readonly SectionId[]
+export const COLLECTION_SECTION_HOSTS = ['artifacts', 'contexts', 'models', 'bridges'] as const satisfies readonly SectionId[]
 export type CollectionSectionHost = (typeof COLLECTION_SECTION_HOSTS)[number]
 
 export function isCollectionSectionHost(section: SectionId): section is CollectionSectionHost {
@@ -47,6 +47,7 @@ export function localGitCollectionSection(rows: readonly LocalGitConnection[], f
   return { ...LOCAL_GIT_SECTION, items: [...selected].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)).map(row => ({ ...row, kind: 'local-git', label: row.name })) }
 }
 export const PROVIDERS_SECTION = { id: 'providers', label: 'Providers' } as const
+export const BRIDGES_SECTION = { id: 'bridges', label: 'Connected bridges' } as const
 export const UNFILED_ARTIFACT_SECTION = { id: '__unfiled', label: 'Unfiled' } as const
 export const ARTIFACT_TRASH_SECTION = { id: '__trash', label: 'Trash' } as const
 
@@ -86,6 +87,10 @@ export function modelCollectionSections(providers: readonly ModelProvider[]): Co
   return [{ ...PROVIDERS_SECTION, items: [...providers] }]
 }
 
+export function bridgeCollectionSections(bridges: readonly Bridge[]): CollectionSection<Bridge>[] {
+  return [{ ...BRIDGES_SECTION, items: [...bridges] }]
+}
+
 /** Back-button copy for an intermediate collection section. Artifact section
  * ids are project ids, so their live names come from the same project registry
  * the gallery and rail read; fixed sections come from the registry above. */
@@ -102,5 +107,6 @@ export function collectionSectionLabel(
       ? ACCOUNT_MCP_SECTION.label
       : CONTEXT_COLLECTION_SECTIONS.find((section) => section.id === id)?.label
   if (host === 'models') return id === PROVIDERS_SECTION.id ? PROVIDERS_SECTION.label : undefined
+  if (host === 'bridges') return id === BRIDGES_SECTION.id ? BRIDGES_SECTION.label : undefined
   return undefined
 }

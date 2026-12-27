@@ -8,6 +8,7 @@ import { getDecision, setDecision } from '../lib/prefs'
 import { SOFT_BUTTON_CLASS } from '../lib/button'
 import { CheckSquare } from './Checkbox'
 import { useRecentIds } from '../lib/recents'
+import { useSavedContexts } from '../api/hooks.ts'
 import { useContextCatalog } from '../api/contextCatalog.ts'
 import { ContextCatalogNotice } from './ContextCatalogNotice.tsx'
 import { DeferredContextBrowseDialog as BrowseDialog } from './DeferredContextBrowseDialog.tsx'
@@ -163,12 +164,32 @@ export function RepoPicker({
 
   const recentIds = useRecentIds('repo')
   const catalog = useContextCatalog()
-  const options = catalog.data?.repos ?? []
+  const bridgedRepos: RepoOption[] = (useSavedContexts().data?.contexts ?? [])
+    .filter((c) => c.kind === 'repo' && c.bridge)
+    .map((c) => {
+      const parts = c.detail.split('·').map((s) => s.trim())
+      const pathPart = parts[0] || `~/${c.label}`
+      const branchPart = parts[1] || 'main'
+      return {
+        id: c.id,
+        origin: 'local' as const,
+        path: pathPart.endsWith(`/${c.label}`) ? pathPart : `${pathPart.replace(/\/+$/, '')}/${c.label}`,
+        branch: branchPart,
+        meta: `via ${c.bridge!.label}`,
+        files: [],
+        diff: [],
+        terminal: [],
+      }
+    })
+  const options = [...bridgedRepos, ...(catalog.data?.repos ?? [])]
   const byId = new Map(options.map((o) => [o.id, o]))
-  const recent = recentIds.map((id) => byId.get(id)).filter(Boolean) as RepoOption[]
+  const recentOptionIds = [...new Set([...recentIds, ...bridgedRepos.map((o) => o.id)])]
+  const recent = recentOptionIds
+    .map((id) => byId.get(id))
+    .filter((o): o is RepoOption => Boolean(o))
   // Browse lists what's neither recent nor already attached — so re-selecting an
   // attached repo can't re-fire its attach (and re-attach the GitHub connector).
-  const rest = options.filter((o) => !recentIds.includes(o.id) && !isAdded(o))
+  const rest = options.filter((o) => !recentOptionIds.includes(o.id) && !isAdded(o))
 
   // Attach without closing and return to the list (clears any prompt). The
   // attach funnel promotes the repo into Recent (mapping it back by path/remote),

@@ -24,6 +24,7 @@ const HIT_ICON: Record<SearchHitType, LucideIcon> = {
   prompt: FileText,
   model: SECTION_META.models.Icon,
   context: SECTION_META.contexts.Icon,
+  bridge: SECTION_META.bridges.Icon,
   owner: Globe,
   sharedProject: SECTION_META.projects.Icon,
   publishedAgent: SECTION_META.agents.Icon,

@@ -114,6 +114,7 @@ export function pathForView(loc: NavLocation, subview: string | null): string {
     return subId ? `${base}/${subId}` : revision === undefined ? base : `${base}/history/${revision}`
   }
   if (loc.providerId) return `/models/${encodeURIComponent(loc.providerId)}`
+  if (loc.bridgeId) return `/bridges/${encodeURIComponent(loc.bridgeId)}`
   if (loc.adminUserId) return `/admin/users/${encodeURIComponent(loc.adminUserId)}`
   if (loc.partnerApplication) {
     const [env, id] = loc.partnerApplication.split('/')
@@ -231,5 +232,6 @@ export function viewForPath(pathname: string): RoutedView | null {
   if (section === 'discussions') return { loc: { ...base, discussionId: second }, subview: null }
   if (section === 'artifacts') return { loc: { ...base, artifactId: second }, subview: null }
   if (section === 'models') return { loc: { ...base, providerId: second }, subview: null }
+  if (section === 'bridges') return { loc: { ...base, bridgeId: second }, subview: null }
   return null
 }

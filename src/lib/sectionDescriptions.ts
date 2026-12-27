@@ -8,6 +8,7 @@ export const SECTION_DESCRIPTIONS: Record<SectionId, string> = {
   projects: 'Group related work and the context it shares.',
   artifacts: 'Every document, deck, sheet, and image you’ve made.',
   contexts: 'Accounts, servers, and repos you’ve set up once and reuse across sessions.',
+  bridges: 'Edge hosts and private network links that connect machines and provision models, contexts, and files.',
   models: 'The models your sessions run on — built-in models, endpoints you register, and your own delegated sessions.',
   agents: 'Worker agents, the prompts they start from, and where they’re commissioned.',
   scheduled: 'Recurring workflows your agents run on a cadence.',

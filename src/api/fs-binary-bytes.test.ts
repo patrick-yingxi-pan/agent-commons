@@ -11,10 +11,10 @@ test('binary file bytes use an explicit uncached, redirect-refusing source read 
     calls.push([url, options])
     return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-length': '3' } })
   })
-  for (let i = 0; i < 2; i++) assert.deepEqual(await readFsBinaryBytes('runner:one', 'docs/a & b.pdf', 8), new Uint8Array([1, 2, 3]))
+  for (let i = 0; i < 2; i++) assert.deepEqual(await readFsBinaryBytes('bridge:one', 'docs/a & b.pdf', 8), new Uint8Array([1, 2, 3]))
   assert.equal(calls.length, 2)
   for (const [url, options] of calls) {
-    assert.ok(String(url).endsWith('/fs/content?source=runner%3Aone&path=docs%2Fa%20%26%20b.pdf'))
+    assert.ok(String(url).endsWith('/fs/content?source=bridge%3Aone&path=docs%2Fa%20%26%20b.pdf'))
     assert.equal(options.cache, 'no-store')
     assert.equal(options.redirect, 'error')
     assert.equal(options.signal.aborted, true, 'reader releases network lifetime on completion')

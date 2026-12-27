@@ -4,12 +4,18 @@ import { join } from 'node:path'
 import { read, ROOT, stripComments } from '../../tests/helpers/source.ts'
 
 test('system-prompt definitions use one bounded sparse held-draft recovery path', () => {
-  const section = stripComments(read(join(ROOT, 'src', 'components', 'SectionView.tsx')))
+  const section = stripComments(
+    read(join(ROOT, 'src', 'components', 'SectionView.tsx')) +
+      '\n' +
+      read(join(ROOT, 'src', 'components', 'A2aCardDialog.tsx')) +
+      '\n' +
+      read(join(ROOT, 'src', 'components', 'AppearanceCard.tsx')),
+  )
   const form = stripComments(read(join(ROOT, 'src', 'components', 'FormDialog.tsx')))
   const commands = stripComments(read(join(ROOT, 'src', 'api', 'commands.ts')))
   const controller = stripComments(read(join(ROOT, 'src', 'controller', 'systemPromptDefinitionMutations.ts')))
 
-  assert.match(section, /import \{[\s\S]*?updateSystemPromptDefinition[\s\S]*?\} from '\.\.\/controller\/systemPromptDefinitionMutations'/,
+  assert.match(section, /import \{[\s\S]*?updateSystemPromptDefinition[\s\S]*?\} from '\.\.\/controller\/systemPromptDefinitionMutations(?:\.ts)?'/,
     'prompt surfaces enter the acknowledgement queue, not the transport door')
   assert.doesNotMatch(section, /updateSystemPrompt,[\s\S]*from '\.\.\/api'/,
     'the component has no unconditional prompt-definition command path')

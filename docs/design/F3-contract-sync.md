@@ -44,7 +44,7 @@ version and reads `Capabilities.epoch` to detect a reseed/restart (already wired
 ### 2.3 Writes — idempotency & concurrency
 
 - **Idempotency keys on every mutation.** The invoke path already uses `commandId`
-  (`contract/agents.ts`) for at-least-once dedup; generalize it: a client mints a key
+  (`contract/bridges.ts`) for at-least-once dedup; generalize it: a client mints a key
   per logical mutation so a retry (lost response, reconnect) returns the recorded
   result, not a duplicate. Session/message ids are already server-minted (PORT-7).
 - **Optimistic concurrency** on edits (F1 PD2): a stale write → `409`, client re-reads.
