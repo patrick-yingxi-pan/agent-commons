@@ -277,7 +277,12 @@ export function PartnerDirectory() {
           onChange={(nextMode) => {
             setMode(nextMode)
             setCursors([])
-            setQuery({ mode: nextMode, text: text.trim() })
+            const trimmed = text.trim()
+            if (nextMode === 'name' || trimmed === '' || /\.[a-z0-9-]{2,}$/i.test(trimmed)) {
+              setQuery({ mode: nextMode, text: trimmed })
+            } else {
+              setQuery({ mode: nextMode, text: '' })
+            }
           }}
         >
           <option value="name">Organization name</option>
@@ -291,7 +296,10 @@ export function PartnerDirectory() {
             const val = e.target.value
             setText(val)
             setCursors([])
-            setQuery({ mode, text: val.trim() })
+            const trimmed = val.trim()
+            if (mode === 'name' || trimmed === '') {
+              setQuery({ mode, text: trimmed })
+            }
           }}
           maxLength={253}
         />

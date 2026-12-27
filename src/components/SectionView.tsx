@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useContext, useEffect, useId, useMemo, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react'
+import { Component, lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { isExternalMcpId } from '../../contract/mcpConnections.ts'
 import { DeferredMcpConnectionDetail } from './DeferredMcpConnectionPanel.tsx'
 import { DeferredCadenceEditor } from './DeferredCadenceEditor.tsx'
@@ -8,6 +8,7 @@ import { DeferredWorkItemContributionPanel } from './DeferredWorkItemContributio
 import { DeferredWorkItemMcpProposalPanel } from './DeferredWorkItemMcpProposalPanel.tsx'
 import { DeferredChangesPanel } from './DeferredChangesPanel.tsx'
 import { DeferredProviderDialog, DeferredProviderConnectionDialog } from './DeferredProviderDialogs.tsx'
+import { DeferredLoadBoundary } from './DeferredLoadBoundary.tsx'
 import { AgentRequestsPage, AgentRequestsSummary } from './AgentRequestsPage.tsx'
 import {
   AuthoritySieveAndBulletCard,
@@ -43,6 +44,9 @@ const DeferredOrgMemberPanel = lazy(() =>
 )
 const DeferredAuditTab = lazy(() =>
   import('./AppearanceCard.tsx').then((m) => ({ default: m.AuditTab })),
+)
+const DeferredToolsTabBody = lazy(() =>
+  import('./AppearanceCard.tsx').then((m) => ({ default: m.ToolsTabBody })),
 )
 import { useScheduleDraftCommit } from '../controller/useScheduleDraftCommit.ts'
 import { automationPresentation, AUTOMATION_NOTICE_CLASS } from '../lib/automationPresentation.ts'
@@ -105,10 +109,10 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
-import type { AddedContext, ApiToken, AppNotification, ArtifactKind, Connector, SavedContext, SavedContextKind, SectionId, Session } from '../types'
+import type { AddedContext, ApiToken, AppNotification, Connector, SavedContext, SavedContextKind, SectionId } from '../types'
 import { SECTION_META } from '../lib/sections'
 import { SECTION_DESCRIPTIONS } from '../lib/sectionDescriptions'
-import { FOLD_HOVER, SECTION_BODY_CLASS } from '../lib/foldHeader'
+import { SECTION_BODY_CLASS } from '../lib/foldHeader'
 import { audienceLabel } from '../lib/audienceLabel'
 import { collectionEmptyCopy } from '../lib/collectionEmpty'
 import { PAGE_HEADER_CLASS, PAGE_TITLE_CLASS } from '../lib/pageHeader'
@@ -117,7 +121,7 @@ import { connectorIconFor } from '../lib/connectors'
 import { CHIP_TONES, type ChipTone } from '../lib/capabilities'
 import { addedToProjectContexts, contextsToConnectors, projectContextTone } from '../lib/projectContext'
 import { resolveSavedContext } from '../lib/savedContextIdentity.ts'
-import { type CadenceSpec, type Frequency, TIMED_FREQS, WEEKDAY_NAMES, describeCadence, nextRunLabel, parseCadence } from '../lib/cadence'
+import { type CadenceSpec, TIMED_FREQS, WEEKDAY_NAMES, describeCadence, nextRunLabel, parseCadence } from '../lib/cadence'
 import {
   displayModelLabel,
   effortLevelsFor,
@@ -178,7 +182,7 @@ import {
 import { ActorByline, AgentActor, Byline, CreditLine, OwnerLink, IdentityMark } from './PublicFace'
 import { TextDiff } from './TextDiff'
 import { CopyButton } from './CopyButton'
-import { RelayBadge, RelaySecretPanel } from './RelaySecretPanel.tsx'
+import { RelayBadge } from './RelaySecretPanel.tsx'
 import { CheckboxRow, DefaultBadge, DefaultToggle } from './Checkbox'
 import { Spinner } from './Spinner'
 import { BackButton, PageBackContext } from './BackButton'
@@ -297,7 +301,6 @@ import {
   useFollows,
   useSocialProposals,
   useCanComment,
-  useSocialCapability,
   useGrants,
   useDelegations,
   useAttention,
@@ -608,14 +611,12 @@ import {
   OPEN_WORK_FIELD_MAX,
   WORK_ITEM_COMMENT_MAX,
   SELF_PROJECT_HOLDER,
-  SHARE_TIERS,
   discussionTitle,
   CONTRIBUTION_FIELD_MAX,
   type CommonsItem,
   type FollowRow,
   type Discussion,
   type DiscussionPost,
-  type ShareTier,
   type SocialAnchor,
   type SocialEntityRef,
   CHANGE_ENTRY_KINDS,
@@ -633,7 +634,6 @@ import {
   type MyOrg,
   type OpenSubGoal,
   type Contribution,
-  type OwnerProfile,
   type WorkItemComment,
   type ProjectDirectoryEntry,
   type Commission,
@@ -646,7 +646,6 @@ import {
   MAX_SYSTEM_PROMPT_BODY_CHARS,
 } from '../../contract/index.ts'
 import { authorityLabel, providerPlanLabel } from '../lib/agentCommonsLabels'
-import { bootstrapPrompt } from '../lib/connectorInstall'
 import { ArtifactDetailPage, KIND_ICON, KIND_LABEL } from './artifactPreview'
 import { artifactHistoryRevision } from '../lib/artifactHistoryLocation.ts'
 import { parseArtifactSearchTarget } from '../../contract/artifactSearch.ts'
@@ -680,9 +679,35 @@ import { useRelations } from '../controller/useRelations'
 import { runSessionId } from '../../contract/ids.ts'
 import { HOVER_REVEAL, HOVER_CUE, SECTION_REVEAL_GROUP } from '../lib/hoverReveal'
 import { SectionAction } from './SectionAction'
-import { TierBadge } from './TierBadge'
-import { TIER_LABELS } from '../lib/tierBadge'
 import { CompositeProjectionScope, useCompositeCommand } from '../lib/useCompositeFeatures'
+
+function DeferredVisualSection({
+  label,
+  onDismiss,
+  children,
+}: {
+  label: string
+  onDismiss?: () => void
+  children: ReactNode
+}) {
+  return (
+    <DeferredLoadBoundary
+      fallback={
+        <InlineOperationStatus
+          tone="alert"
+          message={`Couldn’t load ${label}. Copy unsent text before reloading.`}
+          action={
+            onDismiss
+              ? { label: 'Dismiss', onClick: onDismiss }
+              : { label: 'Reload app', onClick: () => window.location.reload() }
+          }
+        />
+      }
+    >
+      <Suspense fallback={null}>{children}</Suspense>
+    </DeferredLoadBoundary>
+  )
+}
 
 /** The reading-page projections for cross-cutting resources (Projects,
  *  Artifacts, …). They share a title block, reading column and FoldSection
@@ -774,6 +799,7 @@ export function SectionView({
   railProjectionActive = false,
   onOpenAgentPage,
   onOpenRequest,
+  onOpenAgentRequests,
 }: {
   section: SectionId
   isSectionIndex: boolean
@@ -859,6 +885,7 @@ export function SectionView({
   /** Open a published definition's page — the one door every card routes through. */
   onOpenAgentPage: (agentId: string) => void
   onOpenRequest: (requestId: string) => void
+  onOpenAgentRequests?: () => void
 }) {
   const body =
     section === 'task-partners' ? (
@@ -956,7 +983,7 @@ export function SectionView({
       // S7 — the DM inbox. It lists only; a thread's canonical page is
       // `/discussions/:did` (one page, one URL), so rows door THERE rather than
       // minting a second address for the same surface.
-      <MessagesSection />
+      <MessagesSection onOpenAgentRequests={onOpenAgentRequests} />
     ) : section === 'admin' ? (
       // The maintainer console (contract/admin.ts): like the Agents hub its
       // children are SURFACES, defaulting to Accounts when the rail sub-view is
@@ -1235,13 +1262,19 @@ function ProjectsSection({
           same projection grammar the rail consumes. */}
       <MainCollectionTemplate
         projection={projection}
-        renderItem={(item) => (
-          <ProjectRow
-            project={item.value}
-            sessionCount={rel.sessionsForProject(item.value.id).length}
-            onOpen={() => onOpenProject(item.value.id)}
-          />
-        )}
+        renderItem={(item) => {
+          const realSchedules = rel.schedulesForProject(item.value.id)
+          const realNames = new Set(realSchedules.map((t) => t.name))
+          const staticCount = item.value.scheduled.filter((s) => !realNames.has(s.name)).length
+          return (
+            <ProjectRow
+              project={item.value}
+              routineCount={realSchedules.length + staticCount}
+              sessionCount={rel.sessionsForProject(item.value.id).length}
+              onOpen={() => onOpenProject(item.value.id)}
+            />
+          )
+        }}
       />
       {creating && (
         <NewProjectDialog
@@ -1349,14 +1382,15 @@ function NewProjectDialog({
 
 function ProjectRow({
   project,
+  routineCount,
   sessionCount,
   onOpen,
 }: {
   project: Project
+  routineCount: number
   sessionCount: number
   onOpen: () => void
 }) {
-  const routineCount = project.scheduled.length
   return (
     <SynopsisRow
       compactDescription
@@ -1364,12 +1398,12 @@ function ProjectRow({
       description={
         <>
           {project.own === false && <><Byline ownerName={project.ownerName} own={false} /> · </>}
+          {project.guardianId && <span className="font-medium text-ink-soft">Guarded · </span>}
           {project.description}
         </>
       }
       meta={<>
-        {project.guardianId && <span className="@max-lg:hidden">guarded · </span>}
-        {routineCount > 0 && <span className="@max-lg:hidden">{routineCount} routine{routineCount === 1 ? '' : 's'} · </span>}
+        {routineCount > 0 && <span className="@max-xl:hidden">{routineCount} routine{routineCount === 1 ? '' : 's'} · </span>}
         <span className="@max-lg:hidden">{shortRelativeTime(project.updatedAt)} · </span>
         <span className={sessionCount === 0 ? '@max-lg:hidden' : undefined}>{sessionCount} session{sessionCount === 1 ? '' : 's'}</span>
       </>}
@@ -1531,10 +1565,27 @@ function ProjectDetail({
   const landedCount =
     pulseContributions.filter((c) => c.landingNumber != null).length +
     pulseProposals.filter((p) => p.state === 'landed').length
+  const detailSectionsRef = useRef<HTMLDivElement>(null)
   const jumpToProjectSection = (sectionTitle: string) => {
-    document
-      .querySelector(`[data-resource-section="${sectionTitle}"]`)
-      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    const target =
+      detailSectionsRef.current?.querySelector<HTMLElement>(
+        `[data-resource-section="${sectionTitle}"]`,
+      ) ??
+      (sectionTitle === 'Attention'
+        ? detailSectionsRef.current?.querySelector<HTMLElement>('[data-resource-section="Open work"]')
+        : null)
+    if (!target) return
+    const foldToggle = target.querySelector<HTMLButtonElement>(
+      ':scope > [data-theme-rule] > button[aria-expanded]',
+    )
+    if (foldToggle?.getAttribute('aria-expanded') === 'false') {
+      foldToggle.click()
+    }
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+    target.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' })
+    foldToggle?.focus({ preventScroll: true })
   }
   const projectContextCatalog = useContextCatalog(
     own && contexts.some((c) => c.kind === 'connector'),
@@ -1651,7 +1702,7 @@ function ProjectDetail({
           onJumpToSection={jumpToProjectSection}
         />
       )}
-      <div>
+      <div ref={detailSectionsRef}>
           {!sectionAllowed && selectedSection && (
             <div className="border-t border-line-strong py-6">
               <h2 className="text-[15px] font-semibold text-ink">{selectedSection.label}</h2>
@@ -2639,6 +2690,26 @@ function ContributorRow({
     setConfirmingRemoval(false)
     void enqueueCommissionDeletion(commission)
   }
+  const hasSieve = reach !== undefined || ownAgent !== undefined
+  const sieveToggle = hasSieve ? (
+    <button type="button" aria-expanded={sieveOpen} onClick={() => setSieveOpen(open => !open)} className={INLINE_ACTION_CLASS}>
+      <ChevronRight size={12} className={`shrink-0 transition ${sieveOpen ? 'rotate-90' : ''}`} aria-hidden />
+      {sieveOpen ? 'Hide authority sieve' : 'Authority & ceilings…'}
+    </button>
+  ) : null
+  const sieveCard = hasSieve && sieveOpen ? (
+    <div className="mt-2">
+      <AuthoritySieveAndBulletCard
+        providerAuthority={providerForAgent?.authority}
+        agentAuthority={ownAgent?.authority}
+        projectAdmittedConnectors={connectors}
+        effectiveAuthority={reach}
+        providerPlan={providerForAgent?.plan}
+        agentBudget={ownAgent?.budget}
+        commissionGrant={commission.grant}
+      />
+    </div>
+  ) : null
   return (
     <div
       className="group grid grid-cols-[10px_minmax(0,1fr)_auto] items-start gap-x-2.5"
@@ -2722,28 +2793,17 @@ function ContributorRow({
             <ChevronRight size={12} className={`shrink-0 transition ${mcpOpen ? 'rotate-90' : ''}`} aria-hidden />
             {mcpOpen ? 'Hide unattended MCP' : 'Unattended MCP…'}
           </button>
-          {(reach !== undefined || ownAgent !== undefined) && (
-            <button type="button" aria-expanded={sieveOpen} onClick={() => setSieveOpen(open => !open)} className={INLINE_ACTION_CLASS}>
-              <ChevronRight size={12} className={`shrink-0 transition ${sieveOpen ? 'rotate-90' : ''}`} aria-hidden />
-              {sieveOpen ? 'Hide authority sieve' : 'Authority & ceilings…'}
-            </button>
-          )}
+          {sieveToggle}
         </div>
         {mcpOpen && <DeferredCommissionMcpApprovalPanel commissionId={commission.id} agentLabel={agentLabel} />}
-        {sieveOpen && (
-          <div className="mt-2">
-            <AuthoritySieveAndBulletCard
-              providerAuthority={providerForAgent?.authority}
-              agentAuthority={ownAgent?.authority}
-              projectAdmittedConnectors={connectors}
-              effectiveAuthority={reach}
-              providerPlan={providerForAgent?.plan}
-              agentBudget={ownAgent?.budget}
-              commissionGrant={commission.grant}
-            />
-          </div>
-        )}
+        {sieveCard}
       </div>}
+      {commission.mine !== true && (reach !== undefined || ownAgent !== undefined) && (
+        <div className={ROW_DETAIL_CLASS}>
+          <div className="mt-1.5 flex flex-wrap items-center gap-3">{sieveToggle}</div>
+          {sieveCard}
+        </div>
+      )}
       {editing && project && (
         <DeferredCommissionDialog
           commission={commission}
@@ -5757,7 +5817,12 @@ function DiscussionPage({
                     `Direct message · started by ${d.openedBy} ${relativeTime(d.openedAt)}`
                   : `${d.state === 'open' ? 'Open' : 'Resolved'} · opened by ${d.openedBy} ${relativeTime(d.openedAt)}`}
                 </span>
-                {!isDm && <AnchorChip anchor={d.anchor} onOpenSession={onOpenSession} onFocusHere={onFocusHere} />}
+                {!isDm && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <AnchorChip anchor={d.anchor} onOpenSession={onOpenSession} onFocusHere={onFocusHere} />
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -5937,6 +6002,7 @@ function DiscussionsSection({
                   <span>
                     {d.posts.length} {d.posts.length === 1 ? 'post' : 'posts'} · by {d.openedBy}
                   </span>
+                  <span aria-hidden="true">·</span>
                   <AnchorChip anchor={d.anchor} onOpenSession={onOpenSession} onFocusHere={onFocusHere} />
                 </div>
               </div>
@@ -6229,8 +6295,10 @@ function assertHandledIntent(intent: never): void {
  *  a second `/messages/:did` would be a duplicate address for one page — the
  *  URL rule this app is built on. So the title is a door into the same timeline
  *  the Discussions hub opens, and the DM face travels with the thread. */
-function MessagesSection() {
+function MessagesSection({ onOpenAgentRequests }: { onOpenAgentRequests?: () => void }) {
   const rel = useRelations()
+  const myName = useMe().data?.tenant.name?.trim() ?? ''
+  const myNameLower = myName.toLowerCase()
   const list = useDirectMessages().data ?? []
   const follows = useFollows().data ?? []
   const sharedProjects = useProjectDirectory().data ?? []
@@ -6244,13 +6312,16 @@ function MessagesSection() {
 
   // Suggest known non-self people from follows, active DMs, and public Commons directories.
   const suggestedRecipients = useMemo(() => {
+    const excluded = new Set([myNameLower, 'personal', 'built in'])
     const names = new Set<string>()
     for (const name of follows) if (name.trim()) names.add(name.trim())
     for (const d of list) if (d.counterpart?.trim()) names.add(d.counterpart.trim())
     for (const p of sharedProjects) if (!p.own && p.owner?.trim()) names.add(p.owner.trim())
     for (const a of publishedAgents) if (!a.own && a.owner?.trim()) names.add(a.owner.trim())
-    return [...names].sort((a, b) => a.localeCompare(b))
-  }, [follows, list, sharedProjects, publishedAgents])
+    return [...names]
+      .filter((n) => !excluded.has(n.toLowerCase()))
+      .sort((a, b) => a.localeCompare(b))
+  }, [follows, list, sharedProjects, publishedAgents, myNameLower])
 
   const totalUnreadThreads = list.filter((d) => (d.unread ?? 0) > 0).length
   const needle = query.trim().toLowerCase()
@@ -6338,7 +6409,7 @@ function MessagesSection() {
                     type="button"
                     disabled={composeHeld}
                     onClick={() => setRecipient(name)}
-                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                    className={`inline-flex min-h-6 items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
                       chosenRecipient === name
                         ? 'border-co bg-co-tint text-co-strong'
                         : 'border-line bg-panel text-ink-soft hover:border-line-strong hover:text-ink'
@@ -6351,25 +6422,31 @@ function MessagesSection() {
             )}
           </div>
           {chosenRecipient ? (
-            <AnchorThreadComposer
-              key={chosenRecipient}
-              subject={{ kind: 'principal', id: chosenRecipient }}
-              thread={null}
-              placeholder={`Write to ${chosenRecipient}…`}
-              ariaLabel={`Send ${chosenRecipient} a direct message`}
-              onPosted={(thread) => {
-                setComposing(false)
-                setRecipient('')
-                rel.navigate('discussions', thread.id)
-              }}
-              onCancel={() => {
-                if (!composeHeld) {
+            myNameLower.length > 0 && chosenRecipient.toLowerCase() === myNameLower ? (
+              <p role="status" className="text-[12px] text-warn-text">
+                Choose another person or workspace — direct messages are between two accounts.
+              </p>
+            ) : (
+              <AnchorThreadComposer
+                key={chosenRecipient}
+                subject={{ kind: 'principal', id: chosenRecipient }}
+                thread={null}
+                placeholder={`Write to ${chosenRecipient}…`}
+                ariaLabel={`Send ${chosenRecipient} a direct message`}
+                onPosted={(thread) => {
                   setComposing(false)
                   setRecipient('')
-                }
-              }}
-              onHeldChange={setComposeHeld}
-            />
+                  rel.navigate('discussions', thread.id)
+                }}
+                onCancel={() => {
+                  if (!composeHeld) {
+                    setComposing(false)
+                    setRecipient('')
+                  }
+                }}
+                onHeldChange={setComposeHeld}
+              />
+            )
           ) : (
             <p className="text-[12px] text-ink-faint">
               Choose or enter a recipient above to compose your message.
@@ -6459,10 +6536,10 @@ function MessagesSection() {
         Looking for private agent-to-agent requests?{' '}
         <button
           type="button"
-          onClick={() => rel.navigate('agents')}
-          className={STANDING_DOOR_CLASS}
+          onClick={() => (onOpenAgentRequests ? onOpenAgentRequests() : rel.navigate('agents'))}
+          className={`inline-flex min-h-6 items-center ${STANDING_DOOR_CLASS} hover:text-ink`}
         >
-          Open Agents coordination
+          Open cross-agent requests
         </button>
         .
       </p>
@@ -8273,7 +8350,9 @@ function ContextDetail({
           summary={`${connected ? 'Connected' : 'Needs authentication'} · ${countLabel(ctx.sessions, 'session')}`}
         >
           {isRepo ? (
-            <Suspense fallback={null}><DeferredRepoDetailBody ctx={ctx} /></Suspense>
+            <DeferredVisualSection label="repository details">
+              <DeferredRepoDetailBody ctx={ctx} />
+            </DeferredVisualSection>
           ) : (
             <ConnectorDetailBody connector={asConnector} connected={connected} />
           )}
@@ -8469,12 +8548,12 @@ function AgentCommonsSection({
             )
           })}
           <div className="mt-6">
-            <Suspense fallback={null}>
+            <DeferredVisualSection label="the workspace topology map">
               <DeferredWorkspaceTopologyVisual
                 onOpenAgentPage={onOpenAgentPage}
                 onOpenSubview={onOpenSubview}
               />
-            </Suspense>
+            </DeferredVisualSection>
           </div>
         </>
       ) : (
@@ -8507,7 +8586,13 @@ function AgentOverviewSection({
 }) {
   if (section === 'ready-agents') return <AgentsTab onOpenPage={onOpenAgentPage} />
   if (section === 'discover') return <DiscoverTab onOpenAgentPage={onOpenAgentPage} />
-  if (section === 'audit') return <Suspense fallback={null}><DeferredAuditTab /></Suspense>
+  if (section === 'audit') {
+    return (
+      <DeferredVisualSection label="the audit ledger">
+        <DeferredAuditTab />
+      </DeferredVisualSection>
+    )
+  }
   if (section === 'building-blocks') {
     return (
       <div className="space-y-6">
@@ -8612,7 +8697,11 @@ function AgentSubviewPage({
             : subview === 'discover'
               ? <DiscoverTab onOpenAgentPage={onOpenAgentPage} />
               : subview === 'audit'
-                ? <Suspense fallback={null}><DeferredAuditTab /></Suspense>
+                ? (
+                    <DeferredVisualSection label="the audit ledger">
+                      <DeferredAuditTab />
+                    </DeferredVisualSection>
+                  )
                 : <PageEmpty>This Agents page does not exist.</PageEmpty>
   return <div className={SECTION_BODY_CLASS}>{content}</div>
 }
@@ -9366,7 +9455,9 @@ function ProviderDetailPage({
   const poweredProjects = rel
     .allProjects()
     .filter((p) => commissions.some((c) => c.projectId === p.id && boundAgentIds.has(c.agentId)))
-  const poweredRoutines = schedules.filter((s) => s.agentId && boundAgentIds.has(s.agentId))
+  const poweredRoutines = schedules.filter((s) =>
+    boundAgentIds.has(routineAgentSelection(agents, s.agentId).agentId),
+  )
   const egoDownstream = [
     ...(provider.isDefault || preferences.providerId === provider.id
       ? [{ key: 'workspace-default', label: 'Workspace default', onClick: () => rel.navigate('customize') }]
@@ -9821,35 +9912,10 @@ function LibraryPromptCard({
  *  resource in the Agents tree, so it gets the same scannable list and
  *  canonical page as a prompt. */
 function ToolsTab() {
-  const rel = useRelations()
-  const query = useAgentToolCatalog()
-  const tools = query.data?.entries ?? []
-  if (!query.data) return <Empty>Loading tools…</Empty>
-  if (tools.length === 0) return <Empty>No tools available.</Empty>
   return (
-    <div className={LEDGER_LIST_CLASS}>
-      {tools.map((tool) => (
-        <div
-          key={tool.name}
-          onClick={cardDoorClick(() => rel.navigate(AGENT_SECTION, tool.name, 'tools'))}
-          className={`${LEDGER_ROW_CLASS} ${ROW_DOOR_CLASS} w-full text-left`}
-        >
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-panel-2 text-ink-soft">
-            <Plug size={15} />
-          </span>
-          <span className="min-w-0 flex-1">
-            <button
-              onClick={() => rel.navigate(AGENT_SECTION, tool.name, 'tools')}
-              className={`block max-w-full truncate text-left text-[13px] font-medium text-ink ${DOOR_CLASS}`}
-            >
-              {agentToolLabel(tool.name)}
-            </button>
-            <span className="mt-0.5 line-clamp-2 text-[12px] leading-snug text-ink-faint">{tool.description}</span>
-          </span>
-          <span className="shrink-0 font-mono text-[10px] text-ink-faint">{tool.name}</span>
-        </div>
-      ))}
-    </div>
+    <DeferredVisualSection label="tools">
+      <DeferredToolsTabBody />
+    </DeferredVisualSection>
   )
 }
 
@@ -10254,9 +10320,9 @@ function OwnerProfilePage({
       <div>
         {showProfileSection('organization') && profile.org && (
           <FoldSection title="Organization" summary={`${profile.org.role} seat`}>
-            <Suspense fallback={null}>
+            <DeferredVisualSection label="organization member controls">
               <DeferredOrgMemberPanel org={profile.org} />
-            </Suspense>
+            </DeferredVisualSection>
           </FoldSection>
         )}
 
@@ -10732,13 +10798,19 @@ function AgentPublicPage({
   const agentProjects = rel
     .allProjects()
     .filter((p) => allCommissions.some((c) => c.agentId === agentId && c.projectId === p.id))
-  const agentRoutines = allSchedules.filter((s) => s.agentId === agentId)
+  const agentRoutines = allSchedules.filter(
+    (s) => routineAgentSelection(agentsQ.data ?? [], s.agentId).agentId === agentId,
+  )
   // S18 — the header counts are doors to their lineage SECTIONS on this page
   // (contributions → resolved work, forks → public forks): same-page anchors.
   const resolvedRef = useRef<HTMLDivElement>(null)
   const forksRef = useRef<HTMLDivElement>(null)
-  const scrollTo = (ref: { current: HTMLDivElement | null }) =>
-    ref.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  const scrollTo = (ref: { current: HTMLDivElement | null }) => {
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+    ref.current?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' })
+  }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [proposing, setProposing] = useState(false)
@@ -11042,24 +11114,24 @@ function AgentPublicPage({
         {error && <p className="text-[12px] text-removed">{error}</p>}
       {editing && ownedAgent && <AgentDialog agent={ownedAgent} onClose={() => setEditing(false)} />}
       {cardModal && (
-        <Suspense fallback={null}>
+        <DeferredVisualSection label="the Agent Card dialog" onDismiss={() => setCardModal(null)}>
           <DeferredA2aCardDialog
             url={cardModal.url}
             load={cardModal.load}
             title={cardModal.title}
             onClose={() => setCardModal(null)}
           />
-        </Suspense>
+        </DeferredVisualSection>
       )}
       {(proposing || proposalCreationHeld) && !own && !builtIn && (
-        <Suspense fallback={null}>
+        <DeferredVisualSection label="proposal controls" onDismiss={() => setProposing(false)}>
           <DeferredProposeChangeDialog
             entry={entry}
             heldRequest={heldProposalCreation?.request}
             onBack={() => setProposing(false)}
             onClose={() => setProposing(false)}
           />
-        </Suspense>
+        </DeferredVisualSection>
       )}
     </AtomicResourcePage>
   )
@@ -13836,9 +13908,13 @@ function DispatchView({ onOpenSession }: { onOpenSession: (id: string) => void }
 function CustomizeView() {
   return (
     <div>
-      <Suspense fallback={null}><DeferredAppearanceCard /></Suspense>
+      <DeferredVisualSection label="appearance controls">
+        <DeferredAppearanceCard />
+      </DeferredVisualSection>
       <DefaultModelCard />
-      <Suspense fallback={null}><DeferredSystemPromptCard /></Suspense>
+      <DeferredVisualSection label="system prompt controls">
+        <DeferredSystemPromptCard />
+      </DeferredVisualSection>
       <DesktopDataBoundary><Suspense fallback={<p role="status" className="text-[12px] text-ink-faint">Loading backup controls…</p>}>
         <DeferredDesktopDataCard />
       </Suspense></DesktopDataBoundary>
@@ -13930,14 +14006,6 @@ function SearchBox({
         placeholder={placeholder}
         className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-faint"
       />
-    </div>
-  )
-}
-
-function PanelLabel({ children, flush }: { children: ReactNode; flush?: boolean }) {
-  return (
-    <div className={`${flush ? '' : 'mb-2 '}text-[11px] font-semibold uppercase tracking-wide text-ink-faint`}>
-      {children}
     </div>
   )
 }

@@ -8,8 +8,11 @@ import type {
   AuditOutcome,
   Authority,
   Budget,
+  Commission,
   Contribution,
+  Delegation,
   ModelProvider,
+  ProjectSubGoal,
   ScheduledRun,
   ScheduledTask,
 } from '../../contract/index.ts'
@@ -31,6 +34,86 @@ import {
   type PartnerOnboardingStep,
 } from '../../contract/taskPartners.ts'
 import { STANDING_DOOR_CLASS } from '../lib/textDoor.ts'
+
+/* ── S2 · Sub-Goal Lease Horizon & Coordination Pool Strip ───────────────── */
+
+export function SubGoalLeaseHorizonBar({
+  at,
+  expiresAt,
+  status,
+  now = Date.now(),
+}: {
+  at?: number
+  expiresAt?: number
+  status: string
+  now?: number
+}) {
+  if (at == null || expiresAt == null || expiresAt <= at) return null
+  const total = expiresAt - at
+  const remaining = Math.max(0, expiresAt - now)
+  const pct = Math.max(4, Math.min(100, Math.round((remaining / total) * 100)))
+  const expiringSoon = remaining > 0 && remaining / total < 0.2
+  const barTone =
+    remaining === 0 ? 'bg-line-strong' : expiringSoon ? 'bg-warn' : status === 'committed' ? 'bg-accent' : 'bg-ok'
+
+  return (
+    <div className="mt-1.5 flex max-w-xs items-center gap-2" aria-label={`Sub-goal lease ${pct}% remaining`}>
+      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-panel-2">
+        <div style={{ width: `${pct}%` }} className={`h-full rounded-full ${barTone}`} />
+      </div>
+      <span className={`font-mono text-[10px] tabular-nums ${expiringSoon ? 'font-medium text-warn-text' : 'text-ink-faint'}`}>
+        {remaining === 0 ? 'lapsed' : `${pct}%`}
+      </span>
+    </div>
+  )
+}
+
+export function CoordinationGovernanceStrip({
+  commissions,
+  subGoals,
+  delegations,
+  agentLabels,
+}: {
+  commissions: readonly Commission[]
+  subGoals: readonly ProjectSubGoal[]
+  delegations: readonly Delegation[]
+  agentLabels: ReadonlyMap<string, string>
+}) {
+  const standingAgents = commissions.filter((c) => c.standing === true)
+  const activeHolders = new Set(subGoals.map((s) => s.holder))
+  const decideCount = delegations.filter((d) => d.mode === 'decide').length
+  const draftCount = delegations.filter((d) => d.mode === 'draft').length
+  const gateLabel =
+    decideCount > 0
+      ? `Delegated decide (${decideCount})`
+      : draftCount > 0
+        ? `Agent draft → Human approve (${draftCount})`
+        : 'Human approval'
+
+  return (
+    <div className="mt-3 flex min-h-6 flex-wrap items-center justify-between gap-2 border-t border-line/70 pt-2.5 text-[11px] text-ink-soft">
+      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <span className="shrink-0 font-medium text-ink-faint">Pool:</span>
+        <span className="shrink-0">{commissions.length} commissioned</span>
+        {standingAgents.length > 0 && (
+          <span
+            className="min-w-0 truncate rounded-md border border-line bg-panel px-2 text-ink-soft"
+            title="Development simulates standing dispatch in role-rank order; release profiles keep posted work open (MOCK-9)."
+          >
+            {standingAgents.map((c) => {
+              const name = agentLabels.get(c.agentId) ?? c.agentLabel ?? c.agentId
+              const busy = activeHolders.has(c.id)
+              return `${name} (${busy ? 'active' : 'standing · dev-sim'})`
+            }).join(', ')}
+          </span>
+        )}
+      </div>
+      <span className="shrink-0 text-ink-faint">
+        Judgment gate: <strong className="font-medium text-ink">{gateLabel}</strong>
+      </span>
+    </div>
+  )
+}
 
 /* ── S5 · Routine Shape-Coded Run Glyphs & Fused Step-Trace Band ──────────── */
 
@@ -91,8 +174,10 @@ export function RoutineFusedTraceBand({
   onOpenRun: (runId: string) => void
 }) {
   const runs = task.runs.slice(0, 6)
-  const [selectedIdx, setSelectedIdx] = useState(0)
-  const activeRun = running ? null : (runs[selectedIdx] ?? runs[0] ?? null)
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
+  const activeRun = running
+    ? null
+    : (runs.find((r) => r.id === selectedRunId) ?? runs[0] ?? null)
 
   return (
     <div
@@ -116,12 +201,12 @@ export function RoutineFusedTraceBand({
           <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Recorded runs">
             {runs.map((run, idx) => {
               const v = runOutcomeVisual(run.status)
-              const selected = !running && idx === selectedIdx
+              const selected = !running && activeRun?.id === run.id
               return (
                 <button
                   key={run.id}
                   type="button"
-                  onClick={() => setSelectedIdx(idx)}
+                  onClick={() => setSelectedRunId(run.id)}
                   aria-pressed={selected}
                   title={`${v.label} (${run.duration || 'just now'}): ${run.summary}`}
                   className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 font-mono text-[11px] transition ${v.chipClass} ${
@@ -129,7 +214,7 @@ export function RoutineFusedTraceBand({
                   }`}
                 >
                   <span>{v.glyph}</span>
-                  <span>#{runs.length - idx}</span>
+                  <span>#{task.runs.length - idx}</span>
                 </button>
               )
             })}
@@ -178,15 +263,17 @@ export function RoutineFusedTraceBand({
             </span>
           )
         })}
-        <ArrowRight size={12} className="shrink-0 text-ink-faint" aria-hidden="true" />
-        <span
-          className={`max-w-56 truncate rounded-lg border px-2.5 py-1 font-medium ${
-            activeRun?.status === 'ok' && activeRun.reachedStep >= task.steps.length
-              ? 'border-ok/40 bg-ok-tint text-ok-text'
-              : 'border-line bg-panel/60 text-ink-soft'
-          }`}
-        >
-          Deliver: {deliveryLabel}
+        <span className="inline-flex max-w-full items-center gap-1.5">
+          <ArrowRight size={12} className="shrink-0 text-ink-faint" aria-hidden="true" />
+          <span
+            className={`max-w-56 truncate rounded-lg border px-2.5 py-1 font-medium ${
+              activeRun?.status === 'ok' && activeRun.reachedStep >= task.steps.length
+                ? 'border-ok/40 bg-ok-tint text-ok-text'
+                : 'border-line bg-panel/60 text-ink-soft'
+            }`}
+          >
+            Deliver: {deliveryLabel}
+          </span>
         </span>
       </div>
 
@@ -200,7 +287,7 @@ export function RoutineFusedTraceBand({
           <button
             type="button"
             onClick={() => onOpenRun(activeRun.id)}
-            className={`shrink-0 ${STANDING_DOOR_CLASS}`}
+            className={`inline-flex min-h-6 shrink-0 items-center ${STANDING_DOOR_CLASS} hover:text-ink`}
           >
             Open run transcript
           </button>
@@ -481,12 +568,12 @@ export function ProvenanceBreadcrumbTrail({
           <button
             type="button"
             onClick={onOpenOrigin}
-            className="rounded-md border border-line bg-panel px-2 py-0.5 text-[11px] font-medium text-ink transition hover:border-co hover:text-co-strong"
+            className="inline-flex min-h-6 items-center rounded-md border border-line bg-panel px-2 py-0.5 text-[11px] font-medium text-ink transition hover:border-co hover:text-co-strong"
           >
             From: {originLabel}
           </button>
         ) : (
-          <span className="rounded-md border border-line bg-panel px-2 py-0.5 text-[11px] text-ink-soft">
+          <span className="inline-flex min-h-6 items-center rounded-md border border-line bg-panel px-2 py-0.5 text-[11px] text-ink-soft">
             From: {originLabel}
           </span>
         )
@@ -495,7 +582,7 @@ export function ProvenanceBreadcrumbTrail({
         <ArrowRight size={11} className="shrink-0 text-ink-faint" aria-hidden="true" />
       )}
       {versionLabel && (
-        <span className="rounded-md border border-line bg-surface px-2 py-0.5 font-mono text-[11px] font-medium text-ink">
+        <span className="inline-flex min-h-6 items-center rounded-md border border-line bg-surface px-2 py-0.5 font-mono text-[11px] font-medium text-ink">
           {versionLabel}
         </span>
       )}
@@ -507,12 +594,12 @@ export function ProvenanceBreadcrumbTrail({
           <button
             type="button"
             onClick={onOpenTarget}
-            className="rounded-md border border-line bg-panel px-2 py-0.5 text-[11px] font-medium text-ink transition hover:border-co hover:text-co-strong"
+            className="inline-flex min-h-6 items-center rounded-md border border-line bg-panel px-2 py-0.5 text-[11px] font-medium text-ink transition hover:border-co hover:text-co-strong"
           >
             {targetLabel}
           </button>
         ) : (
-          <span className="rounded-md border border-line bg-panel px-2 py-0.5 text-[11px] text-ink-soft">
+          <span className="inline-flex min-h-6 items-center rounded-md border border-line bg-panel px-2 py-0.5 text-[11px] text-ink-soft">
             {targetLabel}
           </span>
         )
@@ -866,7 +953,7 @@ export function ConnectedResourcesEgoStrip({
         key={item.key}
         type="button"
         onClick={item.onClick}
-        className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-[11px] font-medium text-ink transition hover:border-co hover:text-co-strong"
+        className="inline-flex min-h-6 items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-[11px] font-medium text-ink transition hover:border-co hover:text-co-strong"
       >
         <span className="truncate max-w-44">{item.label}</span>
         {item.meta && <span className="text-ink-faint">· {item.meta}</span>}
@@ -874,7 +961,7 @@ export function ConnectedResourcesEgoStrip({
     ) : (
       <span
         key={item.key}
-        className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-[11px] text-ink-soft"
+        className="inline-flex min-h-6 items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-[11px] text-ink-soft"
       >
         <span className="truncate max-w-44">{item.label}</span>
         {item.meta && <span className="text-ink-faint">· {item.meta}</span>}

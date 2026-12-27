@@ -6,6 +6,7 @@ import { useMcpConnections } from '../api/mcpConnectionHooks.ts'
 import { useContextRegistryProjection } from '../controller/useContextRegistryProjection.ts'
 import { useModelPreferences } from '../controller/modelPreferences.ts'
 import { useRelations } from '../controller/useRelations.tsx'
+import { routineAgentSelection } from '../lib/routineAgentSelection.ts'
 import { STANDING_DOOR_CLASS } from '../lib/textDoor.ts'
 
 type TopoNode = {
@@ -102,6 +103,23 @@ export default function WorkspaceTopologyVisual({
       })
     }
 
+    // Precompute which saved contexts are attached to projects each agent is commissioned on
+    const commissionedContextIdsByAgent = new Map<string, Set<string>>()
+    for (const c of commissions) {
+      for (const pc of rel.contextsForProject(c.projectId)) {
+        const hit = contextSlice.find(
+          (ctx) => ctx.id === pc.source?.id || ctx.label.toLowerCase() === pc.label.toLowerCase(),
+        )
+        if (!hit) continue
+        let set = commissionedContextIdsByAgent.get(c.agentId)
+        if (!set) {
+          set = new Set()
+          commissionedContextIdsByAgent.set(c.agentId, set)
+        }
+        set.add(hit.id)
+      }
+    }
+
     // Tier 1: Configured Worker & Imported A2A Agents
     for (const a of agents.slice(0, 6)) {
       const boundProv = providers.find((p) => p.id === a.providerId)
@@ -118,12 +136,19 @@ export default function WorkspaceTopologyVisual({
       if (a.providerId && t0.some((n) => n.id === `prov:${a.providerId}`)) {
         eList.push({ from: `prov:${a.providerId}`, to: `agent:${a.id}`, kind: 'cognition' })
       }
+      const permitted = a.authority?.connectors
+      const commissionedCtxs = commissionedContextIdsByAgent.get(a.id)
       for (const ctx of contextSlice) {
-        const permitted = a.authority?.connectors
+        const isMcp = ctx.kind === 'mcp' || mcpById.has(ctx.id)
+        const explicitlyScoped =
+          permitted !== undefined &&
+          permitted.some((c) => c !== '*' && (c.toLowerCase() === ctx.label.toLowerCase() || c === ctx.id))
         const admits =
           permitted === undefined ||
           permitted.some((c) => c === '*' || c.toLowerCase() === ctx.label.toLowerCase() || c === ctx.id)
-        if (admits && (ctx.kind === 'mcp' || a.tools.length > 0)) {
+        const wiredViaCommission = admits && (commissionedCtxs?.has(ctx.id) === true)
+        const wiredViaMcp = admits && isMcp && a.tools.length > 0
+        if (explicitlyScoped || wiredViaCommission || wiredViaMcp) {
           eList.push({ from: `ctx:${ctx.id}`, to: `agent:${a.id}`, kind: 'capability' })
         }
       }
@@ -158,19 +183,11 @@ export default function WorkspaceTopologyVisual({
           })
         }
       }
-      for (const pc of pContexts) {
-        const hit = contextSlice.find(
-          (ctx) => ctx.id === pc.source?.id || ctx.label.toLowerCase() === pc.label.toLowerCase(),
-        )
-        if (hit && pComms.length === 0 && t1[0]) {
-          eList.push({ from: `ctx:${hit.id}`, to: t1[0].id, kind: 'capability' })
-        }
-      }
     }
 
     for (const s of schedules.slice(0, 3)) {
-      const targetAgent =
-        (s.agentId && t1.find((n) => n.id === `agent:${s.agentId}`)) ?? t1[0]
+      const resolvedAgentId = routineAgentSelection(agents, s.agentId).agentId
+      const targetAgent = t1.find((n) => n.id === `agent:${resolvedAgentId}`)
       t2.push({
         id: `sched:${s.id}`,
         tier: 2,
@@ -337,7 +354,7 @@ export default function WorkspaceTopologyVisual({
             type="button"
             aria-pressed={mode === 'wiring'}
             onClick={() => setMode('wiring')}
-            className={`rounded-md px-2.5 py-1 font-medium transition ${
+            className={`inline-flex min-h-6 items-center rounded-md px-2.5 py-1 font-medium transition ${
               mode === 'wiring' ? 'bg-surface text-ink ring-1 ring-line-strong' : 'text-ink-soft hover:text-ink'
             }`}
           >
@@ -347,7 +364,7 @@ export default function WorkspaceTopologyVisual({
             type="button"
             aria-pressed={mode === 'matrix'}
             onClick={() => setMode('matrix')}
-            className={`rounded-md px-2.5 py-1 font-medium transition ${
+            className={`inline-flex min-h-6 items-center rounded-md px-2.5 py-1 font-medium transition ${
               mode === 'matrix' ? 'bg-surface text-ink ring-1 ring-line-strong' : 'text-ink-soft hover:text-ink'
             }`}
           >
@@ -382,10 +399,10 @@ export default function WorkspaceTopologyVisual({
                       key={`${edge.from}-${edge.to}-${idx}`}
                       d={`M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`}
                       fill="none"
-                      stroke={highlighted ? 'var(--color-co)' : 'var(--color-line-strong)'}
-                      strokeWidth={highlighted ? 2.2 : 1.25}
-                      strokeDasharray={edge.kind === 'capability' ? '3 2' : undefined}
-                      opacity={dimmed ? 0.18 : highlighted ? 0.95 : 0.6}
+                      stroke={highlighted ? 'var(--color-co)' : 'var(--color-ink-faint)'}
+                      strokeWidth={highlighted ? 2.2 : 1.35}
+                      strokeDasharray={edge.kind === 'capability' ? '4 2.5' : undefined}
+                      opacity={dimmed ? 0.16 : highlighted ? 1 : 0.55}
                     />
                   )
                 })}
@@ -431,16 +448,14 @@ export default function WorkspaceTopologyVisual({
                 <span className="h-2 w-2 rounded-full bg-warn" aria-hidden="true" /> Local stdio OS / Attention
               </span>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={() => rel.navigate('models')} className={STANDING_DOOR_CLASS}>
+            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
+              <button type="button" onClick={() => rel.navigate('models')} className={`inline-flex min-h-6 items-center ${STANDING_DOOR_CLASS} hover:text-ink`}>
                 Models
               </button>
-              <span aria-hidden="true">·</span>
-              <button type="button" onClick={() => rel.navigate('contexts')} className={STANDING_DOOR_CLASS}>
+              <button type="button" onClick={() => rel.navigate('contexts')} className={`inline-flex min-h-6 items-center ${STANDING_DOOR_CLASS} hover:text-ink`}>
                 Contexts
               </button>
-              <span aria-hidden="true">·</span>
-              <button type="button" onClick={() => onOpenSubview('requests')} className={STANDING_DOOR_CLASS}>
+              <button type="button" onClick={() => onOpenSubview('requests')} className={`inline-flex min-h-6 items-center ${STANDING_DOOR_CLASS} hover:text-ink`}>
                 Cross-agent requests
               </button>
             </div>
@@ -464,7 +479,7 @@ export default function WorkspaceTopologyVisual({
                           type="button"
                           onClick={() => rel.navigate('projects', p.id)}
                           title={p.name}
-                          className={`block max-w-full truncate text-left ${STANDING_DOOR_CLASS}`}
+                          className={`inline-flex min-h-6 max-w-full items-center truncate text-left ${STANDING_DOOR_CLASS}`}
                         >
                           {p.name}
                         </button>
@@ -479,7 +494,7 @@ export default function WorkspaceTopologyVisual({
                         <button
                           type="button"
                           onClick={() => onOpenAgentPage(a.id)}
-                          className={`inline-flex max-w-full items-center gap-1 ${STANDING_DOOR_CLASS}`}
+                          className={`inline-flex min-h-6 max-w-full items-center gap-1 ${STANDING_DOOR_CLASS}`}
                         >
                           <span className="truncate">{a.label}</span>
                           <ArrowRight size={10} className="shrink-0" aria-hidden="true" />
@@ -493,7 +508,7 @@ export default function WorkspaceTopologyVisual({
                               <button
                                 type="button"
                                 onClick={() => rel.navigate('projects', p.id)}
-                                className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-md border border-ok/40 bg-ok-tint px-2 py-0.5 font-medium text-ok-text transition hover:border-ok"
+                                className="inline-flex min-h-6 max-w-full flex-wrap items-center gap-1 rounded-md border border-ok/40 bg-ok-tint px-2 py-0.5 font-medium text-ok-text transition hover:border-ok"
                               >
                                 <span className="truncate">{comm.role ?? 'writer'}</span>
                                 {comm.standing && (
@@ -515,7 +530,7 @@ export default function WorkspaceTopologyVisual({
             </div>
           )}
           <div className="flex justify-end border-t border-line/70 pt-2 text-[11px]">
-            <button type="button" onClick={() => onOpenSubview('commissions')} className={STANDING_DOOR_CLASS}>
+            <button type="button" onClick={() => onOpenSubview('commissions')} className={`inline-flex min-h-6 items-center ${STANDING_DOOR_CLASS} hover:text-ink`}>
               Manage all commissions →
             </button>
           </div>
