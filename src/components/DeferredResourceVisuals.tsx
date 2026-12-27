@@ -141,15 +141,15 @@ export function ProjectPulseBand({
 
       <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 border-t border-line/70 pt-2 text-[11px] text-ink-faint">
         <span className="font-semibold uppercase tracking-wide">Jump to</span>
-        <button type="button" onClick={() => onJumpToSection?.('About')} className={`${STANDING_DOOR_CLASS} hover:text-ink`}>
+        <button type="button" onClick={() => onJumpToSection?.('About')} className={`inline-flex min-h-6 items-center ${STANDING_DOOR_CLASS} hover:text-ink`}>
           Overview &amp; Coordination
         </button>
         {own && (
-          <button type="button" onClick={() => onJumpToSection?.('Instructions')} className={`${STANDING_DOOR_CLASS} hover:text-ink`}>
+          <button type="button" onClick={() => onJumpToSection?.('Instructions')} className={`inline-flex min-h-6 items-center ${STANDING_DOOR_CLASS} hover:text-ink`}>
             Configuration
           </button>
         )}
-        <button type="button" onClick={() => onJumpToSection?.('Changes')} className={`${STANDING_DOOR_CLASS} hover:text-ink`}>
+        <button type="button" onClick={() => onJumpToSection?.('Changes')} className={`inline-flex min-h-6 items-center ${STANDING_DOOR_CLASS} hover:text-ink`}>
           History &amp; Discussion
         </button>
       </div>
@@ -202,5 +202,5 @@ export const McpAdmissionWafer = defer('McpAdmissionWafer')
 export const A2aImportEdgeBadge = defer('A2aImportEdgeBadge')
 export const ConnectedResourcesEgoStrip = defer(
   'ConnectedResourcesEgoStrip',
-  <div className="mb-5 min-h-[42px] rounded-xl border border-line bg-surface px-3.5 py-2.5" aria-hidden="true" />,
+  <div className="mb-5 min-h-[46px] rounded-xl border border-line bg-surface px-3.5 py-2.5" aria-hidden="true" />,
 )

@@ -287,7 +287,7 @@ export function RoutineFusedTraceBand({
           <button
             type="button"
             onClick={() => onOpenRun(activeRun.id)}
-            className={`shrink-0 ${STANDING_DOOR_CLASS}`}
+            className={`inline-flex min-h-6 shrink-0 items-center ${STANDING_DOOR_CLASS} hover:text-ink`}
           >
             Open run transcript
           </button>
@@ -568,12 +568,12 @@ export function ProvenanceBreadcrumbTrail({
           <button
             type="button"
             onClick={onOpenOrigin}
-            className="rounded-md border border-line bg-panel px-2 py-0.5 text-[11px] font-medium text-ink transition hover:border-co hover:text-co-strong"
+            className="inline-flex min-h-6 items-center rounded-md border border-line bg-panel px-2 py-0.5 text-[11px] font-medium text-ink transition hover:border-co hover:text-co-strong"
           >
             From: {originLabel}
           </button>
         ) : (
-          <span className="rounded-md border border-line bg-panel px-2 py-0.5 text-[11px] text-ink-soft">
+          <span className="inline-flex min-h-6 items-center rounded-md border border-line bg-panel px-2 py-0.5 text-[11px] text-ink-soft">
             From: {originLabel}
           </span>
         )
@@ -582,7 +582,7 @@ export function ProvenanceBreadcrumbTrail({
         <ArrowRight size={11} className="shrink-0 text-ink-faint" aria-hidden="true" />
       )}
       {versionLabel && (
-        <span className="rounded-md border border-line bg-surface px-2 py-0.5 font-mono text-[11px] font-medium text-ink">
+        <span className="inline-flex min-h-6 items-center rounded-md border border-line bg-surface px-2 py-0.5 font-mono text-[11px] font-medium text-ink">
           {versionLabel}
         </span>
       )}
@@ -594,12 +594,12 @@ export function ProvenanceBreadcrumbTrail({
           <button
             type="button"
             onClick={onOpenTarget}
-            className="rounded-md border border-line bg-panel px-2 py-0.5 text-[11px] font-medium text-ink transition hover:border-co hover:text-co-strong"
+            className="inline-flex min-h-6 items-center rounded-md border border-line bg-panel px-2 py-0.5 text-[11px] font-medium text-ink transition hover:border-co hover:text-co-strong"
           >
             {targetLabel}
           </button>
         ) : (
-          <span className="rounded-md border border-line bg-panel px-2 py-0.5 text-[11px] text-ink-soft">
+          <span className="inline-flex min-h-6 items-center rounded-md border border-line bg-panel px-2 py-0.5 text-[11px] text-ink-soft">
             {targetLabel}
           </span>
         )
@@ -953,7 +953,7 @@ export function ConnectedResourcesEgoStrip({
         key={item.key}
         type="button"
         onClick={item.onClick}
-        className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-[11px] font-medium text-ink transition hover:border-co hover:text-co-strong"
+        className="inline-flex min-h-6 items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-[11px] font-medium text-ink transition hover:border-co hover:text-co-strong"
       >
         <span className="truncate max-w-44">{item.label}</span>
         {item.meta && <span className="text-ink-faint">· {item.meta}</span>}
@@ -961,7 +961,7 @@ export function ConnectedResourcesEgoStrip({
     ) : (
       <span
         key={item.key}
-        className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-[11px] text-ink-soft"
+        className="inline-flex min-h-6 items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-[11px] text-ink-soft"
       >
         <span className="truncate max-w-44">{item.label}</span>
         {item.meta && <span className="text-ink-faint">· {item.meta}</span>}

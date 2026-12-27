@@ -6409,7 +6409,7 @@ function MessagesSection({ onOpenAgentRequests }: { onOpenAgentRequests?: () => 
                     type="button"
                     disabled={composeHeld}
                     onClick={() => setRecipient(name)}
-                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                    className={`inline-flex min-h-6 items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
                       chosenRecipient === name
                         ? 'border-co bg-co-tint text-co-strong'
                         : 'border-line bg-panel text-ink-soft hover:border-line-strong hover:text-ink'
@@ -6537,7 +6537,7 @@ function MessagesSection({ onOpenAgentRequests }: { onOpenAgentRequests?: () => 
         <button
           type="button"
           onClick={() => (onOpenAgentRequests ? onOpenAgentRequests() : rel.navigate('agents'))}
-          className={`${STANDING_DOOR_CLASS} hover:text-ink`}
+          className={`inline-flex min-h-6 items-center ${STANDING_DOOR_CLASS} hover:text-ink`}
         >
           Open cross-agent requests
         </button>

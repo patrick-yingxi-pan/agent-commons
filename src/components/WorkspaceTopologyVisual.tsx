@@ -354,7 +354,7 @@ export default function WorkspaceTopologyVisual({
             type="button"
             aria-pressed={mode === 'wiring'}
             onClick={() => setMode('wiring')}
-            className={`rounded-md px-2.5 py-1 font-medium transition ${
+            className={`inline-flex min-h-6 items-center rounded-md px-2.5 py-1 font-medium transition ${
               mode === 'wiring' ? 'bg-surface text-ink ring-1 ring-line-strong' : 'text-ink-soft hover:text-ink'
             }`}
           >
@@ -364,7 +364,7 @@ export default function WorkspaceTopologyVisual({
             type="button"
             aria-pressed={mode === 'matrix'}
             onClick={() => setMode('matrix')}
-            className={`rounded-md px-2.5 py-1 font-medium transition ${
+            className={`inline-flex min-h-6 items-center rounded-md px-2.5 py-1 font-medium transition ${
               mode === 'matrix' ? 'bg-surface text-ink ring-1 ring-line-strong' : 'text-ink-soft hover:text-ink'
             }`}
           >
@@ -448,16 +448,14 @@ export default function WorkspaceTopologyVisual({
                 <span className="h-2 w-2 rounded-full bg-warn" aria-hidden="true" /> Local stdio OS / Attention
               </span>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={() => rel.navigate('models')} className={STANDING_DOOR_CLASS}>
+            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
+              <button type="button" onClick={() => rel.navigate('models')} className={`inline-flex min-h-6 items-center ${STANDING_DOOR_CLASS} hover:text-ink`}>
                 Models
               </button>
-              <span aria-hidden="true">·</span>
-              <button type="button" onClick={() => rel.navigate('contexts')} className={STANDING_DOOR_CLASS}>
+              <button type="button" onClick={() => rel.navigate('contexts')} className={`inline-flex min-h-6 items-center ${STANDING_DOOR_CLASS} hover:text-ink`}>
                 Contexts
               </button>
-              <span aria-hidden="true">·</span>
-              <button type="button" onClick={() => onOpenSubview('requests')} className={STANDING_DOOR_CLASS}>
+              <button type="button" onClick={() => onOpenSubview('requests')} className={`inline-flex min-h-6 items-center ${STANDING_DOOR_CLASS} hover:text-ink`}>
                 Cross-agent requests
               </button>
             </div>
@@ -481,7 +479,7 @@ export default function WorkspaceTopologyVisual({
                           type="button"
                           onClick={() => rel.navigate('projects', p.id)}
                           title={p.name}
-                          className={`block max-w-full truncate text-left ${STANDING_DOOR_CLASS}`}
+                          className={`inline-flex min-h-6 max-w-full items-center truncate text-left ${STANDING_DOOR_CLASS}`}
                         >
                           {p.name}
                         </button>
@@ -496,7 +494,7 @@ export default function WorkspaceTopologyVisual({
                         <button
                           type="button"
                           onClick={() => onOpenAgentPage(a.id)}
-                          className={`inline-flex max-w-full items-center gap-1 ${STANDING_DOOR_CLASS}`}
+                          className={`inline-flex min-h-6 max-w-full items-center gap-1 ${STANDING_DOOR_CLASS}`}
                         >
                           <span className="truncate">{a.label}</span>
                           <ArrowRight size={10} className="shrink-0" aria-hidden="true" />
@@ -510,7 +508,7 @@ export default function WorkspaceTopologyVisual({
                               <button
                                 type="button"
                                 onClick={() => rel.navigate('projects', p.id)}
-                                className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-md border border-ok/40 bg-ok-tint px-2 py-0.5 font-medium text-ok-text transition hover:border-ok"
+                                className="inline-flex min-h-6 max-w-full flex-wrap items-center gap-1 rounded-md border border-ok/40 bg-ok-tint px-2 py-0.5 font-medium text-ok-text transition hover:border-ok"
                               >
                                 <span className="truncate">{comm.role ?? 'writer'}</span>
                                 {comm.standing && (
@@ -532,7 +530,7 @@ export default function WorkspaceTopologyVisual({
             </div>
           )}
           <div className="flex justify-end border-t border-line/70 pt-2 text-[11px]">
-            <button type="button" onClick={() => onOpenSubview('commissions')} className={STANDING_DOOR_CLASS}>
+            <button type="button" onClick={() => onOpenSubview('commissions')} className={`inline-flex min-h-6 items-center ${STANDING_DOOR_CLASS} hover:text-ink`}>
               Manage all commissions →
             </button>
           </div>
