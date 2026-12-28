@@ -38,6 +38,7 @@ const commons = { name: 'Commons', path: '/commons', heading: 'Commons' }
 const projects = { name: 'Projects', path: '/projects', heading: 'Projects' }
 const artifacts = { name: 'Artifacts', path: '/artifacts', heading: 'Artifacts' }
 const models = { name: 'Models', path: '/models', heading: 'Models' }
+const bridges = { name: 'Bridges', path: '/bridges', heading: 'Bridges' }
 const agents = { name: 'Agents', path: '/agents', heading: 'Agents' }
 const routines = { name: 'Routines', path: '/scheduled', heading: 'Routines' }
 const customize = { name: 'Customize', path: '/customize', heading: 'Customize' }
@@ -50,6 +51,7 @@ test('Commons has no detectable WCAG 2.2 AA violations', async ({ page }) => aud
 test('Projects has no detectable WCAG 2.2 AA violations', async ({ page }) => auditSurface(page, projects, WIDE))
 test('Artifacts has no detectable WCAG 2.2 AA violations', async ({ page }) => auditSurface(page, artifacts, WIDE))
 test('Models has no detectable WCAG 2.2 AA violations', async ({ page }) => auditSurface(page, models, WIDE))
+test('Bridges has no detectable WCAG 2.2 AA violations', async ({ page }) => auditSurface(page, bridges, WIDE))
 test('Agents has no detectable WCAG 2.2 AA violations', async ({ page }) => auditSurface(page, agents, WIDE))
 test('Routines has no detectable WCAG 2.2 AA violations', async ({ page }) => auditSurface(page, routines, WIDE))
 test('Customize has no detectable WCAG 2.2 AA violations', async ({ page }) => auditSurface(page, customize, WIDE))
@@ -59,6 +61,7 @@ test('Commons remains WCAG 2.2 AA-clean on the narrow tier', async ({ page }) =>
 test('Projects remains WCAG 2.2 AA-clean on the narrow tier', async ({ page }) => auditSurface(page, projects, NARROW))
 test('Artifacts remains WCAG 2.2 AA-clean on the narrow tier', async ({ page }) => auditSurface(page, artifacts, NARROW))
 test('Models remains WCAG 2.2 AA-clean on the narrow tier', async ({ page }) => auditSurface(page, models, NARROW))
+test('Bridges remains WCAG 2.2 AA-clean on the narrow tier', async ({ page }) => auditSurface(page, bridges, NARROW))
 
 test('core creation dialogs have no detectable WCAG 2.2 AA violations', async ({ page }) => {
   await page.setViewportSize(WIDE)
@@ -69,6 +72,12 @@ test('core creation dialogs have no detectable WCAG 2.2 AA violations', async ({
   await expect(page.getByRole('dialog', { name: 'New provider' })).toBeVisible()
   await expect(page.getByRole('dialog', { name: 'New provider' }).getByRole('textbox', { name: 'Name', exact: true })).toBeVisible()
   await assertWcag22Aa(page, 'New provider dialog')
+
+  await page.goto('/bridges')
+  await expect(page.getByRole('heading', { level: 1, name: 'Bridges' })).toBeVisible()
+  await page.getByRole('button', { name: 'Pair bridge', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Pair a new Bridge' })).toBeVisible()
+  await assertWcag22Aa(page, 'Pair bridge dialog')
 
   await page.goto('/artifacts')
   await expect(page.getByRole('heading', { level: 1, name: 'Artifacts' })).toBeVisible()

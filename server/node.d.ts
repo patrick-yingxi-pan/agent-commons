@@ -17,20 +17,23 @@ declare module 'node:http' {
     on(event: 'close', cb: () => void): void
   }
   export interface ClientRequest {
+    write(chunk: string | Uint8Array): boolean
     end(body?: Uint8Array): void
     destroy(error?: Error): void
     on(event: 'error', callback: (error: unknown) => void): void
+    on(event: 'timeout', callback: () => void): void
     on(event: 'upgrade', callback: (response: IncomingMessage, socket: { destroy(): void }) => void): void
   }
   export interface RequestOptions {
     method: string
     headers: Record<string, string>
-    agent: false
-    autoSelectFamily: boolean
-    family: number
-    maxHeaderSize: number
-    rejectUnauthorized: true
-    lookup(host: string, options: unknown, callback: (error: Error | null, address: string, family: number) => void): void
+    timeout?: number
+    agent?: false
+    autoSelectFamily?: boolean
+    family?: number
+    maxHeaderSize?: number
+    rejectUnauthorized?: true
+    lookup?(host: string, options: unknown, callback: (error: Error | null, address: string, family: number) => void): void
   }
   export function request(url: URL, options: RequestOptions, callback: (response: IncomingMessage) => void): ClientRequest
   export interface ServerResponse {
@@ -95,10 +98,12 @@ declare module 'node:fs' {
   export function readSync(fd: number, buffer: Uint8Array, offset: number, length: number, position: number): number
   export const constants: { O_RDONLY: number; O_NOFOLLOW?: number; O_NONBLOCK?: number }
   export function readdirSync(path: string): string[]
+  export function readdirSync(path: string, options: { withFileTypes: true }): Dirent[]
   export interface Dirent {
     name: string
     isFile(): boolean
     isDirectory(): boolean
+    isSymbolicLink?(): boolean
   }
   export interface Dir {
     readSync(): Dirent | null
@@ -113,6 +118,11 @@ declare module 'node:fs' {
   export function rmSync(path: string, options?: { force?: boolean; recursive?: boolean }): void
 }
 
+declare module 'node:os' {
+  export function hostname(): string
+  export function tmpdir(): string
+}
+
 declare module 'node:path' {
   export function join(...parts: string[]): string
   export function extname(p: string): string
@@ -120,6 +130,7 @@ declare module 'node:path' {
   export function dirname(p: string): string
   export function basename(p: string, ext?: string): string
   export function relative(from: string, to: string): string
+  export function isAbsolute(p: string): boolean
   export const sep: string
 }
 
@@ -169,6 +180,12 @@ declare const process: {
   cwd(): string
   pid: number
   platform: string
+  stdin: {
+    on(event: 'data', cb: (chunk: unknown) => void): void
+    on(event: 'end' | 'close', cb: () => void): void
+  }
+  stdout: { write(chunk: string | Uint8Array): boolean }
+  stderr: { write(chunk: string | Uint8Array): boolean }
   exit(code?: number): never
   on(event: string, listener: (...args: unknown[]) => void): void
 }

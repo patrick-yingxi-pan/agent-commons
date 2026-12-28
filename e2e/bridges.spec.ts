@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { test, expect } from '@playwright/test'
 import { assertWcag22Aa } from './accessibility-helpers.ts'
 import { ms } from './budget.ts'
+import { newUser } from './social-helpers.ts'
 
 test('Two-layer Bridges topology, CAS Layer-2 provisioning, provenance doors, and Responsive/AA', async ({ page }) => {
   test.setTimeout(ms(90_000))
@@ -163,4 +164,169 @@ test('Pair bridge ceremony reveals one-time br_live secret, supports secret rota
   await page.locator('[data-confirm-delete-bridge]').click()
   await expect(page).toHaveURL(/\/bridges$/)
   await expect(page.getByText(label, { exact: true })).toHaveCount(0)
+})
+
+test('Multi-tenant isolation walls Bridges and their Layer-2 projections across browser tenants', async ({ browser }) => {
+  test.setTimeout(ms(90_000))
+  const ada = await newUser(browser)
+  const maya = await newUser(browser, {
+    'x-tenant-id': 'tenant-growthworks',
+    'x-user-id': 'user-maya',
+  })
+  const privateLabel = `Acme Private Edge ${randomUUID().slice(0, 6)}`
+  const privateModelLabel = `Acme Private Qwen ${randomUUID().slice(0, 6)}`
+  let adaBridgeId: string | null = null
+
+  try {
+    const created = await ada.page.request.post('/api/v1/bridges', {
+      data: {
+        label: privateLabel,
+        host: 'acme-private.internal',
+        offerings: [
+          {
+            offeringId: 'private-qwen',
+            family: 'model',
+            label: privateModelLabel,
+            detail: '127.0.0.1:11434',
+            scopes: ['qwen-coder'],
+            monotonic: true,
+            deliveryMode: 'live',
+            descriptor: {
+              family: 'model',
+              protocol: 'anthropic-messages',
+              modelFamily: 'qwen',
+              defaultModelId: 'qwen-coder',
+              models: [{ id: 'qwen-coder', label: 'Qwen Coder' }],
+            },
+          },
+        ],
+      },
+    })
+    expect(created.ok()).toBe(true)
+    const createdJson = (await created.json()) as { bridge: { id: string } }
+    adaBridgeId = createdJson.bridge.id
+
+    const provisioned = await ada.page.request.patch(`/api/v1/bridges/${adaBridgeId}`, {
+      data: {
+        provisions: [{ offeringId: 'private-qwen', provisioned: true }],
+        expectedRevision: 0,
+      },
+    })
+    expect(provisioned.ok()).toBe(true)
+
+    // Ada sees her Bridge on /bridges and its provisioned model on /models.
+    await ada.page.setViewportSize({ width: 1280, height: 800 })
+    await ada.page.goto('/bridges')
+    await expect(ada.page.getByText(privateLabel, { exact: true }).first()).toBeVisible()
+    await ada.page.goto('/models')
+    await expect(ada.page.getByText(privateModelLabel, { exact: true }).first()).toBeVisible()
+
+    // Foreign tenant Maya sees zero Acme Bridges on /bridges and zero Acme Layer-2 projections on /models or /contexts.
+    await maya.page.setViewportSize({ width: 1280, height: 800 })
+    await maya.page.goto('/bridges')
+    await expect(maya.page.getByRole('heading', { name: 'Bridges', exact: true })).toBeVisible()
+    await expect(maya.page.getByText(privateLabel)).toHaveCount(0)
+    await expect(maya.page.getByText('Analytics VPC Bridge')).toHaveCount(0)
+
+    await maya.page.goto('/models')
+    await expect(maya.page.getByRole('heading', { name: 'Models', exact: true })).toBeVisible()
+    await expect(maya.page.getByText(privateModelLabel)).toHaveCount(0)
+    await expect(maya.page.getByText('VPC vLLM Cluster')).toHaveCount(0)
+
+    await maya.page.goto('/contexts')
+    await expect(maya.page.getByRole('heading', { name: 'Contexts', exact: true })).toBeVisible()
+    await expect(maya.page.getByText('Metrics Warehouse Replica')).toHaveCount(0)
+
+    // Deep-linking Maya directly to Ada's Bridge renders the unavailable face with zero metadata leakage.
+    await maya.page.goto(`/bridges/${adaBridgeId}`)
+    await expect(maya.page.locator('[data-resource-unavailable]')).toBeVisible()
+    await expect(maya.page.getByText(privateLabel)).toHaveCount(0)
+    await expect(maya.page.getByText('acme-private.internal')).toHaveCount(0)
+  } finally {
+    if (adaBridgeId) {
+      await ada.page.request.delete(`/api/v1/bridges/${adaBridgeId}`, { data: {} }).catch(() => undefined)
+    }
+    await ada.context.close()
+    await maya.context.close()
+  }
+})
+
+test('Layer-2 Bridge resources attach via conversation Add-context and enforce Agent-binding conflict recovery', async ({ page }) => {
+  test.setTimeout(ms(90_000))
+  let sessionId: string | null = null
+  let agentId: string | null = null
+
+  try {
+    // 1. Create an isolated conversation and attach Ada's provisioned Bridge connector via `+ Add context`.
+    const sessionRes = await page.request.post('/api/v1/sessions', {
+      data: { title: `Bridge Context Walk ${randomUUID().slice(0, 6)}` },
+    })
+    expect(sessionRes.ok()).toBe(true)
+    sessionId = ((await sessionRes.json()) as { id: string }).id
+
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto(`/s/${sessionId}`)
+    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled()
+
+    await page.getByRole('button', { name: 'Add context' }).click()
+    const picker = page.getByRole('dialog', { name: 'Add context' })
+    await expect(picker).toBeVisible()
+    await picker.getByRole('button', { name: /^Connector/ }).click()
+
+    const moreBtn = picker.getByRole('button', { name: /More connected/ })
+    await expect(moreBtn).toBeVisible()
+    await moreBtn.hover()
+    const moreFlyout = page.getByRole('dialog', { name: 'More connected' })
+    await expect(moreFlyout).toBeVisible()
+    await moreFlyout.getByRole('button', { name: /Metrics Warehouse Replica/ }).click()
+    await picker.getByRole('button', { name: 'Done', exact: true }).click()
+    await expect(picker).toHaveCount(0)
+    await expect(page.getByText('Metrics Warehouse Replica').first()).toBeVisible()
+
+    // 2. Bind an Agent to Ada's provisioned Bridge model (`vpc-vllm`) and verify unprovisioning surfaces the 409 conflict hold.
+    const bridgeRes = await page.request.get('/api/v1/bridges/bridge-vpc-analytics')
+    expect(bridgeRes.ok()).toBe(true)
+    const bridgeJson = (await bridgeRes.json()) as {
+      provisions: Array<{ offeringId: string; projectedId: string }>
+    }
+    const vllmProviderId = bridgeJson.provisions.find((p) => p.offeringId === 'vpc-vllm')?.projectedId
+    expect(Boolean(vllmProviderId)).toBe(true)
+
+    const promptsRes = await page.request.get('/api/v1/system-prompts')
+    expect(promptsRes.ok()).toBe(true)
+    const promptsJson = (await promptsRes.json()) as Array<{ id: string }>
+    expect(promptsJson.length).toBeGreaterThan(0)
+
+    const agentRes = await page.request.post('/api/v1/agents', {
+      data: {
+        label: `VPC Bound Agent ${randomUUID().slice(0, 6)}`,
+        providerId: vllmProviderId,
+        systemPromptId: promptsJson[0]!.id,
+        tools: [],
+      },
+    })
+    expect(agentRes.ok(), await agentRes.text()).toBe(true)
+    agentId = ((await agentRes.json()) as { id: string }).id
+
+    await page.goto('/bridges/bridge-vpc-analytics')
+    await expect(page.getByRole('heading', { name: 'Analytics VPC Bridge', exact: true })).toBeVisible()
+    const vllmToggle = page.locator('[data-provision-toggle="vpc-vllm"]')
+    await expect(vllmToggle).toHaveAttribute('aria-pressed', 'true')
+
+    await vllmToggle.click()
+    const notice = page.locator('[data-revisioned-mutation="bridge"][data-bridge-mutation="failed"]')
+    await expect(notice).toBeVisible()
+    await expect(notice).toContainText(/still uses? this provisioned model/)
+
+    await notice.getByRole('button', { name: 'Dismiss', exact: true }).click()
+    await expect(notice).toHaveCount(0)
+    await expect(vllmToggle).toHaveAttribute('aria-pressed', 'true')
+  } finally {
+    if (agentId) {
+      await page.request.delete(`/api/v1/agents/${agentId}`, { data: { expectedRevision: 0 } }).catch(() => undefined)
+    }
+    if (sessionId) {
+      await page.request.delete(`/api/v1/sessions/${sessionId}`, { data: {} }).catch(() => undefined)
+    }
+  }
 })

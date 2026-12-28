@@ -384,10 +384,10 @@ test('contract/ imports only other contract modules — no React, no node:, no U
   )
 })
 
-// ── The Node runtime only type-strips: contract + server must be erasable TS ──
-test('contract/ + server/ use only erasable TypeScript (no enum / namespace / param-property / decorator)', () => {
+// ── The Node runtime only type-strips: contract + server + connector must be erasable TS ──
+test('contract/ + server/ + connector/ use only erasable TypeScript (no enum / namespace / param-property / decorator)', () => {
   const offenders = []
-  for (const dir of ['contract', 'server']) {
+  for (const dir of ['contract', 'server', 'connector']) {
     for (const file of filesUnder(dir)) {
       // NB: `filesUnder` already excludes the suites and testkit — they are not
       // the shipped runtime surface, and a suite proves its own erasability by
@@ -860,4 +860,61 @@ test('the React frontend never imports backend fixtures from server/data/', () =
     }
   }
   assert.deepEqual(offenders, [], `frontend files must not import server/data fixtures:\n${offenders.join('\n')}`)
+})
+
+test('connector/ daemons stay typechecked, packaged, and strictly self-contained (node:* runtime + contract type-only)', () => {
+  const checkTsconfig = (raw: string) => {
+    const parsed = JSON.parse(raw) as { include?: string[] }
+    assert.ok(parsed.include?.includes('connector'), 'tsconfig.json must typecheck connector/ against contract/*')
+  }
+  const tsconfigRaw = read(join(ROOT, 'tsconfig.json'))
+  checkTsconfig(tsconfigRaw)
+  assert.throws(
+    () => checkTsconfig(JSON.stringify({ include: ['src', 'contract', 'server'] })),
+    /must typecheck connector\//,
+  )
+
+  const checkConnectorImports = (source: string, label: string) => {
+    for (const m of source.matchAll(/^\s*import\s+([\s\S]*?)\s+from\s+'([^']+)'/gm)) {
+      const clause = m[1].trim()
+      const spec = m[2]
+      if (spec.startsWith('node:')) continue
+      assert.ok(
+        clause.startsWith('type ') && spec.startsWith('../contract/'),
+        `${label}: non-node import '${spec}' must be 'import type' from ../contract/* so stripTypeScriptTypes leaves zero external dependencies`,
+      )
+    }
+    assert.doesNotMatch(
+      source,
+      /\b(?:window|document|localStorage|sessionStorage)\b/,
+      `${label}: headless Node connector cannot depend on browser globals`,
+    )
+  }
+
+  const connectorFiles = filesUnder('connector', ['.ts'])
+  assert.ok(connectorFiles.some((f) => f.endsWith('bridge-connector.ts')), 'bridge-connector.ts is in scope')
+  assert.ok(connectorFiles.some((f) => f.endsWith('relay-connector.ts')), 'relay-connector.ts is in scope')
+  for (const file of connectorFiles) {
+    const rel = file.slice(ROOT.length + 1)
+    assert.equal(ignoreFromPackage(`/${rel}`), false, `${rel} must ship inside the packaged desktop application`)
+    const source = stripComments(read(file))
+    checkConnectorImports(source, rel)
+  }
+  assert.throws(
+    () => checkConnectorImports("import { BRIDGE_SECRET_PREFIX } from '../contract/bridges.ts'", 'mutant'),
+    /must be 'import type'/,
+  )
+
+  const routes = read(join(ROOT, 'server', 'routes', 'index.ts')).replace(/(^|\s)\/\/.*$/gm, '$1')
+  const checkCeremonies = (src: string) => {
+    assert.match(src, /r\.uiFormGet\(\s*'\/bridges\/creation-secret\/:key'/, 'creation-secret recovery must remain UI-only')
+    assert.match(src, /r\.uiFormPost\(\s*'\/bridges\/:id\/rotate-secret'/, 'secret rotation must remain UI-only')
+    assert.doesNotMatch(src, /r\.(?:get|aliasGet|intrinsicGet)\(\s*'\/bridges\/creation-secret\/:key'/)
+    assert.doesNotMatch(src, /r\.post\(\s*'\/bridges\/:id\/rotate-secret'/)
+  }
+  checkCeremonies(routes)
+  assert.throws(
+    () => checkCeremonies(routes.replace("r.uiFormPost(\n    '/bridges/:id/rotate-secret'", "r.post(\n    '/bridges/:id/rotate-secret'")),
+    /secret rotation must remain UI-only/,
+  )
 })

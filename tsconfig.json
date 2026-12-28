@@ -27,6 +27,7 @@
     "src",
     "contract",
     "server",
+    "connector",
     "vite.config.ts"
   ],
   "exclude": [

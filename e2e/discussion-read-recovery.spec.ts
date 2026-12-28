@@ -36,8 +36,9 @@ test('opening a DM freezes its rendered post across failure, navigation, and a l
   test.setTimeout(ms(70_000))
   const ada = await newUser(browser)
   const maya = await newUser(browser, MAYA_HEADERS)
-  const earlyBody = `Freeze this read position ${STAMP}`
-  const lateBody = `Arrived after the view ${STAMP}`
+  const runStamp = `${STAMP}-${(sequence += 1)}`
+  const earlyBody = `Freeze this read position ${runStamp}`
+  const lateBody = `Arrived after the view ${runStamp}`
 
   try {
     await settleExisting(ada.page.request)
@@ -71,11 +72,14 @@ test('opening a DM freezes its rendered post across failure, navigation, and a l
     const failure = ada.page.locator('[data-discussion-read="failed"]')
     await expect(failure).toContainText('Couldn’t confirm your read position', { timeout: ms(20_000) })
 
+    await expect(ada.page.getByRole('navigation', { name: 'Sections' }).getByText('Loading discussions…')).toHaveCount(0)
     await gotoSection(ada.page, 'Models')
+    await expect(ada.page.getByRole('heading', { name: 'Models', exact: true })).toBeVisible()
     await expect(failure).toBeVisible()
     await sendFromMaya(maya.page.request, lateBody)
 
     await gotoSection(ada.page, 'Messages')
+    await expect(ada.page.getByRole('heading', { name: 'Messages', exact: true })).toBeVisible()
     const lateRow = messageRow(ada.page, lateBody)
     await expect(lateRow).toHaveAttribute('data-message-read', 'failed')
     await expect(lateRow.getByLabel('2 unread')).toBeVisible()
@@ -103,7 +107,7 @@ test('a lost DM read acknowledgement reconciles once and heals another device pr
   const first = await newUser(browser)
   const second = await newUser(browser)
   const maya = await newUser(browser, MAYA_HEADERS)
-  const body = `One private read event ${STAMP}`
+  const body = `One private read event ${STAMP}-${(sequence += 1)}`
 
   try {
     await settleExisting(first.page.request)
