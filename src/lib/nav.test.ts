@@ -4,7 +4,7 @@
  *  push→pop sequence, and the destination-naming label. */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { sameLocation, pushLocation, resolveBackLabel, SECTION_LABELS, type BackLabelNames, type NavLocation } from './nav.ts'
+import { sameLocation, pushLocation, resolveBackLabel, resolveSectionPaneTitle, SECTION_LABELS, type BackLabelNames, type NavLocation } from './nav.ts'
 import { PANE_SEED_KEYS } from './paneNav.ts'
 import { BACK_LABEL_SOURCES } from './nav.ts'
 import { join } from 'node:path'
@@ -197,4 +197,25 @@ test('the ONE back control feeds every name source it can be asked for', () => {
     1,
     'exactly one caller of resolveBackLabel — the shared BackButton',
   )
+})
+
+test('resolveSectionPaneTitle names addressed details, active subviews, and section roots for split-pane chrome', () => {
+  assert.equal(resolveSectionPaneTitle('projects', null), 'Projects')
+  assert.equal(resolveSectionPaneTitle('projects', { sub: null }), 'Projects')
+  assert.equal(
+    resolveSectionPaneTitle('projects', { sub: null, projectId: 'p1' }, { project: { p1: 'Platform hardening' } }),
+    'Projects / Platform hardening',
+  )
+  assert.equal(
+    resolveSectionPaneTitle('bridges', { sub: null, bridgeId: 'b1' }, { bridge: { b1: 'Analytics VPC Bridge' } }),
+    'Bridges / Analytics VPC Bridge',
+  )
+  assert.equal(
+    resolveSectionPaneTitle('projects', { sub: null, projectId: 'unknown' }, {}),
+    'Projects',
+    'unresolved detail ids degrade cleanly to the section root without printing opaque ids',
+  )
+  assert.equal(resolveSectionPaneTitle('agents', { sub: 'prompts' }), 'Agents · Prompts')
+  assert.equal(resolveSectionPaneTitle('admin', { sub: 'audit' }), 'Maintain · Audit')
+  assert.equal(resolveSectionPaneTitle('commons', { sub: 'following' }), 'Commons · Following')
 })

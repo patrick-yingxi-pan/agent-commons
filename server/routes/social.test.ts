@@ -426,6 +426,11 @@ test('SOCIAL-7: continuing a conversation from a turn is a DIRECT act, not a pro
   assert.equal(replay.json.title, 'Current branch title', 'replay returns current represented truth')
   assert.equal(store.listSessions(AUDIENCE).filter((session) => session.id === expectedId).length, 1)
   assert.equal(
+    store.listSessions(AUDIENCE).find((session) => session.id === expectedId)?.forkedFrom?.sessionId,
+    source.id,
+    'session list summary preserves fork lineage',
+  )
+  assert.equal(
     store.listNotifications(store.defaultTenantId())
       .filter((notification) => notification.kind === 'social.forked').length,
     bellsBefore + 1,

@@ -53,8 +53,16 @@ export function ConversationPane({
   // The LIVE row — with the loadSession-cache fallback for rows the list
   // doesn't carry (run sessions): title, routine breadcrumb, compact, and the
   // writable model pick all resolve for them too.
+  const listRow = (useSessions().data ?? []).find((s) => s.id === sessionId)
+  const cachedRow = peek<Session>(keys.session(sessionId))
   const row =
-    (useSessions().data ?? []).find((s) => s.id === sessionId) ?? peek<Session>(keys.session(sessionId))
+    listRow && cachedRow
+      ? {
+          ...cachedRow,
+          ...listRow,
+          forkedFrom: listRow.forkedFrom ?? cachedRow.forkedFrom,
+        }
+      : (listRow ?? cachedRow)
   const isDraft = sessionId === DRAFT_ID
   const [tool, setTool] = useState<{ sessionId: string; kind: 'search' | 'download' } | null>(null)
   const canControlTurn = isDraft || row?.own === true
@@ -187,6 +195,10 @@ export function ConversationPane({
         back={backOut ? { to: navLocationOfLoc(backOut.loc), onBack: backOut.go } : undefined}
         onOpenProject={nav.onOpenProject}
         onOpenSchedule={nav.onOpenSchedule}
+        onOpenForkSource={(source) => {
+          nav.onOpenSession(source.sessionId)
+          nav.onFocusHere({ messageId: source.atMessageId })
+        }}
         // A run session's floating run-history click-down (UI-15): selecting a
         // sibling run retargets THIS pane in place — the same session door as
         // every navigation.

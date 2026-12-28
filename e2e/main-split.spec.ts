@@ -57,8 +57,16 @@ test('split duplicates the focused conversation; the rail retargets the focused 
   await paneB.getByText('Platform hardening').first().click()
   await expect(paneB.getByText('The platform team')).toBeVisible()
   await expect(page).toHaveURL(/\/projects\/[^/]+$/)
+  await expect(paneB.locator('[data-pane-title]')).toHaveText('Projects / Platform hardening')
   // Hopping to pane a and back restores the DEEP address, not the section root.
   await page.locator('[data-main-pane="a"]').dispatchEvent('pointerdown')
+  await expect(page).toHaveURL(/\/s\/auth-refactor$/)
+  await paneB.dispatchEvent('pointerdown')
+  await expect(page).toHaveURL(/\/projects\/[^/]+$/)
+
+  // Keyboard focus alone (without pointerdown) also synchronizes the focused pane and URL (UI-A3).
+  await page.locator('[data-main-pane="a"] textarea').focus()
+  await expect(page.locator('[data-main-pane="a"]')).toHaveAttribute('data-focused', 'true')
   await expect(page).toHaveURL(/\/s\/auth-refactor$/)
   await paneB.dispatchEvent('pointerdown')
   await expect(page).toHaveURL(/\/projects\/[^/]+$/)

@@ -1,10 +1,13 @@
 import { CopyButton } from './CopyButton'
+import { Spinner } from './Spinner'
 import { STANDING_DOOR_CLASS } from '../lib/textDoor'
 import { openAuthScreen } from '../controller/useAuthScreen'
 import { useId, type InputHTMLAttributes, type ReactNode } from 'react'
 import { FORM_INPUT_CLASS } from '../lib/formInput'
 import { SECONDARY_BUTTON_CLASS } from '../lib/button'
-import type { PartnerCapability, PartnerCatalog } from '../../contract/taskPartners'
+import { SECTION_BODY_CLASS } from '../lib/foldHeader'
+import { LEDGER_RULE_CLASS } from '../lib/ledger'
+import type { PartnerApplication, PartnerCapability, PartnerCatalog } from '../../contract/taskPartners'
 import type { QueryState } from '../api/cache'
 
 export const roleNames: Record<PartnerCapability, string> = {
@@ -12,7 +15,7 @@ export const roleNames: Record<PartnerCapability, string> = {
   custodian: 'Reward custodian',
   verifier: 'Acceptance verifier',
 }
-export const applicationStates = {
+export const applicationStates: Record<PartnerApplication['state'], string> = {
   awaiting_proof: 'Proof required',
   sandbox_testing: 'Sandbox testing',
   in_review: 'In review',
@@ -20,6 +23,14 @@ export const applicationStates = {
   rejected: 'Rejected',
   suspended: 'Suspended',
   revoked: 'Revoked',
+}
+export function applicationStateBadgeClass(state: PartnerApplication['state']): string {
+  if (state === 'active') return 'border-ok/35 bg-ok-tint text-ok-text'
+  if (state === 'awaiting_proof' || state === 'in_review') return 'border-warn/40 bg-warn-tint text-warn-text'
+  if (state === 'rejected' || state === 'suspended' || state === 'revoked') {
+    return 'border-danger/40 bg-danger-tint text-danger-text'
+  }
+  return 'border-line bg-panel-2 text-ink-soft'
 }
 export const environmentName = (env: string) => (env === 'sandbox' ? 'Sandbox' : 'Production')
 export function PartnerField({
@@ -105,24 +116,27 @@ export function PartnerQueryStatus({
 }) {
   if (query.status === 'error')
     return (
-      <div role="alert" className="space-y-2">
+      <div role="alert" className="space-y-2 rounded-xl border border-danger/35 bg-danger-tint/40 p-3.5 text-[13px] text-ink">
         <p>{query.error?.message ?? 'Could not load this information.'}</p>
-        {(query.error as { status?: number })?.status === 401 && (
-          <button
-            className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
-            onClick={() => openAuthScreen({ kind: 'signin' })}
-          >
-            Sign in
+        <div className="flex flex-wrap gap-2">
+          {(query.error as { status?: number })?.status === 401 && (
+            <button
+              className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+              onClick={() => openAuthScreen({ kind: 'signin' })}
+            >
+              Sign in
+            </button>
+          )}
+          <button className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`} onClick={retry}>
+            Try again
           </button>
-        )}
-        <button className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`} onClick={retry}>
-          Try again
-        </button>
+        </div>
       </div>
     )
   if (!query.data)
     return (
-      <p role="status" className="text-[13px] text-ink-faint">
+      <p role="status" className="inline-flex items-center gap-2 py-2 text-[13px] text-ink-faint">
+        <Spinner size={13} />
         Loading…
       </p>
     )
@@ -130,9 +144,11 @@ export function PartnerQueryStatus({
 }
 export function PartnerGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="min-w-0 space-y-3 border-t border-line py-4">
-      <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
-      {children}
+    <section className="mt-6 min-w-0 first:mt-0">
+      <h2 className={`mb-3 pb-2 text-[12px] font-semibold uppercase tracking-wide text-ink-soft ${LEDGER_RULE_CLASS}`}>
+        {title}
+      </h2>
+      <div className={`${SECTION_BODY_CLASS} space-y-3`}>{children}</div>
     </section>
   )
 }

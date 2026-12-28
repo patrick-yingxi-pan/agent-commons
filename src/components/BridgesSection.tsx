@@ -56,6 +56,14 @@ import {
 import { useRelations } from '../controller/useRelations'
 import { DANGER_BUTTON_CLASS, FORM_ACTION_GROUP_CLASS, SECONDARY_BUTTON_CLASS, SOFT_BUTTON_CLASS } from '../lib/button'
 import {
+  bridgeCapabilitySummary,
+  bridgeEffectStatusVisual,
+  bridgeMonotonicityBadge,
+  bridgeOfferingDescriptorChips,
+  bridgeOfferingToolNames,
+  bridgeRecencyLabel,
+} from '../lib/bridgePresentation.ts'
+import {
   collectionProjectionItems,
   structuralCollectionProjection,
 } from '../lib/collectionProjection.ts'
@@ -72,6 +80,7 @@ import { INLINE_ACTION_CLASS } from '../lib/inlineAction.ts'
 import { LEDGER_LIST_CLASS, QUIET_CARD_CLASS } from '../lib/ledger.ts'
 import type { NavLocation } from '../lib/nav.ts'
 import { PAGE_HEADER_CLASS, PAGE_TITLE_CLASS } from '../lib/pageHeader.ts'
+import { relativeTime } from '../lib/relativeTime.ts'
 import { SCRIM_CLASS } from '../lib/scrim.ts'
 import { listBridges } from '../lib/sectionLists.ts'
 import { STANDING_DOOR_CLASS } from '../lib/textDoor.ts'
@@ -298,9 +307,27 @@ export function BridgesSection({
 function BridgeSynopsisRow({ bridge, onOpen }: { bridge: Bridge; onOpen: () => void }) {
   const provisionedCount = bridge.provisions.filter((p) => p.provisioned).length
   const totalOfferings = bridge.offerings.length
-  const descriptor = `${bridge.host} · ${KIND_LABEL[bridge.kind]}`
-  const meta = `${bridge.status} · ${provisionedCount}/${totalOfferings} provisioned`
-  return <SynopsisRow title={bridge.label} description={descriptor} meta={meta} onOpen={onOpen} />
+  const recency = bridgeRecencyLabel(bridge, relativeTime)
+  const descriptor = `${bridge.host} · ${KIND_LABEL[bridge.kind]} · ${recency}`
+  const statusLabel = bridge.status === 'online' ? 'Online' : 'Offline'
+  const activePart = bridge.activeCommands > 0 ? `${bridge.activeCommands} active · ` : ''
+  const meta = `${statusLabel} · ${activePart}${provisionedCount}/${totalOfferings} provisioned`
+  return (
+    <SynopsisRow
+      prefix={
+        <span
+          aria-hidden="true"
+          className={`inline-block h-2 w-2 shrink-0 rounded-full ${
+            bridge.status === 'online' ? 'bg-ok' : 'bg-line-strong'
+          }`}
+        />
+      }
+      title={bridge.label}
+      description={descriptor}
+      meta={meta}
+      onOpen={onOpen}
+    />
+  )
 }
 
 function BridgeSecretRevealCard({
@@ -635,11 +662,16 @@ function BridgeDetailPage({
               <span className="rounded bg-panel-2 px-2 py-0.5 text-[10px] font-medium text-ink-faint">
                 {KIND_LABEL[bridge.kind]}
               </span>
+              {bridge.activeCommands > 0 && (
+                <span className="rounded border border-co/40 bg-co-tint px-2 py-0.5 font-mono text-[10px] font-medium text-co-strong">
+                  {bridge.activeCommands} in flight
+                </span>
+              )}
               {held && <Spinner size={13} />}
             </div>
             <p className="mt-1 [overflow-wrap:anywhere] text-[13px] text-ink-soft">
-              {bridge.host} · {provisionedCount} of {bridge.offerings.length} offering
-              {bridge.offerings.length === 1 ? '' : 's'} provisioned into Layer 2
+              {bridge.host} · {bridgeRecencyLabel(bridge, relativeTime)} · {provisionedCount} of{' '}
+              {bridge.offerings.length} offering{bridge.offerings.length === 1 ? '' : 's'} provisioned into Layer 2
             </p>
           </div>
         </div>
@@ -683,6 +715,9 @@ function BridgeDetailPage({
               const prov = provMap.get(off.offeringId)
               const isProvisioned = Boolean(prov?.provisioned)
               const Icon = FAMILY_ICON[off.family]
+              const descriptorChips = bridgeOfferingDescriptorChips(off)
+              const monotonicity = bridgeMonotonicityBadge(off.monotonic)
+              const mcpTools = bridgeOfferingToolNames(off, 5)
               const hasLayer2Page =
                 isProvisioned &&
                 prov &&
@@ -698,7 +733,7 @@ function BridgeDetailPage({
                       <Icon size={14} />
                     </span>
                     <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span className="text-[13px] font-semibold text-ink">{off.label}</span>
                         <span className="rounded bg-panel-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-soft">
                           {FAMILY_SURFACE[off.family]}
@@ -706,8 +741,35 @@ function BridgeDetailPage({
                         <span className="rounded bg-panel-2 px-1.5 py-0.5 text-[10px] text-ink-faint">
                           {off.deliveryMode}
                         </span>
+                        <span
+                          className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                            monotonicity.guarded
+                              ? 'border-warn/40 bg-warn-tint text-warn-text'
+                              : 'border-ok/35 bg-ok-tint text-ok-text'
+                          }`}
+                        >
+                          {monotonicity.label}
+                        </span>
                       </div>
                       <p className="[overflow-wrap:anywhere] text-[12px] leading-snug text-ink-soft">{off.detail}</p>
+                      {descriptorChips.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1">
+                          {descriptorChips.map((chip) => (
+                            <span
+                              key={chip}
+                              className="rounded border border-line bg-panel/60 px-1.5 py-0.5 font-mono text-[10px] text-ink-soft"
+                            >
+                              {chip}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {mcpTools.shown.length > 0 && (
+                        <p className="[overflow-wrap:anywhere] font-mono text-[11px] text-ink-faint">
+                          Tools: {mcpTools.shown.join(', ')}
+                          {mcpTools.hiddenCount > 0 ? ` +${mcpTools.hiddenCount} more` : ''}
+                        </p>
+                      )}
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-faint">
                         <span className="[overflow-wrap:anywhere]">Scopes: {off.scopes.join(', ')}</span>
                         {hasLayer2Page && prov && (
@@ -771,6 +833,31 @@ function BridgeDetailPage({
         }
       >
         <div className="space-y-4">
+          {bridge.capabilities.length > 0 && (
+            <div data-bridge-capabilities className="space-y-1.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
+                Mediated host capability boundary
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {bridge.capabilities.map((cap) => {
+                  const summary = bridgeCapabilitySummary(cap)
+                  return (
+                    <span
+                      key={cap.type}
+                      className="inline-flex flex-wrap items-center gap-1 rounded-md border border-line bg-panel/50 px-2 py-1 text-[11px]"
+                    >
+                      <span className="font-mono font-semibold text-ink">{summary.type}</span>
+                      <span className="text-ink-faint">· {summary.postureLabel}</span>
+                      <span className="[overflow-wrap:anywhere] font-mono text-ink-soft">
+                        ({summary.scopesLabel})
+                      </span>
+                    </span>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
           {canMutate && (
             <form onSubmit={saveLabel} className="flex flex-wrap items-end gap-2">
               <label className="min-w-[220px] flex-1 space-y-1">
@@ -888,17 +975,26 @@ function BridgeDetailPage({
             {effects
               .slice(-15)
               .reverse()
-              .map((eff) => (
-                <div key={eff.commandId} className="flex items-baseline justify-between gap-3 py-2 text-[12px]">
-                  <div className="min-w-0 truncate">
-                    <span className="rounded bg-panel-2 px-1.5 py-0.5 font-mono text-[10px] text-ink-soft">
-                      {eff.capability}
-                    </span>{' '}
-                    <span className="font-mono text-ink">{eff.target}</span>
+              .map((eff) => {
+                const st = bridgeEffectStatusVisual(eff.status)
+                return (
+                  <div key={eff.commandId} className="flex flex-wrap items-baseline justify-between gap-2 py-2 text-[12px]">
+                    <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-1.5">
+                      <span className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium ${st.chipClass}`}>
+                        <span>{st.glyph}</span>
+                        <span>{st.label}</span>
+                      </span>
+                      <span className="rounded bg-panel-2 px-1.5 py-0.5 font-mono text-[10px] text-ink-soft">
+                        {eff.capability}
+                      </span>
+                      <span className="min-w-0 [overflow-wrap:anywhere] font-mono text-ink">{eff.target}</span>
+                    </div>
+                    <span className="shrink-0 font-mono text-[10px] tabular-nums text-ink-faint">
+                      {relativeTime(eff.at)} · #{eff.bridgeSeq}
+                    </span>
                   </div>
-                  <span className="shrink-0 font-mono text-[10px] text-ink-faint">#{eff.bridgeSeq}</span>
-                </div>
-              ))}
+                )
+              })}
           </div>
         )}
       </FoldSection>

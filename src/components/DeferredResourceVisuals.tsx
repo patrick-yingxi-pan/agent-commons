@@ -195,6 +195,7 @@ export const RoutineFusedTraceBand = defer(
   <div className="mb-6 min-h-[138px] rounded-xl border border-line bg-surface p-3.5" aria-hidden="true" />,
 )
 export const AuthoritySieveAndBulletCard = defer('AuthoritySieveAndBulletCard')
+export const AuditContingencyMatrix = defer('AuditContingencyMatrix')
 export const ProvenanceBreadcrumbTrail = defer('ProvenanceBreadcrumbTrail')
 export const ObservedRateLimitBars = defer('ObservedRateLimitBars')
 export const SessionRelaySlotStrip = defer('SessionRelaySlotStrip')

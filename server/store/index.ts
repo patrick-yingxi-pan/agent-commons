@@ -5569,6 +5569,7 @@ export const store = {
       // current value here — provider + concrete catalog model).
       providerId: s.providerId,
       modelId: s.modelId,
+      ...(s.forkedFrom ? { forkedFrom: s.forkedFrom } : {}),
     }))
   },
   /** Whether a session is visible to `tenantId` — the route-level guard for reads by id,
