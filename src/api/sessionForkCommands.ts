@@ -34,8 +34,11 @@ export async function reconcileSessionFork(
   const expectedId = await sessionForkCreationId(intent.tenantId, idempotencyKey)
   try {
     const session = await loadSession(expectedId)
-    return session.forkedFrom?.sessionId === intent.sourceSessionId &&
+    const matched =
+      session.forkedFrom?.sessionId === intent.sourceSessionId &&
       session.forkedFrom.atMessageId === intent.atMessageId
+    if (matched) invalidate(keys.sessions)
+    return matched
   } catch (error) {
     if (error instanceof ApiRequestError && error.status === 404) return false
     throw error

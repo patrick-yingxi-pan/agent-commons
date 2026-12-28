@@ -53,16 +53,8 @@ export function ConversationPane({
   // The LIVE row — with the loadSession-cache fallback for rows the list
   // doesn't carry (run sessions): title, routine breadcrumb, compact, and the
   // writable model pick all resolve for them too.
-  const listRow = (useSessions().data ?? []).find((s) => s.id === sessionId)
-  const cachedRow = peek<Session>(keys.session(sessionId))
   const row =
-    listRow && cachedRow
-      ? {
-          ...cachedRow,
-          ...listRow,
-          forkedFrom: listRow.forkedFrom ?? cachedRow.forkedFrom,
-        }
-      : (listRow ?? cachedRow)
+    (useSessions().data ?? []).find((s) => s.id === sessionId) ?? peek<Session>(keys.session(sessionId))
   const isDraft = sessionId === DRAFT_ID
   const [tool, setTool] = useState<{ sessionId: string; kind: 'search' | 'download' } | null>(null)
   const canControlTurn = isDraft || row?.own === true
