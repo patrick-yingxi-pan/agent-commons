@@ -10,7 +10,7 @@
  *  for floating chrome. Must render under RelationsProvider (it reads
  *  useRelations). */
 import type { ReactNode } from 'react'
-import { CalendarClock, Columns2, Download, Folder, Search, X } from 'lucide-react'
+import { CalendarClock, Columns2, Download, Folder, GitBranch, Search, X } from 'lucide-react'
 import type { Session } from '../types'
 import type { NavLocation } from '../lib/nav'
 import { useRelations } from '../controller/useRelations'
@@ -23,6 +23,7 @@ import { identityTitleProps, identityBreadcrumbProps, IDENTITY_BREADCRUMB_TEXT_C
  *  (a run session outside the list) can pass a shell. */
 export type TitleBarSession = Pick<Session, 'id' | 'title'> & {
   scheduledRunOf?: Session['scheduledRunOf']
+  forkedFrom?: Session['forkedFrom']
   /** Viewer-relative ownership — gates the share door. Absent = not owned (a
    *  pane shell without the full server row, or a granted visitor's read). */
   own?: Session['own']
@@ -40,6 +41,7 @@ export function SessionTitleBar({
   back,
   onOpenProject,
   onOpenSchedule,
+  onOpenForkSource,
   onSelectRun,
   onFind,
   onDownload,
@@ -53,6 +55,8 @@ export function SessionTitleBar({
   back?: { to: NavLocation; onBack: () => void }
   onOpenProject: (id: string) => void
   onOpenSchedule: (id: string) => void
+  /** Open the source conversation (and branch turn) of a forked thread. */
+  onOpenForkSource?: (source: NonNullable<Session['forkedFrom']>) => void
   /** A scheduled-run session's sibling-run navigation — the floating
    *  run-history click-down at the bar's right (UI-15: a switcher is chrome,
    *  never a pane). Selecting a run opens its session in place. */
@@ -86,16 +90,46 @@ export function SessionTitleBar({
           <h1 {...identityTitleProps(session.title)} className="truncate font-serif text-[15px] font-semibold leading-tight text-ink">
             {session.title}
           </h1>
-          {home && (
-            <button
-              onClick={() => runOf ? onOpenSchedule(home.id) : onOpenProject(home.id)}
-              {...identityBreadcrumbProps(runOf ? `Open the ${home.name} routine` : `Open ${home.name}`)}
-            >
-              <HomeIcon size={12} className="shrink-0" />
-              <span className={IDENTITY_BREADCRUMB_TEXT_CLASS}>
-                {runOf ? 'Scheduled run of' : 'In'} <span className="font-medium">{home.name}</span>
-              </span>
-            </button>
+          {(home || session.forkedFrom) && (
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
+              {home && (
+                <button
+                  onClick={() => runOf ? onOpenSchedule(home.id) : onOpenProject(home.id)}
+                  {...identityBreadcrumbProps(runOf ? `Open the ${home.name} routine` : `Open ${home.name}`)}
+                >
+                  <HomeIcon size={12} className="shrink-0" />
+                  <span className={IDENTITY_BREADCRUMB_TEXT_CLASS}>
+                    {runOf ? 'Scheduled run of' : 'In'} <span className="font-medium">{home.name}</span>
+                  </span>
+                </button>
+              )}
+              {session.forkedFrom && (
+                onOpenForkSource ? (
+                  <button
+                    type="button"
+                    data-fork-lineage-door
+                    onClick={() => onOpenForkSource(session.forkedFrom!)}
+                    {...identityBreadcrumbProps(`Open branched source ${session.forkedFrom.title}`)}
+                  >
+                    <GitBranch size={12} className="shrink-0" aria-hidden="true" />
+                    <span className={IDENTITY_BREADCRUMB_TEXT_CLASS}>
+                      Branched from <span className="font-medium">{session.forkedFrom.title}</span>
+                    </span>
+                  </button>
+                ) : (
+                  <span
+                    data-fork-lineage
+                    title={`Branched from ${session.forkedFrom.title}`}
+                    className="inline-flex min-w-0 max-w-full w-fit items-center gap-1 text-[12px] text-ink-faint"
+                  >
+                    <GitBranch size={12} className="shrink-0" aria-hidden="true" />
+                    <span className={IDENTITY_BREADCRUMB_TEXT_CLASS}>
+                      Branched from <span className="font-medium">{session.forkedFrom.title}</span>
+                    </span>
+                  </span>
+                )
+              )}
+            </div>
           )}
         </div>
       </div>

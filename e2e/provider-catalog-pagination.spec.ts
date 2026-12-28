@@ -175,7 +175,9 @@ test('provider refresh preserves the selected page-two model across complete and
     await refresh.click()
     expect((await successfulRefresh).status(), 'the exact manual refresh completed successfully').toBe(200)
     await expect(page.getByText('2 models, listed from its endpoint', { exact: true })).toBeVisible()
-    await expect(page.getByText(`${MODEL_B} · default`, { exact: true })).toBeVisible()
+    const refreshedDefaultRow = page.locator(`[data-provider-model-row="${MODEL_B}"]`)
+    await expect(refreshedDefaultRow).toContainText(MODEL_B)
+    await expect(refreshedDefaultRow).toContainText('Default')
     expect(peer.listings.slice(beforeSuccessfulRefresh).map(item => [item.url.searchParams.get('after_id'), item.status])).toEqual([
       [null, 200], [MODEL_A, 200],
     ])
@@ -198,7 +200,9 @@ test('provider refresh preserves the selected page-two model across complete and
     ])
     await expect(page.getByText('2 models, listed from its endpoint', { exact: true })).toBeVisible()
     await expect(page.getByText('Page one model A', { exact: true })).toBeVisible()
-    await expect(page.getByText(`${MODEL_B} · default`, { exact: true })).toBeVisible()
+    const retainedDefaultRow = page.locator(`[data-provider-model-row="${MODEL_B}"]`)
+    await expect(retainedDefaultRow).toContainText(MODEL_B)
+    await expect(retainedDefaultRow).toContainText('Default')
     const retainedResponse = await page.request.get(`${API}/providers/${encodeURIComponent(provider.id)}`)
     expect(retainedResponse.ok()).toBe(true)
     const retainedProvider = await retainedResponse.json() as ModelProvider

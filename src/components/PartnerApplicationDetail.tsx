@@ -35,6 +35,7 @@ import {
   PartnerNotice,
   PartnerQueryStatus,
   applicationStates,
+  applicationStateBadgeClass,
   environmentName,
   roleNames,
   PartnerSelect,
@@ -534,20 +535,41 @@ export default function PartnerApplicationDetail({
   const report = usePartnerConformance(env, id, app?.conformanceReportId)
   const action = usePartnerAction()
   if (!app || appRead.status === 'error')
-    return <PartnerQueryStatus query={appRead} retry={refreshPartnerRegistry} />
+    return (
+      <>
+        <ResourcePageHeader title="Partner application" subtitle={environmentName(env)} />
+        <PartnerQueryStatus query={appRead} retry={refreshPartnerRegistry} />
+      </>
+    )
   return (
     <>
       <ResourcePageHeader
         title={<bdi>{app.displayName}</bdi>}
-        subtitle={environmentName(env) + ' · ' + applicationStates[app.state]}
+        badge={
+          <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${applicationStateBadgeClass(app.state)}`}>
+            {applicationStates[app.state]}
+          </span>
+        }
+        subtitle={`${environmentName(env)} · ${new URL(app.organizationUrl).hostname}`}
       />
-      <p className="break-all font-mono">{new URL(app.organizationUrl).hostname}</p>
-      <p className="text-[13px] text-ink-faint">
-        {app.demo && 'Demo organization · '}{app.organization} · {app.requestedCapabilities.map((c) => roleNames[c]).join(' · ')}
-      </p>
+      <div className="mb-4 rounded-xl border border-line bg-surface px-4 py-3 text-[13px]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-ink-soft">
+            {app.demo && 'Demo organization · '}
+            <strong className="font-medium text-ink">{app.organization}</strong> ·{' '}
+            {app.requestedCapabilities.map((c) => roleNames[c]).join(' · ')}
+          </span>
+          <span className="font-mono text-[12px] text-ink-faint">Partner ID · {app.partnerId}</span>
+        </div>
+        {app.decisionReason && (
+          <p className="mt-1.5 border-t border-line/70 pt-1.5 text-[12px] text-ink-soft">
+            Latest decision · {app.decisionReason}
+          </p>
+        )}
+        <PartnerCatalogDetails title="Requested catalog" catalog={app.catalog} />
+      </div>
       <PartnerOnboardingProgress app={app} />
       <ApplyForProduction app={app} onOpen={onOpen} />
-      <PartnerCatalogDetails title="Requested catalog" catalog={app.catalog} />
       {app.taskActivity && (
         <PartnerGroup title="Task activity">
           {app.taskActivity.length === 0 ? (
@@ -567,10 +589,10 @@ export default function PartnerApplicationDetail({
         </PartnerGroup>
       )}
       {app.viewer?.canManage && (
-        <details>
-          <summary>Edit display name</summary>
+        <details className="mt-3 text-[13px]">
+          <summary className="cursor-pointer font-medium text-ink-soft hover:text-ink">Edit display name</summary>
           <form
-            className="mt-2 space-y-2"
+            className="mt-2 space-y-2 rounded-xl border border-line bg-surface p-3.5"
             onSubmit={(e) => {
               e.preventDefault()
               const name = String(new FormData(e.currentTarget).get('displayName') ?? '').trim()
@@ -598,8 +620,6 @@ export default function PartnerApplicationDetail({
           </form>
         </details>
       )}
-      <p className="text-[12px] text-ink-faint">Partner ID · {app.partnerId}</p>
-      {app.decisionReason && <p className="text-[13px]">Latest decision · {app.decisionReason}</p>}
       <PartnerGroup title="Verify domain ownership">
         <DomainProof app={app} purpose="website" />
         <DomainProof app={app} purpose="handoff" />

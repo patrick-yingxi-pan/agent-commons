@@ -18,8 +18,11 @@
 import { Component, lazy, Suspense, useCallback, useMemo, useRef, type ReactNode } from 'react'
 import { Columns2, X } from 'lucide-react'
 import { ResizeHandle } from './ResizeHandle'
+import { useBackLabelNames } from './BackButton'
 import { ConversationPane } from './ConversationPane'
 import { ContextPanelView } from './ContextPanelView'
+import { SECONDARY_BUTTON_CLASS } from '../lib/button'
+import { resolveSectionPaneTitle } from '../lib/nav'
 import { clampRatio, nodeAt, panes } from '../lib/splitFrame'
 import type { MainPaneContent, MainSplitNode, PaneAt, PaneLoc } from '../lib/mainSplit'
 import { contentForLoc, withBackPush } from '../lib/paneHistory'
@@ -142,7 +145,7 @@ class SectionLoadBoundary extends Component<
           </p>
           <button
             type="button"
-            className="mt-4 rounded-lg border border-line bg-raised px-3 py-1.5 text-[12px] font-medium text-ink transition-colors hover:bg-hover"
+            className={`mt-4 ${SECONDARY_BUTTON_CLASS} px-3 py-1.5 text-[12px]`}
             onClick={() => window.location.reload()}
           >
             Try again
@@ -237,6 +240,27 @@ export function MainSplit({
         onRatio={onRatio}
       />
     </div>
+  )
+}
+
+function SectionPaneBarTitle({
+  section,
+  loc,
+  focused,
+}: {
+  section: SectionId
+  loc: ({ sub?: string | null } & PaneSeed) | undefined
+  focused: boolean
+}) {
+  const title = resolveSectionPaneTitle(section, loc, useBackLabelNames())
+  return (
+    <span
+      data-pane-title
+      title={title}
+      className={`truncate font-medium ${focused ? 'text-ink' : 'text-ink-faint'}`}
+    >
+      {title}
+    </span>
   )
 }
 
@@ -336,12 +360,11 @@ function PaneBody({
           data-pane-bar
           className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-line px-3 text-[12px]"
         >
-          <span
-            title={SECTION_META[c.id].label}
-            className={`truncate font-medium ${focused ? 'text-ink' : 'text-ink-faint'}`}
-          >
-            {SECTION_META[c.id].label}
-          </span>
+          <SectionPaneBarTitle
+            section={c.id}
+            loc={c.at ?? { sub: c.sub ?? null, ...(c.seed ?? {}) }}
+            focused={focused}
+          />
           <div className="flex shrink-0 items-center gap-0.5">
             {paneActions.onSplitRow && (
               <button
@@ -463,6 +486,7 @@ function Branch(props: BranchProps) {
         data-main-pane={path || 'root'}
         data-focused={focused || undefined}
         onPointerDownCapture={() => onFocusPane(path)}
+        onFocusCapture={() => onFocusPane(path)}
       >
         <PaneBody
           content={c}

@@ -90,10 +90,14 @@ test('Two-layer Bridges topology, CAS Layer-2 provisioning, provenance doors, an
     await expect(page.getByRole('heading', { name: 'This Device (E2E)', exact: true })).toBeVisible()
     await expect(page.locator('[data-bridge-non-deletable]')).toBeVisible()
     await expect(page.locator('[data-request-delete-bridge]')).toHaveCount(0)
+    await expect(page.getByText('root ~/projects')).toBeVisible()
+    await expect(page.getByText('CALM read', { exact: true })).toBeVisible()
 
-    // Verify live Layer-2 provisioning toggle on Analytics VPC Bridge (`vpc-vllm` -> Models).
+    // Verify live Layer-2 provisioning toggle and typed offering descriptors on Analytics VPC Bridge (`vpc-vllm` -> Models).
     await page.goto('/bridges/bridge-vpc-analytics')
     await expect(page.getByRole('heading', { name: 'Analytics VPC Bridge', exact: true })).toBeVisible()
+    await expect(page.getByText('Anthropic Messages')).toBeVisible()
+    await expect(page.getByText('Tools: lookup_service_owner, list_deploy_windows')).toBeVisible()
     const vllmToggle = page.locator('[data-provision-toggle="vpc-vllm"]')
     await expect(vllmToggle).toHaveAttribute('aria-pressed', 'true')
 

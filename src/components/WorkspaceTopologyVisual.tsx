@@ -1,12 +1,13 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, Bot, Cpu, FolderKanban, Layers, Plug, Radio, Server } from 'lucide-react'
-import type { Commission } from '../../contract/index.ts'
-import { useAgents, useCommissions, useProjects, useProviders, useSchedules } from '../api/hooks.ts'
+import { authorityAdmits, intersectAuthority, type Commission } from '../../contract/index.ts'
+import { useAgents, useBridges, useCommissions, useProjects, useProviders, useSchedules } from '../api/hooks.ts'
 import { useMcpConnections } from '../api/mcpConnectionHooks.ts'
 import { useContextRegistryProjection } from '../controller/useContextRegistryProjection.ts'
 import { useModelPreferences } from '../controller/modelPreferences.ts'
 import { useRelations } from '../controller/useRelations.tsx'
 import { routineAgentSelection } from '../lib/routineAgentSelection.ts'
+import { resolveSavedContext } from '../lib/savedContextIdentity.ts'
 import { STANDING_DOOR_CLASS } from '../lib/textDoor.ts'
 
 type TopoNode = {
@@ -36,6 +37,7 @@ export default function WorkspaceTopologyVisual({
 }) {
   const rel = useRelations()
   const providers = useProviders().data ?? []
+  const bridges = useBridges().data ?? []
   const savedContexts = useContextRegistryProjection().data?.contexts ?? []
   const mcpConnections = useMcpConnections().data?.connections ?? []
   const agents = useAgents().data ?? []
@@ -46,6 +48,7 @@ export default function WorkspaceTopologyVisual({
   const { preferences } = useModelPreferences()
 
   const [mode, setMode] = useState<'wiring' | 'matrix'>('wiring')
+  const [expanded, setExpanded] = useState(false)
   const [hoveredId, setHoveredId] = useState<string | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const [geom, setGeom] = useState<{
@@ -54,20 +57,24 @@ export default function WorkspaceTopologyVisual({
     boxes: ReadonlyMap<string, MeasuredBox>
   }>({ width: 0, height: 0, boxes: new Map() })
 
-  const { tier0, tier1, tier2, edges, connectedSet } = useMemo(() => {
+  const { tier0, tier1, tier2, totals, hiddenTotal, edges, connectedSet } = useMemo(() => {
     const t0: TopoNode[] = []
     const t1: TopoNode[] = []
     const t2: TopoNode[] = []
     const eList: TopoEdge[] = []
 
     const mcpById = new Map(mcpConnections.map((c) => [c.id, c]))
+    const providerSlice = expanded ? providers : providers.slice(0, 5)
+    const contextSlice = expanded ? savedContexts : savedContexts.slice(0, 4)
+    const agentSlice = expanded ? agents : agents.slice(0, 6)
 
     // Tier 0: Model endpoints, Session-Relay bridges, MCP servers, and key connectors
-    for (const p of providers.slice(0, 5)) {
+    for (const p of providerSlice) {
       const isRelay = p.kind === 'session'
       const isDef = p.isDefault || preferences.providerId === p.id
       const online = isRelay ? p.online === true : p.execution !== 'unconfigured'
       const defTag = isDef ? ' · default' : ''
+      const bridgeTag = p.bridge ? ` · via ${p.bridge.label}` : ''
       t0.push({
         id: `prov:${p.id}`,
         tier: 0,
@@ -75,42 +82,48 @@ export default function WorkspaceTopologyVisual({
         label: p.label,
         sublabel: isRelay
           ? p.online
-            ? `${p.activeConversations ?? 0}/${p.conversationWindow ?? 1} relay slots${defTag}`
-            : `Relay offline${defTag}`
+            ? `${p.activeConversations ?? 0}/${p.conversationWindow ?? 1} relay slots${defTag}${bridgeTag}`
+            : `Relay offline${defTag}${bridgeTag}`
           : p.execution === 'mock'
-            ? `${p.models?.length ?? 1} models · mock${defTag}`
-            : `${p.models?.length ?? 1} models${defTag}`,
+            ? `${p.models?.length ?? 1} models · mock${defTag}${bridgeTag}`
+            : `${p.models?.length ?? 1} models${defTag}${bridgeTag}`,
         statusTone: online ? (isRelay ? 'co' : 'ok') : 'muted',
         onOpen: () => rel.navigate('models', p.id),
       })
     }
 
-    const contextSlice = savedContexts.slice(0, 4)
     for (const ctx of contextSlice) {
       const mcp = mcpById.get(ctx.id)
       const isMcp = ctx.kind === 'mcp' || mcp !== undefined
       const connected = ctx.status === 'connected'
+      const bridgeTag = ctx.bridge ? ` · via ${ctx.bridge.label}` : ''
       t0.push({
         id: `ctx:${ctx.id}`,
         tier: 0,
         kind: isMcp ? 'mcp' : 'context',
         label: ctx.label,
         sublabel: mcp
-          ? `${mcp.transport === 'stdio' ? 'stdio · OS' : 'HTTP'} · ${mcp.executableTools?.length ?? 0}/${mcp.tools.length} tools`
-          : `${ctx.kind} · ${connected ? 'connected' : 'needs auth'}`,
+          ? `${mcp.transport === 'stdio' ? 'stdio · OS' : 'HTTP'} · ${mcp.executableTools?.length ?? 0}/${mcp.tools.length} tools${bridgeTag}`
+          : `${ctx.kind} · ${connected ? 'connected' : 'needs auth'}${bridgeTag}`,
         statusTone: mcp?.transport === 'stdio' ? 'warn' : connected ? 'ok' : 'muted',
         onOpen: () => rel.navigate('contexts', ctx.id),
       })
     }
 
-    // Precompute which saved contexts are attached to projects each agent is commissioned on
+    // Precompute which saved contexts are attached to projects each agent is commissioned on,
+    // using canonical UILIB-D2 resolution (`resolveSavedContext`) and intersecting Commission authority.
     const commissionedContextIdsByAgent = new Map<string, Set<string>>()
+    const agentById = new Map(agents.map((a) => [a.id, a]))
     for (const c of commissions) {
+      const agentRow = agentById.get(c.agentId)
+      const effAuth = intersectAuthority(agentRow?.authority ?? {}, c.authority ?? {})
       for (const pc of rel.contextsForProject(c.projectId)) {
-        const hit = contextSlice.find(
-          (ctx) => ctx.id === pc.source?.id || ctx.label.toLowerCase() === pc.label.toLowerCase(),
-        )
+        const hit = resolveSavedContext(savedContexts, pc.label, pc.source?.id)
         if (!hit) continue
+        const admitted =
+          authorityAdmits(effAuth, 'connectors', hit.id) ||
+          authorityAdmits(effAuth, 'connectors', hit.label)
+        if (!admitted) continue
         let set = commissionedContextIdsByAgent.get(c.agentId)
         if (!set) {
           set = new Set()
@@ -121,7 +134,7 @@ export default function WorkspaceTopologyVisual({
     }
 
     // Tier 1: Configured Worker & Imported A2A Agents
-    for (const a of agents.slice(0, 6)) {
+    for (const a of agentSlice) {
       const boundProv = providers.find((p) => p.id === a.providerId)
       const originTag = a.importedFrom ? ' · A2A' : a.published ? ` · v${a.version ?? 1}` : ''
       t1.push({
@@ -139,16 +152,11 @@ export default function WorkspaceTopologyVisual({
       const permitted = a.authority?.connectors
       const commissionedCtxs = commissionedContextIdsByAgent.get(a.id)
       for (const ctx of contextSlice) {
-        const isMcp = ctx.kind === 'mcp' || mcpById.has(ctx.id)
         const explicitlyScoped =
           permitted !== undefined &&
           permitted.some((c) => c !== '*' && (c.toLowerCase() === ctx.label.toLowerCase() || c === ctx.id))
-        const admits =
-          permitted === undefined ||
-          permitted.some((c) => c === '*' || c.toLowerCase() === ctx.label.toLowerCase() || c === ctx.id)
-        const wiredViaCommission = admits && (commissionedCtxs?.has(ctx.id) === true)
-        const wiredViaMcp = admits && isMcp && a.tools.length > 0
-        if (explicitlyScoped || wiredViaCommission || wiredViaMcp) {
+        const wiredViaCommission = commissionedCtxs?.has(ctx.id) === true
+        if (explicitlyScoped || wiredViaCommission) {
           eList.push({ from: `ctx:${ctx.id}`, to: `agent:${a.id}`, kind: 'capability' })
         }
       }
@@ -159,7 +167,8 @@ export default function WorkspaceTopologyVisual({
       (p) =>
         commissions.some((c) => c.projectId === p.id) || rel.contextsForProject(p.id).length > 0,
     )
-    const shownProjects = (wiredProjects.length > 0 ? wiredProjects : projects.slice(0, 2)).slice(0, 3)
+    const candidateProjects = wiredProjects.length > 0 ? wiredProjects : projects.slice(0, 2)
+    const shownProjects = expanded ? candidateProjects : candidateProjects.slice(0, 3)
 
     for (const p of shownProjects) {
       const pComms = commissions.filter((c) => c.projectId === p.id)
@@ -185,7 +194,8 @@ export default function WorkspaceTopologyVisual({
       }
     }
 
-    for (const s of schedules.slice(0, 3)) {
+    const scheduleSlice = expanded ? schedules : schedules.slice(0, 3)
+    for (const s of scheduleSlice) {
       const resolvedAgentId = routineAgentSelection(agents, s.agentId).agentId
       const targetAgent = t1.find((n) => n.id === `agent:${resolvedAgentId}`)
       t2.push({
@@ -201,6 +211,14 @@ export default function WorkspaceTopologyVisual({
         eList.push({ from: targetAgent.id, to: `sched:${s.id}`, kind: 'routine' })
       }
     }
+
+    const t0Total = providers.length + savedContexts.length
+    const t1Total = agents.length
+    const t2Total = candidateProjects.length + schedules.length
+    const hidden =
+      Math.max(0, t0Total - t0.length) +
+      Math.max(0, t1Total - t1.length) +
+      Math.max(0, t2Total - t2.length)
 
     // Transitive upstream + downstream reachability from hoveredId
     const connected = new Set<string>()
@@ -234,8 +252,16 @@ export default function WorkspaceTopologyVisual({
       }
     }
 
-    return { tier0: t0, tier1: t1, tier2: t2, edges: eList, connectedSet: connected }
-  }, [providers, savedContexts, mcpConnections, agents, commissions, schedules, projects, preferences.providerId, hoveredId, rel, onOpenAgentPage])
+    return {
+      tier0: t0,
+      tier1: t1,
+      tier2: t2,
+      totals: { tier0: t0Total, tier1: t1Total, tier2: t2Total },
+      hiddenTotal: hidden,
+      edges: eList,
+      connectedSet: connected,
+    }
+  }, [providers, savedContexts, mcpConnections, agents, commissions, schedules, projects, preferences.providerId, hoveredId, expanded, rel, onOpenAgentPage])
 
   const measureNodes = useCallback(() => {
     const el = containerRef.current
@@ -413,7 +439,9 @@ export default function WorkspaceTopologyVisual({
               <div className="min-w-0 space-y-1.5">
                 <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide text-ink-faint">
                   <span>1. Models, Relays &amp; MCP</span>
-                  <span>{tier0.length}</span>
+                  <span>
+                    {tier0.length < totals.tier0 ? `${tier0.length} of ${totals.tier0}` : tier0.length}
+                  </span>
                 </div>
                 <div className="space-y-1.5">{tier0.map(renderNodeCard)}</div>
               </div>
@@ -421,7 +449,9 @@ export default function WorkspaceTopologyVisual({
               <div className="min-w-0 space-y-1.5">
                 <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide text-ink-faint">
                   <span>2. Configured Agents</span>
-                  <span>{tier1.length}</span>
+                  <span>
+                    {tier1.length < totals.tier1 ? `${tier1.length} of ${totals.tier1}` : tier1.length}
+                  </span>
                 </div>
                 <div className="space-y-1.5">{tier1.map(renderNodeCard)}</div>
               </div>
@@ -429,7 +459,9 @@ export default function WorkspaceTopologyVisual({
               <div className="min-w-0 space-y-1.5">
                 <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide text-ink-faint">
                   <span>3. Projects &amp; Routines</span>
-                  <span>{tier2.length}</span>
+                  <span>
+                    {tier2.length < totals.tier2 ? `${tier2.length} of ${totals.tier2}` : tier2.length}
+                  </span>
                 </div>
                 <div className="space-y-1.5">{tier2.map(renderNodeCard)}</div>
               </div>
@@ -449,6 +481,19 @@ export default function WorkspaceTopologyVisual({
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
+              {(hiddenTotal > 0 || expanded) && (
+                <button
+                  type="button"
+                  aria-expanded={expanded}
+                  onClick={() => setExpanded((v) => !v)}
+                  className={`inline-flex min-h-6 items-center ${STANDING_DOOR_CLASS} hover:text-ink`}
+                >
+                  {expanded ? 'Show compact' : `Show all (+${hiddenTotal})`}
+                </button>
+              )}
+              <button type="button" onClick={() => rel.navigate('bridges')} className={`inline-flex min-h-6 items-center ${STANDING_DOOR_CLASS} hover:text-ink`}>
+                Bridges ({bridges.length})
+              </button>
               <button type="button" onClick={() => rel.navigate('models')} className={`inline-flex min-h-6 items-center ${STANDING_DOOR_CLASS} hover:text-ink`}>
                 Models
               </button>

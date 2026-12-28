@@ -4,12 +4,13 @@ import { DOOR_CLASS } from '../lib/textDoor'
 import { parsePartnerKey } from '../lib/partnerSigningKey'
 import { PartnerCredits } from './PartnerOperations'
 import { useState } from 'react'
-import { ArrowLeft, ShieldCheck } from 'lucide-react'
+import { ShieldCheck } from 'lucide-react'
 import type { PartnerCapability, PartnerEnvironment } from '../../contract/taskPartners'
 import { usePartnerApplications, usePartnerCatalog, refreshPartnerRegistry } from '../api/hooks'
 import {
   roleNames,
   applicationStates,
+  applicationStateBadgeClass,
   PartnerGroup,
   PartnerNotice,
   PartnerSelect,
@@ -23,7 +24,9 @@ import { usePartnerAction } from '../controller/usePartnerAction'
 import { registerPartner } from '../api/commands'
 import { FORM_INPUT_CLASS } from '../lib/formInput'
 import { SECONDARY_BUTTON_CLASS, PAGE_ACTION_BUTTON_CLASS } from '../lib/button'
-import { AtomicResourcePage, CompositeResourcePage, ResourcePageHeader } from './ResourcePage'
+import { SECTION_BODY_CLASS } from '../lib/foldHeader'
+import { LEDGER_LIST_CLASS } from '../lib/ledger'
+import { AtomicResourcePage, CompositeResourcePage, ResourcePageEmpty, ResourcePageHeader } from './ResourcePage'
 import PartnerApplicationDetail from './PartnerApplicationDetail'
 import type { PartnerApplication, PartnerApplicationRequest } from '../../contract/taskPartners'
 import { onboardingSummary, reviewQueueEmptyText } from '../lib/partnerOnboarding'
@@ -262,9 +265,9 @@ export function PartnerDirectory() {
   const options = query.mode === 'domain' ? { domainAscii: query.text.toLowerCase() } : { name: query.text }
   const found = usePartnerCatalog({ ...options, cursor: cursors.at(-1) })
   return (
-    <section className="space-y-3">
+    <section className="space-y-4">
       <form
-        className="grid gap-2 @lg:grid-cols-[minmax(160px,220px)_minmax(0,1fr)_auto] @lg:items-end"
+        className={`${SECTION_BODY_CLASS} grid gap-2.5 @lg:grid-cols-[minmax(160px,220px)_minmax(0,1fr)_auto] @lg:items-end`}
         onSubmit={(e) => {
           e.preventDefault()
           setCursors([])
@@ -309,46 +312,54 @@ export function PartnerDirectory() {
       {found.data && found.status !== 'error' && (
         <>
           {found.data.items.length === 0 ? (
-            <p role="status" className="text-[13px] text-ink-faint">
-              {query.text
-                ? 'No approved partners match this search.'
-                : 'No partners have been approved for production yet.'}
-            </p>
+            <div role="status">
+              <ResourcePageEmpty>
+                {query.text
+                  ? 'No approved partners match this search.'
+                  : 'No partners have been approved for production yet.'}
+              </ResourcePageEmpty>
+            </div>
           ) : (
-            <ul className="divide-y divide-line">
-              {found.data.items.map((p) => (
-                <li key={p.partnerId} className="min-w-0 py-3">
-                  <PartnerProfileName
-                    origin={found.data?.webOrigin}
-                    path={p.identity.profilePath}
-                    name={p.displayName}
-                    domain={p.identity.domainAscii}
-                  />
-                  <p className="break-all font-mono text-[13px]">
-                    <bdi dir="ltr">{p.identity.domainAscii}</bdi>
-                  </p>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                    <span className="inline-flex items-center gap-1 rounded-md border border-ok/35 bg-ok-tint px-2 py-0.5 font-mono text-[11px] font-medium text-ok-text">
-                      <ShieldCheck size={12} aria-hidden="true" />
-                      Ed25519 + DNS verified
-                    </span>
-                    {p.capabilities.map((c) => (
-                      <span key={c} className="rounded-md border border-line bg-panel px-2 py-0.5 text-[11px] text-ink-soft">
-                        {roleNames[c]}
-                      </span>
-                    ))}
-                    {p.demo && <span className="text-[11px] text-ink-faint">· Demo organization</span>}
-                  </div>
-                  {p.trustedForActor && <p className="text-[13px]">Previously confirmed by you</p>}
-                  {p.identity.collisionSignals.length > 0 && (
-                    <p className="text-[13px]">
-                      {partnerCollisionLabel(p.identity.collisionSignals)}. Check the full domain before choosing this partner.
+            <div className={SECTION_BODY_CLASS}>
+              <ul className={LEDGER_LIST_CLASS}>
+                {found.data.items.map((p) => (
+                  <li key={p.partnerId} className="min-w-0 py-3">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                      <PartnerProfileName
+                        origin={found.data?.webOrigin}
+                        path={p.identity.profilePath}
+                        name={p.displayName}
+                        domain={p.identity.domainAscii}
+                      />
+                      {p.trustedForActor && (
+                        <span className="text-[12px] font-medium text-ok-text">Previously confirmed by you</span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 break-all font-mono text-[12px] text-ink-soft">
+                      <bdi dir="ltr">{p.identity.domainAscii}</bdi>
                     </p>
-                  )}
-                  <PartnerCatalogDetails title="Approved catalog" catalog={p.catalog} />
-                </li>
-              ))}
-            </ul>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 rounded-md border border-ok/35 bg-ok-tint px-2 py-0.5 font-mono text-[11px] font-medium text-ok-text">
+                        <ShieldCheck size={12} aria-hidden="true" />
+                        Ed25519 + DNS verified
+                      </span>
+                      {p.capabilities.map((c) => (
+                        <span key={c} className="rounded-md border border-line bg-panel px-2 py-0.5 text-[11px] text-ink-soft">
+                          {roleNames[c]}
+                        </span>
+                      ))}
+                      {p.demo && <span className="text-[11px] text-ink-faint">· Demo organization</span>}
+                    </div>
+                    {p.identity.collisionSignals.length > 0 && (
+                      <p className="mt-2 rounded-md border border-warn/40 bg-warn-tint px-2.5 py-1.5 text-[12px] text-warn-text">
+                        {partnerCollisionLabel(p.identity.collisionSignals)}. Check the full domain before choosing this partner.
+                      </p>
+                    )}
+                    <PartnerCatalogDetails title="Approved catalog" catalog={p.catalog} />
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
           <PartnerPagination next={found.data.nextCursor} cursors={cursors} set={setCursors} />
         </>
@@ -361,15 +372,19 @@ function ApplicationRow({ app, onOpen }: { app: PartnerApplication; onOpen: (add
   return (
     <li>
       <button
-        className={DOOR_CLASS + ' w-full py-3 text-left'}
+        className={`${DOOR_CLASS} block w-full rounded-md px-1.5 py-2.5 text-left transition hover:bg-panel-2/60`}
         onClick={() => onOpen(app.environment + '/' + app.applicationId)}
       >
-        <strong>
-          <bdi>{app.displayName}</bdi>
-        </strong>{' '}
-        · {applicationStates[app.state]}
-        <span className="block break-all text-[13px]">{app.organizationUrl}</span>
-        {next && <span className="block text-[13px] text-ink-faint">Next · {next}</span>}
+        <span className="flex flex-wrap items-center justify-between gap-2">
+          <strong className="text-[13px] font-semibold text-ink">
+            <bdi>{app.displayName}</bdi>
+          </strong>
+          <span className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${applicationStateBadgeClass(app.state)}`}>
+            {applicationStates[app.state]}
+          </span>
+        </span>
+        <span className="mt-0.5 block break-all font-mono text-[12px] font-normal text-ink-soft">{app.organizationUrl}</span>
+        {next && <span className="mt-0.5 block text-[12px] font-normal text-ink-faint">Next · {next}</span>}
       </button>
     </li>
   )
@@ -385,9 +400,9 @@ function ReviewQueue({ onOpen }: { onOpen: (address: string) => void }) {
       {page.data && page.status !== 'error' && (
         <>
           {items.length === 0 ? (
-            <p className="text-[13px]">{reviewQueueEmptyText(!!page.data.nextCursor)}</p>
+            <p className="text-[13px] text-ink-faint">{reviewQueueEmptyText(!!page.data.nextCursor)}</p>
           ) : (
-            <ul className="divide-y divide-line">
+            <ul className={LEDGER_LIST_CLASS}>
               {items.map((a) => (
                 <ApplicationRow key={a.applicationId} app={a} onOpen={onOpen} />
               ))}
@@ -404,44 +419,48 @@ function Applications({ onOpen, onRegister }: { onOpen: (id: string) => void; on
   const [cursors, setCursors] = useState<string[]>([])
   const page = usePartnerApplications(env, cursors.at(-1))
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       {page.data?.canReview && <ReviewQueue onOpen={onOpen} />}
-      <EnvironmentPicker
-        value={env}
-        onChange={(next) => {
-          setEnv(next)
-          setCursors([])
-        }}
-      />
-      <PartnerQueryStatus query={page} retry={refreshPartnerRegistry} />
       {page.data && <PartnerCredits canIssue={page.data.canReview} />}
-      {page.data && page.status !== 'error' && (
-        <>
-          {page.data.items.length === 0 &&
-            (page.data.canManage && !cursors.length ? (
-              <div className="space-y-2">
-                <p className="text-[13px]">
-                  {env === 'sandbox'
-                    ? 'Your organization has no sandbox application yet. Start there to test your service before applying for production.'
-                    : 'Your organization has no production application yet. Pass the sandbox checks, then apply from the sandbox application.'}
-                </p>
-                {env === 'sandbox' && (
-                  <button className={PAGE_ACTION_BUTTON_CLASS} onClick={onRegister}>
-                    Register partner
-                  </button>
-                )}
-              </div>
+      <PartnerGroup title="Organization applications">
+        <EnvironmentPicker
+          value={env}
+          onChange={(next) => {
+            setEnv(next)
+            setCursors([])
+          }}
+        />
+        <PartnerQueryStatus query={page} retry={refreshPartnerRegistry} />
+        {page.data && page.status !== 'error' && (
+          <>
+            {page.data.items.length === 0 ? (
+              page.data.canManage && !cursors.length ? (
+                <div className="space-y-2.5">
+                  <p className="text-[13px] text-ink-soft">
+                    {env === 'sandbox'
+                      ? 'Your organization has no sandbox application yet. Start there to test your service before applying for production.'
+                      : 'Your organization has no production application yet. Pass the sandbox checks, then apply from the sandbox application.'}
+                  </p>
+                  {env === 'sandbox' && (
+                    <button className={PAGE_ACTION_BUTTON_CLASS} onClick={onRegister}>
+                      Register partner
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <p className="text-[13px] text-ink-faint">No applications in this environment.</p>
+              )
             ) : (
-              <p className="text-[13px]">No applications in this environment.</p>
-            ))}
-          <ul className="divide-y divide-line">
-            {page.data.items.map((a) => (
-              <ApplicationRow key={a.applicationId} app={a} onOpen={onOpen} />
-            ))}
-          </ul>
-          <PartnerPagination cursors={cursors} set={setCursors} next={page.data.nextCursor} />
-        </>
-      )}
+              <ul className={LEDGER_LIST_CLASS}>
+                {page.data.items.map((a) => (
+                  <ApplicationRow key={a.applicationId} app={a} onOpen={onOpen} />
+                ))}
+              </ul>
+            )}
+            <PartnerPagination cursors={cursors} set={setCursors} next={page.data.nextCursor} />
+          </>
+        )}
+      </PartnerGroup>
     </div>
   )
 }
@@ -450,22 +469,17 @@ export default function TaskPartnersPage({
   application,
   onOpen,
   onOpenSubview,
-  onBack,
 }: {
   subview: string | null
   application: string | null
   onOpen: (id: string) => void
   onOpenSubview: (id: string | null) => void
-  onBack: () => void
+  onBack?: () => void
 }) {
   const [env, id] = (application ?? '').split('/')
   if (id && (env === 'sandbox' || env === 'production'))
     return (
       <AtomicResourcePage>
-        <button className={`${SECONDARY_BUTTON_CLASS} mb-3 inline-flex min-h-8 items-center gap-1.5 px-3 py-1 text-[13px]`} onClick={onBack}>
-          <ArrowLeft size={14} aria-hidden="true" />
-          Back
-        </button>
         <PartnerApplicationDetail key={application} env={env} id={id} onOpen={onOpen} />
       </AtomicResourcePage>
     )

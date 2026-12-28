@@ -134,7 +134,7 @@ function TurnMessageRow({
             className={own ? 'sr-only' : 'mb-1 inline-flex items-center gap-1 text-[11px] font-medium text-ink-faint'}
           >
             {!own && <User size={12} aria-hidden="true" className="shrink-0" />}
-            You
+            {own ? 'You' : 'Author'}
           </div>
           <div className="inline-block max-w-[85%] rounded-xl rounded-tr-sm bg-userbubble px-4 py-2.5 whitespace-pre-wrap text-[15px] leading-relaxed text-ink ring-1 ring-inset ring-co/15 [overflow-wrap:anywhere]">
             {renderRich(message.content)}

@@ -7,6 +7,7 @@ import {
   type AuditChannel,
   type AuditEntry,
   type AuditOutcome,
+  type ModelInfo,
   type OwnerProfile,
 } from '../../contract/index.ts'
 import { useAgentToolCatalog, useAgents, useAuditLog, useMe, useOrgInvites, useOrgMembers, useProviders, useSystemPrompts } from '../api/hooks.ts'
@@ -30,6 +31,8 @@ import { ROW_DOOR_CLASS, cardDoorClick } from '../lib/cardDoor'
 import { FORM_INPUT_CLASS } from '../lib/formInput.ts'
 import { INLINE_ACTION_CLASS } from '../lib/inlineAction.ts'
 import { LEDGER_LIST_CLASS, LEDGER_ROW_CLASS } from '../lib/ledger.ts'
+import { modelBlurb, modelCatalogSpecs } from '../lib/modelDescriptions.ts'
+import { DefaultBadge } from './Checkbox.tsx'
 import { POPOVER_SURFACE } from '../lib/popover.ts'
 import { relativeTime } from '../lib/relativeTime.ts'
 import { DOOR_CLASS } from '../lib/textDoor.ts'
@@ -719,6 +722,74 @@ export function ToolsTabBody() {
           <span className="shrink-0 font-mono text-[10px] text-ink-faint">{tool.name}</span>
         </div>
       ))}
+    </div>
+  )
+}
+
+export function ProviderModelCatalog({
+  models,
+  defaultModelId,
+}: {
+  models: readonly ModelInfo[]
+  defaultModelId?: string
+}) {
+  return (
+    <div className={LEDGER_LIST_CLASS}>
+      {models.map((model) => {
+        const specs = modelCatalogSpecs(model)
+        const isDefaultModel = model.id === defaultModelId
+        return (
+          <div
+            key={model.id}
+            data-provider-model-row={model.id}
+            title={modelBlurb(model)}
+            className="space-y-1 py-2.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                <span className="text-[13px] font-medium text-ink">{model.label}</span>
+                {model.id !== model.label && (
+                  <span className="font-mono text-[11px] text-ink-faint">{model.id}</span>
+                )}
+                {isDefaultModel && <DefaultBadge />}
+                {specs.deprecated && (
+                  <span className="rounded border border-warn/40 bg-warn-tint px-1.5 py-0.5 text-[10px] font-medium text-warn-text">
+                    Deprecated
+                  </span>
+                )}
+              </div>
+              {specs.pricing && (
+                <span className="font-mono text-[11px] tabular-nums text-ink-faint">
+                  {specs.pricing}
+                </span>
+              )}
+            </div>
+            {model.blurb && (
+              <p className="text-[12px] leading-snug text-ink-soft">{model.blurb}</p>
+            )}
+            {(specs.limits.length > 0 || specs.capabilities.length > 0) && (
+              <div className="flex flex-wrap items-center gap-1">
+                {specs.limits.map((lim) => (
+                  <span
+                    key={lim}
+                    className="rounded border border-line bg-panel/60 px-1.5 py-0.5 font-mono text-[10px] text-ink-soft"
+                  >
+                    {lim}
+                  </span>
+                ))}
+                {specs.capabilities.map((cap) => (
+                  <span
+                    key={cap}
+                    className="rounded bg-panel-2 px-1.5 py-0.5 text-[10px] text-ink-faint"
+                  >
+                    {cap}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )
+      })}
     </div>
   )
 }

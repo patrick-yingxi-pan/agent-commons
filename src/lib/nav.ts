@@ -12,9 +12,10 @@
  *  aren't in any list to look up later); a section location carries only ids, and
  *  its label is resolved at render from the live project / schedule names. */
 import type { SectionId } from '../types'
-import { PANE_SEED_KEYS, type PaneSeed } from './paneNav.ts'
+import { locOfSeed, PANE_SEED_KEYS, type PaneSeed } from './paneNav.ts'
 import { ownerProfileSection, projectSection, scheduleSection } from './compositeSections.ts'
 import { collectionSectionLabel } from './collectionSections.ts'
+import { SECTION_SUBVIEWS } from './subviews.ts'
 
 export type NavLocation =
   | { kind: 'session'; sessionId: string; title: string }
@@ -210,4 +211,26 @@ export function resolveBackLabel(to: NavLocation | null, names: BackLabelNames =
     return DETAIL_LABEL[key](id, names, to.section) ?? SECTION_LABELS[to.section]
   }
   return SECTION_LABELS[to.section]
+}
+
+/** Context-aware breadcrumb label for a split section pane's header bar:
+ *  names the addressed resource (`Projects / Platform hardening`) or active
+ *  sub-view (`Agents · Prompts`) when known, degrading to the section root. */
+export function resolveSectionPaneTitle(
+  section: SectionId,
+  loc: ({ sub?: string | null } & PaneSeed) | null | undefined,
+  names: BackLabelNames = {},
+): string {
+  const root = SECTION_LABELS[section]
+  if (!loc) return root
+  const hasDetail = PANE_SEED_KEYS.some((key) => Boolean(loc[key]))
+  if (hasDetail) {
+    const detail = resolveBackLabel({ kind: 'section', section, ...locOfSeed(loc) }, names)
+    return detail && detail !== root ? `${root} / ${detail}` : root
+  }
+  if (loc.sub) {
+    const subLabel = SECTION_SUBVIEWS[section]?.find((entry) => entry.id === loc.sub)?.label
+    if (subLabel) return `${root} · ${subLabel}`
+  }
+  return root
 }

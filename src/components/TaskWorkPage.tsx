@@ -58,7 +58,6 @@ import {
 } from '../lib/taskWorkGuide'
 import { GuideSteps } from './GuideSteps'
 import { ConvergentWitnessGate } from './ResourceVisuals'
-import { ArrowLeft } from 'lucide-react'
 import { partnerPaths as paths } from '../api/partnerPaths'
 
 export function TaskWorkList({ projectId }: { projectId: string }) {
@@ -470,12 +469,11 @@ function SiteFunding({ task }: { task: PartnerTaskView }) {
 export function TaskWorkDetail({
   projectId,
   workId,
-  onBack,
   embedded = false,
 }: {
   projectId: string
   workId: string
-  onBack: () => void
+  onBack?: () => void
   embedded?: boolean
 }) {
   const navigation = useRelations()
@@ -509,12 +507,7 @@ export function TaskWorkDetail({
   if (!task || read.status === 'error')
     return (
       <Frame>
-        {!embedded && (
-          <button className={`${SECONDARY_BUTTON_CLASS} inline-flex min-h-8 items-center gap-1.5 px-3 py-1 text-[13px]`} onClick={onBack}>
-            <ArrowLeft size={14} aria-hidden="true" />
-            Back to project
-          </button>
-        )}
+        {!embedded && <ResourcePageHeader title="Task offer" />}
         <PartnerQueryStatus query={read} retry={refresh} />
       </Frame>
     )
@@ -542,15 +535,17 @@ export function TaskWorkDetail({
     <Frame>
       {!embedded && (
         <>
-          <button className={`${SECONDARY_BUTTON_CLASS} inline-flex min-h-8 items-center gap-1.5 px-3 py-1 text-[13px]`} onClick={onBack}>
-            <ArrowLeft size={14} aria-hidden="true" />
-            Back to project
-          </button>
           <ResourcePageHeader
             title="Task offer"
-            subtitle={task.status === 'draft' ? 'Private draft' : task.status}
+            badge={
+              <span className="inline-flex items-center rounded-md border border-line bg-panel-2 px-2 py-0.5 text-[11px] font-medium text-ink-soft">
+                {task.status === 'draft' ? 'Private draft' : task.status}
+              </span>
+            }
           />
-          <p className="whitespace-pre-wrap break-words">{terms.description}</p>
+          <div className="mb-4 rounded-xl border border-line bg-surface px-4 py-3 text-[13px] leading-relaxed text-ink">
+            <p className="whitespace-pre-wrap break-words">{terms.description}</p>
+          </div>
         </>
       )}
       <ConvergentWitnessGate task={task} />

@@ -144,3 +144,48 @@ test('review-earned locks: pane-scoped jumps, run ordinals, routineAgentSelectio
     'read-only authority sieve remains inspectable when commission.mine is not true',
   )
 })
+
+test('data-model conformance locks: UILIB-D2 topology resolution, upstream Bridge ego wiring, split-pane keyboard focus, and fork/visitor attribution', () => {
+  const topology = source('src', 'components', 'WorkspaceTopologyVisual.tsx')
+  const sectionView = source('src', 'components', 'SectionView.tsx')
+  const mainSplit = source('src', 'components', 'MainSplit.tsx')
+  const titleBar = source('src', 'components', 'SessionTitleBar.tsx')
+  const message = source('src', 'components', 'Message.tsx')
+  const bridgesSection = source('src', 'components', 'BridgesSection.tsx')
+
+  const checkTopologyConformance = (topo: string) => {
+    assert.match(topo, /resolveSavedContext\(savedContexts,\s*pc\.label,\s*pc\.source\?\.id\)/, 'topology resolves project contexts through canonical UILIB-D2')
+    assert.doesNotMatch(topo, /wiredViaMcp/, 'topology never fabricates MCP capability edges from built-in Agent.tools')
+    assert.match(topo, /intersectAuthority\(agentRow\?\.authority \?\? \{\},\s*c\.authority \?\? \{\}\)/, 'commissioned context edges respect D8/D12 authority attenuation')
+    assert.match(topo, /useBridges\(\)/, 'topology surfaces Layer-1 Bridges')
+  }
+  checkTopologyConformance(topology)
+  assert.throws(
+    () => checkTopologyConformance(`${topology}\nconst wiredViaMcp = true`),
+    /never fabricates MCP capability edges/,
+  )
+
+  // ProviderDetailPage and ContextDetail both wire upstream Layer-1 Bridge provenance into ConnectedResourcesEgoStrip,
+  // and AdminAuditPanel wires AuditContingencyMatrix.
+  assert.match(sectionView, /upstreamLabel=\{provider\.bridge \? 'Provisioned by' : undefined\}/, 'ProviderDetailPage wires upstream Bridge into ConnectedResourcesEgoStrip')
+  assert.match(sectionView, /ctx\.bridge \? 'Provisioned by' : 'Depends on'/, 'ContextDetail wires upstream Bridge into ConnectedResourcesEgoStrip')
+  assert.match(sectionView, /function AdminAuditPanel[\s\S]*?<AuditContingencyMatrix\b/, 'AdminAuditPanel mounts interactive AuditContingencyMatrix')
+
+  // BridgesSection projects typed offering descriptors, host capability boundaries, recency, and effect status receipts.
+  for (const symbol of ['bridgeOfferingDescriptorChips', 'bridgeCapabilitySummary', 'bridgeEffectStatusVisual', 'bridgeRecencyLabel']) {
+    assert.match(bridgesSection, new RegExp(`\\b${symbol}\\(`), `BridgesSection renders ${symbol}`)
+  }
+
+  // MainSplit synchronizes keyboard focus across panes, resolves dynamic breadcrumbs, and uses shared button tokens.
+  const checkMainSplit = (split: string) => {
+    assert.match(split, /onPointerDownCapture=\{\(\) => onFocusPane\(path\)\}[\s\S]*?onFocusCapture=\{\(\) => onFocusPane\(path\)\}/, 'MainSplit synchronizes pointer and keyboard focus')
+    assert.match(split, /resolveSectionPaneTitle\(/, 'MainSplit resolves context-aware split-pane breadcrumbs')
+    assert.doesNotMatch(split, /\bbg-raised\b|\bhover:bg-hover\b/, 'MainSplit uses defined theme tokens')
+  }
+  checkMainSplit(mainSplit)
+  assert.throws(() => checkMainSplit(mainSplit + ' bg-raised'), /defined theme tokens/)
+
+  // SessionTitleBar surfaces Session.forkedFrom lineage, and Message labels non-owned user turns honestly.
+  assert.match(titleBar, /data-fork-lineage-door[\s\S]*?Branched from/, 'SessionTitleBar surfaces forked conversation lineage')
+  assert.match(message, /\{own \? 'You' : 'Author'\}/, 'Message distinguishes owner vs shared-visitor user turn attribution')
+})

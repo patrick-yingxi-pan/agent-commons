@@ -10,7 +10,7 @@
 import { createContext } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { PAGE_BACK_CLASS } from '../lib/pageHeader'
-import { resolveBackLabel, type NavLocation } from '../lib/nav'
+import { resolveBackLabel, type BackLabelNames, type NavLocation } from '../lib/nav'
 import { useRelations } from '../controller/useRelations'
 import { useAgents, useAgentToolCatalog, useBridges, useMyDiscussions, useProviders, useSavedContexts, useSchedules, useSystemPrompts } from '../api'
 import { discussionTitle } from '../../contract/social.ts'
@@ -19,7 +19,7 @@ import { agentToolLabel } from '../lib/agentStructure.ts'
 const byId = <T,>(rows: T[], id: (r: T) => string, name: (r: T) => string): Record<string, string> =>
   Object.fromEntries(rows.map((r) => [id(r), name(r)]))
 
-export function BackButton({ to, onBack }: { to: NavLocation | null; onBack: () => void }) {
+export function useBackLabelNames(): BackLabelNames {
   const rel = useRelations()
   // Every registry a detail page can be, read LIVE (UI-12) — the destination
   // must be NAMED, and the old three-branch label silently answered "Back to
@@ -34,7 +34,7 @@ export function BackButton({ to, onBack }: { to: NavLocation | null; onBack: () 
   const agents = useAgents().data ?? []
   const prompts = useSystemPrompts().data ?? []
   const tools = useAgentToolCatalog().data?.entries ?? []
-  const label = resolveBackLabel(to, {
+  return {
     project: byId(rel.allProjects(), (p) => p.id, (p) => p.name),
     schedule: byId(schedules, (s) => s.id, (s) => s.name),
     artifact: byId(rel.allArtifacts(), (a) => a.id, (a) => a.name),
@@ -47,7 +47,11 @@ export function BackButton({ to, onBack }: { to: NavLocation | null; onBack: () 
     agent: byId(agents, (a) => a.id, (a) => a.label),
     prompt: byId(prompts, (p) => p.id, (p) => p.label),
     tool: byId(tools, (tool) => tool.name, (tool) => agentToolLabel(tool.name)),
-  })
+  }
+}
+
+export function BackButton({ to, onBack }: { to: NavLocation | null; onBack: () => void }) {
+  const label = resolveBackLabel(to, useBackLabelNames())
   return (
     <button onClick={onBack} title={`Back to ${label}`} aria-label={`Back to ${label}`} className={PAGE_BACK_CLASS}>
       <ArrowLeft size={17} className="shrink-0" />

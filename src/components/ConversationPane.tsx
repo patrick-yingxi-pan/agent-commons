@@ -187,6 +187,10 @@ export function ConversationPane({
         back={backOut ? { to: navLocationOfLoc(backOut.loc), onBack: backOut.go } : undefined}
         onOpenProject={nav.onOpenProject}
         onOpenSchedule={nav.onOpenSchedule}
+        onOpenForkSource={(source) => {
+          nav.onOpenSession(source.sessionId)
+          nav.onFocusHere({ messageId: source.atMessageId })
+        }}
         // A run session's floating run-history click-down (UI-15): selecting a
         // sibling run retargets THIS pane in place — the same session door as
         // every navigation.

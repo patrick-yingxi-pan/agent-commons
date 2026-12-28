@@ -11,6 +11,7 @@ import { DeferredProviderDialog, DeferredProviderConnectionDialog } from './Defe
 import { DeferredLoadBoundary } from './DeferredLoadBoundary.tsx'
 import { AgentRequestsPage, AgentRequestsSummary } from './AgentRequestsPage.tsx'
 import {
+  AuditContingencyMatrix,
   AuthoritySieveAndBulletCard,
   A2aImportEdgeBadge,
   ConnectedResourcesEgoStrip,
@@ -56,6 +57,9 @@ const DeferredAuditTab = lazy(() =>
 )
 const DeferredToolsTabBody = lazy(() =>
   import('./AppearanceCard.tsx').then((m) => ({ default: m.ToolsTabBody })),
+)
+const DeferredProviderModelCatalog = lazy(() =>
+  import('./AppearanceCard.tsx').then((m) => ({ default: m.ProviderModelCatalog })),
 )
 import { useScheduleDraftCommit } from '../controller/useScheduleDraftCommit.ts'
 import { automationPresentation, AUTOMATION_NOTICE_CLASS } from '../lib/automationPresentation.ts'
@@ -140,7 +144,6 @@ import {
   type ModelPick,
 } from '../lib/models'
 import { parseModelChoice } from '../lib/legacyModelChoice.ts'
-import { modelBlurb } from '../lib/modelDescriptions.ts'
 import { modelProviderAvailable, modelSetupRequired } from '../lib/modelExecution'
 import { routineAgentSelection } from '../lib/routineAgentSelection'
 import { updateModelPreferences, useModelPreferences } from '../controller/modelPreferences'
@@ -8322,7 +8325,7 @@ function ContextDetail({
       .filter((p) =>
         rel
           .contextsForProject(p.id)
-          .some((c) => c.source?.id === ctx.id || c.label.toLowerCase() === ctx.label.toLowerCase()),
+          .some((c) => resolveSavedContext([ctx], c.label, c.source?.id)?.id === ctx.id),
       )
       .map((p) => ({
         key: `proj:${p.id}`,
@@ -8405,15 +8408,28 @@ function ContextDetail({
         </div>
       </header>
 
-      <ConnectedResourcesEgoStrip
-        upstreamLabel={isRepo && ctx.dependsOnGitHub ? 'Depends on' : undefined}
-        upstreamItems={
-          isRepo && ctx.dependsOnGitHub ? [{ key: 'github-connector', label: 'GitHub connector' }] : undefined
-        }
-        centerLabel={ctx.label}
-        downstreamLabel="Attached to"
-        downstreamItems={downstreamItems}
-      />
+      {(() => {
+        const upstreamItems = [
+          ...(ctx.bridge
+            ? [{
+                key: `bridge:${ctx.bridge.id}`,
+                label: ctx.bridge.label,
+                meta: ctx.bridge.status === 'online' ? 'Bridge · online' : 'Bridge · offline',
+                onClick: () => rel.navigate('bridges', ctx.bridge!.id),
+              }]
+            : []),
+          ...(isRepo && ctx.dependsOnGitHub ? [{ key: 'github-connector', label: 'GitHub connector' }] : []),
+        ]
+        return (
+          <ConnectedResourcesEgoStrip
+            upstreamLabel={upstreamItems.length > 0 ? (ctx.bridge ? 'Provisioned by' : 'Depends on') : undefined}
+            upstreamItems={upstreamItems.length > 0 ? upstreamItems : undefined}
+            centerLabel={ctx.label}
+            downstreamLabel="Attached to"
+            downstreamItems={downstreamItems}
+          />
+        )
+      })()}
 
       <div>
         <FoldSection
@@ -9479,6 +9495,17 @@ function ProviderDetailPage({
         </div>
       </header>
       <ConnectedResourcesEgoStrip
+        upstreamLabel={provider.bridge ? 'Provisioned by' : undefined}
+        upstreamItems={
+          provider.bridge
+            ? [{
+                key: `bridge:${provider.bridge.id}`,
+                label: provider.bridge.label,
+                meta: provider.bridge.status === 'online' ? 'Bridge · online' : 'Bridge · offline',
+                onClick: () => rel.navigate('bridges', provider.bridge!.id),
+              }]
+            : undefined
+        }
         centerLabel={provider.label}
         downstreamLabel="Powers"
         downstreamItems={egoDownstream}
@@ -9641,6 +9668,11 @@ function ProviderDetailSections({
                 : 'Connected endpoint'}
           </span>
         )}
+        {!isSession && provider.protocol && (
+          <span className="rounded bg-panel-2 px-1.5 py-0.5 font-mono text-[10px] text-ink-soft">
+            {provider.protocol === 'anthropic-messages' ? 'Anthropic Messages' : 'OpenAI Responses'}
+          </span>
+        )}
         {provider.effortLevels.map((effort) => (
           <span key={effort} className="rounded bg-panel-2 px-1.5 py-0.5 text-[10px] text-ink-faint">
             {effort}
@@ -9673,20 +9705,9 @@ function ProviderDetailSections({
   const catalog = !isSession ? (
     <>
       {(provider.models?.length ?? 0) > 0 && (
-        <div className="flex flex-wrap items-center gap-1">
-          {provider.models!.map((model) => (
-            <span
-              key={model.id}
-              title={modelBlurb(model)}
-              className={`rounded px-1.5 py-0.5 text-[10px] ${
-                model.id === provider.defaultModelId ? 'bg-accent/10 text-ink' : 'bg-panel-2 text-ink-faint'
-              }`}
-            >
-              {model.label}
-              {model.id === provider.defaultModelId && <span className="text-ink-faint"> · default</span>}
-            </span>
-          ))}
-        </div>
+        <DeferredVisualSection label="the model catalog">
+          <DeferredProviderModelCatalog models={provider.models!} defaultModelId={provider.defaultModelId} />
+        </DeferredVisualSection>
       )}
       <p className="mt-1.5 text-[11px] text-ink-faint">
         {provider.models?.length
@@ -11130,19 +11151,21 @@ function AdminSection({
           MAINTAINERS allowlist to use it.
         </PageEmpty>
       ) : (
-        <>
-          {subview === 'orgs' ? (
-            <AdminOrgsPanel />
-          ) : subview === 'credentials' ? (
-            <AdminCredentialsPanel />
-          ) : subview === 'audit' ? (
-            <AdminAuditPanel />
-          ) : subview === 'ops' ? (
-            <AdminOpsPanel />
-          ) : (
-            <AdminAccountsPanel />
-          )}
-        </>
+        subview === 'ops' ? (
+          <AdminOpsPanel />
+        ) : (
+          <div className={SECTION_BODY_CLASS}>
+            {subview === 'orgs' ? (
+              <AdminOrgsPanel />
+            ) : subview === 'credentials' ? (
+              <AdminCredentialsPanel />
+            ) : subview === 'audit' ? (
+              <AdminAuditPanel />
+            ) : (
+              <AdminAccountsPanel />
+            )}
+          </div>
+        )
       )}
     </CompositeResourcePage>
   )
@@ -11432,17 +11455,21 @@ function AdminTenantRowView({ row, users }: { row: AdminTenantRow; users: AdminU
     ])
   return (
     <div className="py-2.5">
-      <button onClick={() => setOpen((o) => !o)} className="flex w-full items-center gap-2.5 text-left">
-        <span className="flex h-4 w-4 shrink-0 items-center justify-center text-ink-faint">
-          {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+      <button onClick={() => setOpen((o) => !o)} className="flex w-full flex-wrap items-center justify-between gap-x-2.5 gap-y-1 text-left">
+        <span className="flex min-w-[8rem] flex-1 items-center gap-2">
+          <span className="flex h-4 w-4 shrink-0 items-center justify-center text-ink-faint">
+            {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+          </span>
+          <span className="min-w-0 truncate text-[13px] text-ink">{row.tenant.name}</span>
         </span>
-        <span className="min-w-0 flex-1 truncate text-[13px] text-ink">{row.tenant.name}</span>
         {/* An org-KIND tenant can still be one person's namespace (Acme);
             the shared-org badge follows the `namespace` fact, not `kind`. */}
-        <AdminBadge>{row.namespace ? 'namespace' : 'organization'}</AdminBadge>
-        {row.seeded && <AdminBadge>Seeded</AdminBadge>}
-        <span className="shrink-0 text-[11px] text-ink-faint">
-          {row.members} {row.members === 1 ? 'member' : 'members'}
+        <span className="flex shrink-0 items-center gap-1.5 pl-6 @sm:pl-0">
+          <AdminBadge>{row.namespace ? 'namespace' : 'organization'}</AdminBadge>
+          {row.seeded && <AdminBadge>Seeded</AdminBadge>}
+          <span className="shrink-0 text-[11px] text-ink-faint">
+            {row.members} {row.members === 1 ? 'member' : 'members'}
+          </span>
         </span>
       </button>
       {open && (
@@ -11577,17 +11604,26 @@ function AdminCredentialsPanel() {
  *  row primitive as the Agents hub's tenant-scoped surface, plus the tenant. */
 function AdminAuditPanel() {
   const entries = useAdminAudit(true).data ?? []
+  const [selectedCell, setSelectedCell] = useState<{ channel?: AuditEntry['channel']; outcome?: AuditEntry['outcome'] } | null>(null)
+  const filtered = entries.filter(
+    (e) =>
+      (!selectedCell?.channel || e.channel === selectedCell.channel) &&
+      (!selectedCell?.outcome || e.outcome === selectedCell.outcome),
+  )
   return (
     <div className="space-y-3">
       <p className="text-[12px] leading-relaxed text-ink-soft">
         The detective audit trail across <span className="font-medium text-ink">every tenant</span> — the
         instance-wide view of the same ledger each tenant reads scoped on the Agents hub’s Audit surface.
       </p>
+      <AuditContingencyMatrix entries={entries} selectedCell={selectedCell} onSelectCell={setSelectedCell} />
       {entries.length === 0 ? (
         <Empty>No cross-user effects recorded yet.</Empty>
+      ) : filtered.length === 0 ? (
+        <Empty>No audit entries match the selected channel and outcome.</Empty>
       ) : (
         <CardList>
-          {entries.map((e) => (
+          {filtered.map((e) => (
             <AdminAuditRowView key={e.id} entry={e} />
           ))}
         </CardList>

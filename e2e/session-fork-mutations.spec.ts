@@ -28,6 +28,7 @@ async function branchAtSecondTurn(page: Page) {
   const actions = page.getByTitle('Continue from here')
   await expect(actions.first()).toBeAttached({ timeout: ms(20_000) })
   expect(await actions.count()).toBeGreaterThan(1)
+  await expect(page.locator('[data-turn]').first().locator('[data-turn-author]')).toHaveText('Author')
   return actions.nth(1)
 }
 
@@ -120,6 +121,11 @@ test('lost branch acknowledgement reconciles and opens the exact durable copy', 
   expect(branch.messages).toHaveLength(2)
   expect(branch.forkedFrom?.sessionId).toBe(SOURCE_ID)
   await expect(grace.page.locator('[data-session-fork]')).toHaveCount(0)
+  await expect(grace.page.locator('[data-turn]').first().locator('[data-turn-author]')).toHaveText('You')
+  const forkDoor = grace.page.locator('[data-fork-lineage-door]')
+  await expect(forkDoor).toContainText('Branched from')
+  await forkDoor.click()
+  await expect(grace.page).toHaveURL(new RegExp(`${TURN_SESSION}$`))
 
   await grace.context.close()
 })
