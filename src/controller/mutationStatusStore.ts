@@ -22,5 +22,6 @@ export function createMutationStatusStore() {
     () => status,
     () => IDLE_REVISIONED_MUTATION,
   )
-  return { publish, refresh, useStatus }
+  const getStatus = (): RevisionedMutationStatus => status
+  return { publish, refresh, useStatus, getStatus }
 }

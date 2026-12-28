@@ -279,7 +279,7 @@ function executeCommand(cfg: LatchedConfig, cmd: BridgePendingCommand): BridgeDa
         }
       }
       const entries = readdirSync(realPath, { withFileTypes: true })
-        .filter((d) => !d.name.startsWith('.'))
+        .filter((d) => !d.name.startsWith('.') && (d.isFile() || d.isDirectory()))
         .slice(0, 200)
         .map((d) => ({
           name: d.name,
@@ -315,7 +315,7 @@ function executeCommand(cfg: LatchedConfig, cmd: BridgePendingCommand): BridgeDa
         error: { code: 'forbidden', message: err.message },
       }
     }
-    const code = (err as NodeJS.ErrnoException | undefined)?.code
+    const code = (err as { code?: string } | undefined)?.code
     const safeMessage =
       code === 'ENOENT'
         ? 'Requested path does not exist.'
@@ -351,13 +351,14 @@ function postJson<T>(urlStr: string, secret: string, body: unknown, timeoutMs: n
       (res) => {
         const chunks: Buffer[] = []
         let received = 0
-        res.on('data', (chunk: Buffer) => {
-          received += chunk.byteLength
+        res.on('data', (chunk: unknown) => {
+          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8')
+          received += buf.byteLength
           if (received > MAX_RESPONSE_BYTES) {
             req.destroy(new Error('Response exceeded 2 MiB limit'))
             return
           }
-          chunks.push(chunk)
+          chunks.push(buf)
         })
         res.on('end', () => {
           const text = Buffer.concat(chunks).toString('utf8')

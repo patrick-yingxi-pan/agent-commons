@@ -14,13 +14,12 @@ import type {
   UpdateBridgeRequest,
 } from '../../contract/index.ts'
 import {
-  AccountSwitchedError,
-  ApiRequestError,
   activeAccount,
-  keys,
   onAccountSwitch,
-  peek,
-} from '../api'
+} from '../api/account.ts'
+import { peek } from '../api/cache.ts'
+import { AccountSwitchedError, ApiRequestError } from '../api/client.ts'
+import { keys } from '../api/keys.ts'
 import {
   createBridge,
   deleteBridge,
@@ -97,6 +96,10 @@ const revealListeners = new Set<() => void>()
 function publishReveal(next: BridgeSecretReveal | null): void {
   activeReveal = next
   for (const l of revealListeners) l()
+}
+
+export function getBridgeSecretReveal(): BridgeSecretReveal | null {
+  return activeReveal
 }
 
 export function useBridgeSecretReveal(): BridgeSecretReveal | null {
@@ -319,6 +322,7 @@ onAccountSwitch(() => {
 })
 
 export const useBridgeMutationStatus = statusStore.useStatus
+export const getBridgeMutationStatus = statusStore.getStatus
 
 export function isBridgeMutationHeld(bridgeId: string): boolean {
   for (const entry of held.values()) {
