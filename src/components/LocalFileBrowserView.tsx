@@ -131,8 +131,8 @@ export function LocalFileBrowserView<L extends Listing, P extends Preview>({
           <p className="text-[12px] leading-relaxed text-ink-soft">On supported macOS desktop, OCR uses the already-read PDF bytes. Limits: 8 MiB, 100 pages, 64 KiB of text, and 120 seconds. Recognition replaces the preview with text for review; it does not save, upload, or send anything. Attach is separate.</p>
           {canRecognizePdf && receipt !== null && processPreview && cancelProcessing && <div className="flex flex-wrap items-center gap-2">
             {state.processingStatus === 'loading'
-              ? <button type="button" className={`${SECONDARY_BUTTON_CLASS} px-3 py-1.5 text-[12px]`} onClick={() => cancelProcessing()}>Cancel recognition</button>
-              : <button type="button" disabled={!enabled || state.pending} className={`${SOFT_BUTTON_CLASS} px-3 py-1.5 text-[12px]`} onClick={() => { void processPreview(receipt) }}>Recognize scanned text</button>}
+              ? <button type="button" className={`${SECONDARY_BUTTON_CLASS} scroll-my-3 px-3 py-1.5 text-[12px]`} onClick={() => cancelProcessing()}>Cancel recognition</button>
+              : <button type="button" disabled={!enabled || state.pending} className={`${SOFT_BUTTON_CLASS} scroll-my-3 px-3 py-1.5 text-[12px]`} onClick={() => { void processPreview(receipt) }}>Recognize scanned text</button>}
             {state.processingStatus === 'loading' && <span role="status" className="text-[12px] text-ink-soft">Recognizing PDF text…</span>}
           </div>}
           {canRecognizePdf && state.processingStatus === 'error' && <p role="alert" className="text-[12px] text-danger-text">{state.processingError ?? 'Could not recognize PDF text. Your preview is unchanged; try again.'}</p>}

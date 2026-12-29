@@ -19,7 +19,7 @@
  *  family/size/weight/color are what must not fork. */
 
 /** The one page-title look. */
-export const PAGE_TITLE_CLASS = 'font-serif text-2xl font-semibold leading-tight text-ink'
+export const PAGE_TITLE_CLASS = 'font-serif text-2xl font-semibold leading-tight tracking-[-0.02em] text-ink'
 
 /** The one back control: a compact circular ghost icon-button sitting INLINE on
  *  the title line — the first element of the header's identity group — so back +
@@ -36,4 +36,5 @@ export const PAGE_BACK_CLASS =
  *  pane, UI-9), one bottom rhythm. PageHeader gives its identity a 16rem basis
  *  plus grow and the action `ml-auto`: long subtitles wrap inside the remaining
  *  width; tight panes wrap the action as one unit, still at the right edge. */
-export const PAGE_HEADER_CLASS = 'mb-6 flex flex-wrap items-start justify-between gap-3 max-sm:mb-3'
+export const PAGE_HEADER_CLASS =
+  "relative mb-6 flex flex-wrap items-start justify-between gap-3 sm:pt-3.5 sm:before:absolute sm:before:left-0 sm:before:top-0 sm:before:h-[2px] sm:before:w-7 sm:before:bg-accent sm:before:content-[''] max-sm:mb-3"

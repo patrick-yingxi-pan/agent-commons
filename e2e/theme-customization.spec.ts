@@ -21,9 +21,19 @@ const rootTheme = (page: Page) => page.evaluate(() => {
 
 test('preset + sparse dimensions apply instantly, reset independently, and persist', async ({ page }) => {
   await page.goto('/customize')
+  // Verify unpinned Light/Dark dual Atelier defaults before explicitly choosing a preset.
+  const initialLight = await rootTheme(page)
+  expect(initialLight.preset).toBe('champagne')
+  expect(initialLight.finish).toBe('atelier')
+  await page.getByRole('radio', { name: 'Dark' }).click()
+  const initialDark = await rootTheme(page)
+  expect(initialDark.mode).toBe('dark')
+  expect(initialDark.preset).toBe('alpine')
+  await page.getByRole('radio', { name: 'Light' }).click()
+
   await page.getByRole('button', { name: /Change theme preset/ }).click()
   const preset = page.getByLabel('Theme preset')
-  await expect(preset.locator('option')).toHaveCount(14)
+  await expect(preset.locator('option')).toHaveCount(20)
 
   const before = await rootTheme(page)
   await preset.selectOption('delft')

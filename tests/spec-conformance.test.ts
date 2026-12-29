@@ -204,18 +204,18 @@ test('INV-1: the dark block redefines every `--color-*` token @theme declares', 
 })
 
 test('INV-1: runtime recipes are the only palette registry and CSS fallback matches default', async () => {
-  const { PALETTE_TOKENS, DEFAULT_PALETTE, deriveThemeTokens, paletteById } = await import('../src/lib/theme.ts')
+  const { PALETTE_TOKENS, defaultPaletteForMode, deriveThemeTokens, paletteById } = await import('../src/lib/theme.ts')
   const css = read(join(ROOT, 'src/index.css'))
   const valueOf = (block, token) => block.match(new RegExp(`${token}: *([^;\\n]+)`))?.[1]?.trim()
   const themeBlock = css.match(/@theme \{([\s\S]*?)\n\}/)?.[1] ?? ''
   const darkBlock = css.match(/:root\[data-theme="dark"\] \{([\s\S]*?)\n\}/)?.[1] ?? ''
   assert.ok(!/:root\[data-palette=/.test(css), 'CSS must not grow sealed per-palette blocks beside the recipe registry')
 
-  const recipe = paletteById(DEFAULT_PALETTE).recipe
-  for (const [mode, block] of [['light', themeBlock], ['dark', darkBlock]]) {
-    const expected = deriveThemeTokens(recipe, mode)
+  for (const [mode, block] of [['light', themeBlock], ['dark', darkBlock]] as const) {
+    const presetId = defaultPaletteForMode(mode)
+    const expected = deriveThemeTokens(paletteById(presetId).recipe, mode)
     for (const token of PALETTE_TOKENS) {
-      assert.equal(valueOf(block, token), expected[token], `${mode} fallback matches derived ${DEFAULT_PALETTE} ${token}`)
+      assert.equal(valueOf(block, token), expected[token], `${mode} fallback matches derived ${presetId} ${token}`)
     }
   }
 })

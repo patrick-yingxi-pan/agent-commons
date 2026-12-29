@@ -40,20 +40,20 @@ export const SIDEBAR_HOVER = 'hover:bg-panel-2/70'
 export const SIDEBAR_SPLIT_BEFORE = 'flex min-h-0 min-w-0 pb-2'
 export const SIDEBAR_SPLIT_AFTER = 'relative flex min-h-0 min-w-0 pt-2'
 
-/** The rail's ACTIVE row — elevated Plane-2 surface pill with a sapphire-Prussian
- *  (`--color-co`) location bar so standing location is legible at a glance. */
+/** The rail's ACTIVE row — elevated Plane-2 surface slab with a crisp 2px
+ *  architectural location bar (`--color-co`) so standing location reads clearly. */
 export const SIDEBAR_ACTIVE =
-  "relative bg-surface font-medium text-ink ring-1 ring-inset ring-line before:absolute before:inset-y-1.5 before:left-0.5 before:w-1 before:rounded-full before:bg-co before:content-['']"
+  "relative bg-surface font-medium text-ink ring-1 ring-inset ring-line/90 before:absolute before:inset-y-1.5 before:left-0.5 before:w-[2px] before:rounded-none before:bg-co before:content-['']"
 
 /** Focus belongs to the control that received it; its containing row gets only
  *  the shared soft wash. This keeps keyboard response visibly distinct from
  *  SIDEBAR_ACTIVE's persistent fill + location marker. */
 export const SIDEBAR_FOCUS_WITHIN = 'focus-within:bg-panel-2/70'
 
-/** The pinned create action sits on the elevated Plane-2 surface as a tactile
- *  launcher card with subtle accent response on hover. */
+/** The pinned create action sits on the elevated Plane-2 surface as a calm
+ *  matte launcher with sharp hairline accent response on hover. */
 export const SIDEBAR_CREATE_BUTTON =
-  `flex min-h-8 w-full items-center gap-2 rounded-lg border border-line-strong bg-surface px-2.5 text-[13px] font-medium text-ink transition hover:border-accent/45 hover:bg-accent-tint/35 ${SIDEBAR_FOCUS_WITHIN}`
+  `flex min-h-8 w-full items-center gap-2 rounded-lg border border-line-strong/90 bg-surface px-2.5 text-[13px] font-medium text-ink transition hover:border-accent/60 hover:bg-panel/45 ${SIDEBAR_FOCUS_WITHIN}`
 
 /** The resource forest has four semantic roles, each earned by the node's place
  * in the ontology rather than by the component that happened to render it:
@@ -95,7 +95,7 @@ export function sidebarEntryClass(kind: SidebarEntryKind, active: boolean): stri
 
 /** One guide for every disclosed branch. Nesting this primitive produces the
  *  depth grammar; rows no longer hand-calculate four unrelated left paddings. */
-export const SIDEBAR_BRANCH = 'ml-2.5 border-l border-line/80 pl-1.5'
+export const SIDEBAR_BRANCH = 'ml-2.5 border-l border-line/70 pl-1.5'
 
 /** Every non-root rail row begins with one fixed lead column. A branch may put
  * its disclosure caret here; a foldable list heading uses it too, while an

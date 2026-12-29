@@ -24,9 +24,10 @@ export function AppBootstrapScreen(props: AppBootstrapScreenProps) {
     >
       <main className="flex w-full max-w-sm flex-col items-center text-center">
         <ClaudeMark size={40} />
+        <div aria-hidden="true" className="mt-4 h-[2px] w-7 bg-accent" />
         {loading ? (
-          <div role="status" aria-live="polite" aria-atomic="true" className="mt-5">
-            <h1 className="font-serif text-xl font-semibold">
+          <div role="status" aria-live="polite" aria-atomic="true" className="mt-4">
+            <h1 className="font-serif text-xl font-semibold tracking-[-0.015em]">
               {status === 'shared-loading' ? 'Opening shared item' : 'Opening Agent Commons'}
             </h1>
             <p className="mt-3 inline-flex items-center gap-2 text-[12px] text-ink-faint">
@@ -35,8 +36,8 @@ export function AppBootstrapScreen(props: AppBootstrapScreenProps) {
             </p>
           </div>
         ) : (
-          <div role="alert" className="mt-5">
-            <h1 className="font-serif text-xl font-semibold">
+          <div role="alert" className="mt-4">
+            <h1 className="font-serif text-xl font-semibold tracking-[-0.015em]">
               {status === 'asset-error'
                 ? 'Couldn’t load sign in'
                 : status === 'shared-error'

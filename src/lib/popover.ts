@@ -35,7 +35,7 @@ export const POPOVER_MARGIN = 8
  *  (absolute/fixed, anchor, z-index), width, and padding; the width clamp here
  *  guarantees the surface can never exceed the viewport. */
 export const POPOVER_SURFACE =
-  'max-w-[calc(100vw-16px)] rounded-xl border border-line-strong bg-surface shadow-xl'
+  'max-w-[calc(100vw-16px)] rounded-[10px] border border-line-strong bg-surface shadow-xl'
 
 /** How far to translate a span [start, end] (a rect's edges on one axis) so it
  *  lies inside [POPOVER_MARGIN, span − POPOVER_MARGIN]. Pushes back from the

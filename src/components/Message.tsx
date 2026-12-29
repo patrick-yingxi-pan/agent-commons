@@ -21,8 +21,8 @@ const SessionForkAction = lazy(() =>
 /** Recorded and in-flight assistant replies wear the same provider-neutral cue. */
 function AssistantAvatar() {
   return (
-    <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-accent/20 bg-accent-tint">
-      <Bot size={15} aria-hidden="true" className="text-accent-strong" />
+    <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-line-strong bg-surface">
+      <Bot size={14} aria-hidden="true" className="text-accent" />
     </div>
   )
 }
@@ -125,7 +125,7 @@ function TurnMessageRow({
       transition={{ duration: 0.28, ease: 'easeOut' }}
       ref={rowRef}
       data-turn={message.id}
-      className={`group px-4 py-3 transition ${flash ? FOCUS_FLASH_CLASS : ''}`}
+      className={`group px-4 py-3.5 transition ${flash ? FOCUS_FLASH_CLASS : ''}`}
     >
       {isUser ? (
         <div className="mx-auto flex w-full max-w-3xl flex-col items-end">
@@ -136,7 +136,7 @@ function TurnMessageRow({
             {!own && <User size={12} aria-hidden="true" className="shrink-0" />}
             {own ? 'You' : 'Author'}
           </div>
-          <div className="inline-block max-w-[85%] rounded-xl rounded-tr-sm bg-userbubble px-4 py-2.5 whitespace-pre-wrap text-[15px] leading-relaxed text-ink ring-1 ring-inset ring-co/15 [overflow-wrap:anywhere]">
+          <div className="inline-block max-w-[85%] rounded-[10px] rounded-tr-sm border border-line/85 bg-userbubble px-4 py-2.5 whitespace-pre-wrap text-[15px] leading-relaxed text-ink [overflow-wrap:anywhere]">
             {renderRich(message.content)}
           </div>
           {extras}

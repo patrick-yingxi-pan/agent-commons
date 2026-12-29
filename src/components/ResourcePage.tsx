@@ -76,7 +76,7 @@ function ResourcePageFrame({
       data-resource-layout="reading"
       className={`flex-1 overflow-y-auto @container ${className}`}
     >
-      <div className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-6 sm:py-6">{children}</div>
+      <div className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-8 sm:py-8">{children}</div>
     </div>
   )
 }
@@ -435,7 +435,7 @@ export function ResourcePageSection({
         >
           <span
             data-section-title
-            className="truncate text-[12px] font-semibold uppercase tracking-wide text-ink-soft"
+            className="truncate text-[12px] font-semibold uppercase tracking-[0.1em] text-ink-soft"
           >
             {title}
           </span>
@@ -484,7 +484,8 @@ export function ResourcePageListPartition({
       <h2
         id={headingId}
         data-resource-list-heading
-        className={`mb-3 pb-2 text-[12px] font-semibold uppercase tracking-wide text-ink-soft ${LEDGER_RULE_CLASS}`}
+        data-theme-rule
+        className={`mb-3 pb-2 text-[12px] font-semibold uppercase tracking-[0.1em] text-ink-soft ${LEDGER_RULE_CLASS}`}
       >
         {title}
       </h2>

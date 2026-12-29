@@ -152,7 +152,7 @@ test('a section title is a chevron and a word — no icon slot to be inconsisten
   // glyph on 2026-08-13), so it is not caption-sized any more. Asserted as the
   // exact step because "bigger than it was" is not a thing a later reader can
   // check, and 11px is the value it must not slide back to.
-  assert.match(section, /text-\[12px\] font-semibold uppercase tracking-wide/, 'the label is the 12px small-caps')
+  assert.match(section, /text-\[12px\] font-semibold uppercase tracking-\[0\.1em\]/, 'the label is the 12px editorial small-caps')
 })
 
 test('a section verb is a SectionAction — one look for every per-section button', () => {
@@ -576,7 +576,7 @@ test('a section indents its content ONCE — nothing inside re-indents', () => {
   // …and the inset + Plane-2 surface frame come from the one home, applied by the one primitive.
   assert.match(fn('FoldSection'), /SECTION_BODY_CLASS/, 'FoldSection applies the shared inset and surface frame')
   const lib = read(join(ROOT, 'src', 'lib', 'foldHeader.ts'))
-  assert.match(lib, /export const SECTION_SURFACE_CLASS = 'rounded-xl border border-line bg-surface'/, 'open sections sit on the Plane-2 surface card')
+  assert.match(lib, /export const SECTION_SURFACE_CLASS = 'rounded-\[10px\] border border-line bg-surface'/, 'open sections sit on the Plane-2 surface card')
   assert.match(lib, /export const SECTION_BODY_INSET = 'px-4 py-3'/, 'and the inset is stated once, symmetric')
   // The VERTICAL half of space-it-once: a list sitting inside the padded Plane-2
   // card cancels its leading/trailing row padding against the card's vertical padding.

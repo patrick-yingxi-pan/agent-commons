@@ -41,14 +41,20 @@ import { usePopoverShift } from '../lib/usePopoverShift.ts'
 import type { SavedContext } from '../types.ts'
 import { AuditContingencyMatrix } from './ResourceVisuals.tsx'
 import {
+  DEFAULT_DARK_PALETTE,
+  DEFAULT_PALETTE,
   PALETTES,
   THEME_AXIS_GROUPS,
   deriveThemeTokens,
   effectiveThemeRecipe,
   formatThemeAxisValue,
+  hasStoredThemeSettings,
   loadThemePref,
   loadThemeSettings,
+  paletteById,
   resetThemeAxis,
+  resetThemeToModeDefaults,
+  resolveTheme,
   saveThemePref,
   saveThemeSettings,
   setThemeAxis,
@@ -64,23 +70,50 @@ import { ResourcePageSection } from './ResourcePage.tsx'
 
 export default function AppearanceCard() {
   const [pref, setPref] = useState<ThemePref>(loadThemePref)
-  const [settings, setSettings] = useState<ThemeSettings>(loadThemeSettings)
+  const [settings, setSettings] = useState<ThemeSettings>(() => loadThemeSettings())
+  const [pinnedPreset, setPinnedPreset] = useState<boolean>(hasStoredThemeSettings)
   const [pickingTheme, setPickingTheme] = useState(false)
+  const systemDark = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches
+  const resolvedMode = resolveTheme(pref, systemDark)
   const preset = PALETTES.find((option) => option.id === settings.preset)!
   const recipe = effectiveThemeRecipe(settings)
-  const preview = deriveThemeTokens(recipe, 'light')
+  const preview = deriveThemeTokens(recipe, resolvedMode)
   const overrideCount = themeOverrideCount(settings)
+  const atelierPalettes = PALETTES.filter((option) => option.family === 'atelier')
+  const lightDefaultLabel = paletteById(DEFAULT_PALETTE).label
+  const darkDefaultLabel = paletteById(DEFAULT_DARK_PALETTE).label
+
+  const resolveSwatch = (tokens: Record<string, string>, token: string) => {
+    const raw = tokens[token]
+    const match = raw?.match(/^var\((--[a-z0-9-]+)\)$/)
+    return match ? (tokens[match[1]] ?? raw) : raw
+  }
+  const presetSwatches = (tokens: Record<string, string>) => [
+    resolveSwatch(tokens, '--color-sidebar'),
+    resolvedMode === 'dark' ? tokens['--color-surface'] : tokens['--color-canvas'],
+    tokens['--color-accent'],
+    tokens['--color-co'],
+  ]
 
   const commitMode = (next: ThemePref) => {
     setPref(next)
     saveThemePref(next)
+    if (!hasStoredThemeSettings()) {
+      setSettings(loadThemeSettings(resolveTheme(next, systemDark)))
+    }
   }
   const commitSettings = (next: ThemeSettings) => {
     setSettings(next)
+    setPinnedPreset(true)
     saveThemeSettings(next)
   }
   const commitPreset = (next: PaletteId) => {
     commitSettings(themeSettingsForPreset(next))
+  }
+  const restoreModeDefaults = () => {
+    const next = resetThemeToModeDefaults()
+    setSettings(next)
+    setPinnedPreset(false)
   }
   const commitAxis = (axis: ThemeAxisDefinition, value: ThemeRecipe[typeof axis.key]) => {
     commitSettings(setThemeAxis(settings, axis.key, value))
@@ -97,7 +130,9 @@ export default function AppearanceCard() {
         <div className="grid gap-3 @xl:grid-cols-[minmax(0,1fr)_auto] @xl:items-center">
           <div>
             <p className="text-[12px] font-medium text-ink">Lighting</p>
-            <p className="mt-0.5 text-[12px] text-ink-faint">Choose a mode or follow this device.</p>
+            <p className="mt-0.5 text-[12px] text-ink-faint">
+              Choose a mode or follow this device. Defaults pair {lightDefaultLabel} (Light) and {darkDefaultLabel} (Dark).
+            </p>
           </div>
           <div role="radiogroup" aria-label="Theme" className="flex flex-wrap gap-1.5">
             {(['light', 'system', 'dark'] as const).map((opt) => {
@@ -108,11 +143,65 @@ export default function AppearanceCard() {
                   role="radio"
                   aria-checked={active}
                   onClick={() => commitMode(opt)}
-                  className={`rounded-lg px-3 py-1 text-[12px] font-medium transition ${
-                    active ? 'bg-co-tint text-co-strong ring-1 ring-co/30' : 'bg-panel-2 text-ink-soft hover:text-ink'
+                  className={`rounded-md px-3 py-1 text-[12px] font-medium transition ${
+                    active ? 'bg-co-tint text-co-strong ring-1 ring-co/35' : 'bg-panel-2 text-ink-soft hover:text-ink'
                   }`}
                 >
                   {label(opt)}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        <div className="space-y-3 border-t border-line pt-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-faint">Atelier collection</p>
+            {pinnedPreset && (
+              <button type="button" onClick={restoreModeDefaults} className={INLINE_ACTION_CLASS}>
+                Use Light / Dark defaults
+              </button>
+            )}
+          </div>
+          <div className="grid gap-2 @lg:grid-cols-2">
+            {atelierPalettes.map((option) => {
+              const active = option.id === settings.preset && overrideCount === 0
+              const tokens = deriveThemeTokens(option.recipe, resolvedMode)
+              const defaultTag =
+                option.id === DEFAULT_PALETTE ? 'Light default' : option.id === DEFAULT_DARK_PALETTE ? 'Dark default' : null
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  onClick={() => commitPreset(option.id)}
+                  aria-pressed={active}
+                  data-atelier-preset={option.id}
+                  className={`group flex flex-col gap-1.5 rounded-lg border px-3.5 py-2.5 text-left transition ${
+                    active
+                      ? 'border-co bg-co-tint/45 text-ink'
+                      : 'border-line bg-canvas/55 text-ink-soft hover:border-co/55 hover:text-ink'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 text-[12px] font-semibold text-ink">{option.label}</span>
+                    {defaultTag && (
+                      <span className="shrink-0 rounded bg-panel-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-soft">
+                        {defaultTag}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 truncate text-[11px] text-ink-faint">{option.blurb}</span>
+                    <div aria-hidden className="flex shrink-0 items-center gap-1">
+                      {presetSwatches(tokens).map((swatch, index) => (
+                        <span
+                          key={`${option.id}-${index}`}
+                          className="h-3 w-3 rounded-full ring-1 ring-ink/15"
+                          style={{ backgroundColor: swatch }}
+                        />
+                      ))}
+                    </div>
+                  </div>
                 </button>
               )
             })}
@@ -123,12 +212,7 @@ export default function AppearanceCard() {
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <div aria-hidden className="flex -space-x-1">
-                {[
-                  preview['--color-canvas'],
-                  preview['--color-ink'],
-                  preview['--color-accent'],
-                  preview['--color-co'],
-                ].map((color, index) => (
+                {presetSwatches(preview).map((color, index) => (
                   <span
                     key={`${color}-${index}`}
                     className="h-4 w-4 rounded-full ring-1 ring-ink/15"
@@ -155,6 +239,11 @@ export default function AppearanceCard() {
                   }}
                   className={`${FORM_INPUT_CLASS} w-full`}
                 >
+                  <optgroup label="Atelier">
+                    {PALETTES.filter((option) => option.family === 'atelier').map((option) => (
+                      <option key={option.id} value={option.id}>{option.label}</option>
+                    ))}
+                  </optgroup>
                   <optgroup label="Classic">
                     {PALETTES.filter((option) => option.family === 'classic').map((option) => (
                       <option key={option.id} value={option.id}>{option.label}</option>

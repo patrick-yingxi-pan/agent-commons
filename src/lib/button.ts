@@ -27,7 +27,7 @@
  *  2.20:1 on Forest dark, 1.74:1 on hover). Invariant UI-20, locked by
  *  src/lib/contrast.test.ts. */
 export const SOLID_BUTTON_CLASS =
-  'rounded-md bg-accent-solid font-medium text-on-solid transition hover:bg-accent-solid-strong'
+  'rounded-md bg-accent-solid font-medium tracking-[0.01em] text-on-solid transition hover:bg-accent-solid-strong'
 
 /** The destructive solid: same anatomy on the danger ramp's solid seat — Delete,
  *  a dangerous Confirm. Pair with a plain-text Cancel, never with another solid. */
@@ -56,7 +56,7 @@ export const PAGE_ACTION_BUTTON_CLASS =
 /** The bordered SECONDARY: a neutral alternative such as Cancel beside a form's
  *  affirmative Save, or a secondary page-header verb beside a primary solid CTA. */
 export const SECONDARY_BUTTON_CLASS =
-  'rounded-md border border-line-strong bg-surface font-medium text-ink transition hover:border-accent hover:text-accent-strong disabled:cursor-not-allowed disabled:opacity-50'
+  'rounded-md border border-line-strong bg-surface font-medium text-ink transition hover:border-accent/75 hover:text-accent-strong disabled:cursor-not-allowed disabled:opacity-50'
 
 /** Complete page-header secondary role when a header already hosts a primary solid action. */
 export const PAGE_SECONDARY_ACTION_BUTTON_CLASS =

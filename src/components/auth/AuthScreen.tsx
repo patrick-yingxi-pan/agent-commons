@@ -54,9 +54,10 @@ export function AuthScreen({ view, gated }: { view: AuthScreenView; gated: boole
   return (
     <div data-testid="auth-screen" className="flex min-h-dvh flex-col overflow-y-auto bg-canvas text-ink">
       <AccountTransitionMutationNotice />
-      <div className="my-auto flex w-full flex-col items-center py-10">
-        <div className="flex flex-col items-center gap-3 pb-3">
+      <div className="my-auto flex w-full flex-col items-center py-12">
+        <div className="flex flex-col items-center gap-3 pb-3.5">
           <ClaudeMark size={40} />
+          <div aria-hidden="true" className="h-[2px] w-7 bg-accent" />
         </div>
         <main className="mx-auto flex w-full max-w-sm flex-col items-center px-6">
           {mode.kind === 'signin' && <SignIn addAccount={mode.addAccount === true} onMode={setMode} />}
@@ -340,7 +341,7 @@ function AccountPicker({ onMode }: { onMode: (m: AuthScreenView) => void }) {
 /* ── Local layout primitives (the GitHub-page anatomy) ───────────────────── */
 
 function Title({ children }: { children: ReactNode }) {
-  return <h1 className="text-center font-serif text-xl font-semibold text-ink">{children}</h1>
+  return <h1 className="text-center font-serif text-xl font-semibold tracking-[-0.015em] text-ink">{children}</h1>
 }
 
 function Subtitle({ children }: { children: ReactNode }) {
@@ -349,7 +350,7 @@ function Subtitle({ children }: { children: ReactNode }) {
 
 /** The one centered card. `as="form"` gives Enter-to-submit for free. */
 function Card({ children, as, onSubmit }: { children: ReactNode; as?: 'form'; onSubmit?: (e: FormEvent) => void }) {
-  const cls = 'mt-5 w-full space-y-3 rounded-xl border border-line bg-surface p-5'
+  const cls = 'mt-5 w-full space-y-4 rounded-[10px] border border-line bg-surface p-6'
   if (as === 'form') {
     return (
       <form onSubmit={onSubmit} className={cls}>
@@ -363,7 +364,7 @@ function Card({ children, as, onSubmit }: { children: ReactNode; as?: 'form'; on
 /** The bordered "alternative action" strip under the card (GitHub's anatomy). */
 function AltCard({ children }: { children: ReactNode }) {
   return (
-    <div className="mt-4 w-full rounded-xl border border-line px-5 py-3 text-center text-[13px] text-ink-soft">
+    <div className="mt-4 w-full rounded-[10px] border border-line bg-surface/65 px-5 py-3 text-center text-[13px] text-ink-soft">
       {children}
     </div>
   )

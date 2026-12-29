@@ -36,6 +36,7 @@ export const RAIL_TREATMENTS = [
 ] as const
 
 export const OPTICAL_FINISHES = [
+  { value: 'atelier', label: 'Atelier architectural' },
   { value: 'flat', label: 'Flat' },
   { value: 'duotone', label: 'Duotone focus' },
   { value: 'halo', label: 'Soft focus halo' },
@@ -105,7 +106,7 @@ export const THEME_AXIS_GROUPS: readonly {
     axes: [
       { kind: 'range', key: 'actionHue', label: 'Action hue', min: 0, max: 359, step: 1, unit: '°' },
       { kind: 'range', key: 'responseHue', label: 'Response hue', min: 0, max: 359, step: 1, unit: '°' },
-      { kind: 'range', key: 'energy', label: 'Color energy', min: 35, max: 100, step: 1, unit: '%' },
+      { kind: 'range', key: 'energy', label: 'Color energy', min: 18, max: 100, step: 1, unit: '%' },
     ],
   },
   {
@@ -130,30 +131,64 @@ type PalettePreset = {
   id: string
   label: string
   blurb: string
-  family: 'classic' | 'vivid'
+  family: 'atelier' | 'classic' | 'vivid'
   recipe: ThemeRecipe
 }
 
-/** One home for the four established palettes and ten vivid additions. */
+const preset = <Id extends string>(
+  id: Id,
+  label: string,
+  blurb: string,
+  family: PalettePreset['family'],
+  groundHue: number,
+  groundChroma: number,
+  inkHue: number,
+  actionHue: number,
+  responseHue: number,
+  energy: number,
+  separation: number,
+  rail: RailTreatment,
+  tint: number,
+  finish: OpticalFinish,
+) => ({
+  id,
+  label,
+  blurb,
+  family,
+  recipe: { groundHue, groundChroma, inkHue, actionHue, responseHue, energy, separation, rail, tint, finish } satisfies ThemeRecipe,
+})
+
+/** One home for the six Atelier haute-couture palettes (direct from the bright
+ *  luxury lifestyle collection & #23–#32: sunlit champagne silk, Riviera white &
+ *  azure, Alpine snow & midnight Prussian sapphire, Tuscan pure marble & red
+ *  lacquer, racing emerald marble, and Klein gallery — zero dull grey grounds),
+ *  four established classics, and ten vivid additions. */
 export const PALETTES = [
-  { id: 'claret', label: 'Claret', blurb: 'Crimson-claret verbs and sapphire responses on crisp warm paper.', family: 'classic', recipe: { groundHue: 335, groundChroma: 9, inkHue: 265, actionHue: 350, responseHue: 216, energy: 72, separation: 8, rail: 'tonal', tint: 15, finish: 'flat' } },
-  { id: 'terracotta', label: 'Terracotta', blurb: 'Warm clay verbs and slate responses on clean parchment.', family: 'classic', recipe: { groundHue: 38, groundChroma: 11, inkHue: 36, actionHue: 18, responseHue: 212, energy: 70, separation: 8, rail: 'tonal', tint: 16, finish: 'flat' } },
-  { id: 'indigo', label: 'Indigo', blurb: 'Crisp blueprint indigo and cobalt on cool porcelain.', family: 'classic', recipe: { groundHue: 222, groundChroma: 10, inkHue: 228, actionHue: 234, responseHue: 208, energy: 76, separation: 8, rail: 'tonal', tint: 15, finish: 'flat' } },
-  { id: 'forest', label: 'Forest', blurb: 'Deep botanical pine and fjord blue on clean sage linen.', family: 'classic', recipe: { groundHue: 140, groundChroma: 10, inkHue: 145, actionHue: 152, responseHue: 198, energy: 62, separation: 8, rail: 'tonal', tint: 16, finish: 'flat' } },
-  { id: 'kintsugi', label: 'Kintsugi Noir', blurb: 'Lacquer, washi and molten gold with a blue-glass answer.', family: 'vivid', recipe: { groundHue: 40, groundChroma: 30, inkHue: 30, actionHue: 40, responseHue: 192, energy: 80, separation: 7, rail: 'contrast', tint: 18, finish: 'hairline' } },
-  { id: 'biolume', label: 'Biolume Lagoon', blurb: 'Abyssal teal lit by cyan actions and ultraviolet responses.', family: 'vivid', recipe: { groundHue: 168, groundChroma: 35, inkHue: 182, actionHue: 176, responseHue: 258, energy: 90, separation: 7, rail: 'tonal', tint: 18, finish: 'halo' } },
-  { id: 'night-bloom', label: 'Night Bloom', blurb: 'Shell pink, bougainvillea and jade with a velvet nocturne.', family: 'vivid', recipe: { groundHue: 340, groundChroma: 35, inkHue: 328, actionHue: 330, responseHue: 174, energy: 83, separation: 7, rail: 'tonal', tint: 18, finish: 'flat' } },
-  { id: 'saffron', label: 'Saffron Circuit', blurb: 'Sun-warmed paper crossed by saffron and cerulean signals.', family: 'vivid', recipe: { groundHue: 45, groundChroma: 45, inkHue: 45, actionHue: 40, responseHue: 198, energy: 86, separation: 7, rail: 'tonal', tint: 16, finish: 'hairline' } },
-  { id: 'ultraviolet', label: 'Ultraviolet Peach', blurb: 'Lilac fog, saturated violet and one ripe-peach countervoice.', family: 'vivid', recipe: { groundHue: 280, groundChroma: 28, inkHue: 284, actionHue: 270, responseHue: 18, energy: 78, separation: 8, rail: 'tonal', tint: 17, finish: 'duotone' } },
-  { id: 'delft', label: 'Delft Coral', blurb: 'Porcelain, cobalt and a crisp vermilion response.', family: 'vivid', recipe: { groundHue: 216, groundChroma: 26, inkHue: 220, actionHue: 218, responseHue: 4, energy: 86, separation: 8, rail: 'tonal', tint: 14, finish: 'flat' } },
-  { id: 'acid-plum', label: 'Acid Plum', blurb: 'Citron paper, aubergine ink and chartreuse voltage.', family: 'vivid', recipe: { groundHue: 64, groundChroma: 46, inkHue: 290, actionHue: 292, responseHue: 75, energy: 89, separation: 9, rail: 'tonal', tint: 23, finish: 'halo' } },
-  { id: 'glacier', label: 'Glacier Ember', blurb: 'Blue ice and arctic cyan interrupted by live ember.', family: 'vivid', recipe: { groundHue: 193, groundChroma: 35, inkHue: 200, actionHue: 195, responseHue: 15, energy: 86, separation: 7, rail: 'tonal', tint: 15, finish: 'duotone' } },
-  { id: 'opal', label: 'Mineral Opal', blurb: 'Sea glass and amethyst joined by a shifting two-tone edge.', family: 'vivid', recipe: { groundHue: 145, groundChroma: 20, inkHue: 155, actionHue: 174, responseHue: 270, energy: 75, separation: 7, rail: 'response', tint: 18, finish: 'duotone' } },
-  { id: 'carbon', label: 'Carbon Laser', blurb: 'Graphite restraint cut by signal lime and electric blue.', family: 'vivid', recipe: { groundHue: 110, groundChroma: 5, inkHue: 130, actionHue: 72, responseHue: 232, energy: 96, separation: 6, rail: 'contrast', tint: 12, finish: 'halo' } },
+  preset('champagne', 'Parisian Champagne', 'Sunlit warm champagne silk and jet obsidian lacquer accented in antique gold leaf and emerald.', 'atelier', 40, 46, 32, 158, 38, 68, 6, 'tonal', 14, 'atelier'),
+  preset('riviera', 'Riviera Azure', 'Sunlit Mediterranean limestone white with an azure sky rail and blazing Hermès orange verbs.', 'atelier', 40, 12, 215, 18, 207, 84, 6, 'response', 15, 'atelier'),
+  preset('alpine', 'Alpine & Midnight', 'Crisp Alpine snow-white and glacier ice by day; deep royal midnight Prussian sapphire by night.', 'atelier', 214, 46, 218, 214, 192, 68, 6, 'tonal', 14, 'atelier'),
+  preset('tuscany', 'Tuscany Crimson', 'Pure sunlit marble white and deep velvet burgundy lacquer cut by Louboutin scarlet and Tuscan gold.', 'atelier', 348, 34, 342, 352, 39, 76, 6, 'tonal', 14, 'atelier'),
+  preset('emerald', 'Emerald & Brass', 'Luminous celadon-ivory silk and deep British racing emerald marble edged in brushed antique brass.', 'atelier', 158, 46, 162, 158, 39, 68, 6, 'tonal', 14, 'atelier'),
+  preset('klein', 'Klein Gallery', 'Stark pure museum white and deep nocturnal cobalt struck by electric International Klein Blue.', 'atelier', 224, 48, 226, 224, 204, 86, 6, 'tonal', 13, 'atelier'),
+  preset('claret', 'Claret', 'Crimson-claret verbs and sapphire responses on crisp warm paper.', 'classic', 335, 9, 265, 350, 216, 72, 8, 'tonal', 15, 'flat'),
+  preset('terracotta', 'Terracotta', 'Warm clay verbs and slate responses on clean parchment.', 'classic', 38, 11, 36, 18, 212, 70, 8, 'tonal', 16, 'flat'),
+  preset('indigo', 'Indigo', 'Crisp blueprint indigo and cobalt on cool porcelain.', 'classic', 222, 10, 228, 234, 208, 76, 8, 'tonal', 15, 'flat'),
+  preset('forest', 'Forest', 'Deep botanical pine and fjord blue on clean sage linen.', 'classic', 140, 10, 145, 152, 198, 62, 8, 'tonal', 16, 'flat'),
+  preset('kintsugi', 'Kintsugi Noir', 'Lacquer, washi and molten gold with a blue-glass answer.', 'vivid', 40, 30, 30, 40, 192, 80, 7, 'contrast', 18, 'hairline'),
+  preset('biolume', 'Biolume Lagoon', 'Abyssal teal lit by cyan actions and ultraviolet responses.', 'vivid', 168, 35, 182, 176, 258, 90, 7, 'tonal', 18, 'halo'),
+  preset('night-bloom', 'Night Bloom', 'Shell pink, bougainvillea and jade with a velvet nocturne.', 'vivid', 340, 35, 328, 330, 174, 83, 7, 'tonal', 18, 'flat'),
+  preset('saffron', 'Saffron Circuit', 'Sun-warmed paper crossed by saffron and cerulean signals.', 'vivid', 45, 45, 45, 40, 198, 86, 7, 'tonal', 16, 'hairline'),
+  preset('ultraviolet', 'Ultraviolet Peach', 'Lilac fog, saturated violet and one ripe-peach countervoice.', 'vivid', 280, 28, 284, 270, 18, 78, 8, 'tonal', 17, 'duotone'),
+  preset('delft', 'Delft Coral', 'Porcelain, cobalt and a crisp vermilion response.', 'vivid', 216, 26, 220, 218, 4, 86, 8, 'tonal', 14, 'flat'),
+  preset('acid-plum', 'Acid Plum', 'Citron paper, aubergine ink and chartreuse voltage.', 'vivid', 64, 46, 290, 292, 75, 89, 9, 'tonal', 23, 'halo'),
+  preset('glacier', 'Glacier Ember', 'Blue ice and arctic cyan interrupted by live ember.', 'vivid', 193, 35, 200, 195, 15, 86, 7, 'tonal', 15, 'duotone'),
+  preset('opal', 'Mineral Opal', 'Sea glass and amethyst joined by a shifting two-tone edge.', 'vivid', 145, 20, 155, 174, 270, 75, 7, 'response', 18, 'duotone'),
+  preset('carbon', 'Carbon Laser', 'Graphite restraint cut by signal lime and electric blue.', 'vivid', 110, 5, 130, 72, 232, 96, 6, 'contrast', 12, 'halo'),
 ] as const satisfies readonly PalettePreset[]
 
 export type PaletteId = (typeof PALETTES)[number]['id']
-export const DEFAULT_PALETTE: PaletteId = 'claret'
+export const DEFAULT_PALETTE: PaletteId = 'champagne'
+export const DEFAULT_DARK_PALETTE: PaletteId = 'alpine'
 
 /** The exact token surface a recipe may vary. Status, diff and capability hues
  *  stay palette-invariant by their absence here. */
@@ -187,7 +222,22 @@ export type ThemeSettings = { version: 1; preset: PaletteId; overrides: ThemeOve
 
 export const THEME_RECIPE_VERSION = 1 as const
 
-const AXIS_DEFINITIONS = THEME_AXIS_GROUPS.flatMap((group) => group.axes)
+/** Compact validation specs so boot-time persistence keeps THEME_AXIS_GROUPS
+ *  (labels, units, group headers) tree-shakeable into the lazy Customize chunk. */
+const AXIS_SPECS: ReadonlyArray<
+  readonly [NumericThemeAxis, number, number, number] | readonly [ChoiceThemeAxis, readonly string[]]
+> = [
+  ['groundHue', 0, 359, 1],
+  ['groundChroma', 0, 50, 1],
+  ['inkHue', 0, 359, 1],
+  ['actionHue', 0, 359, 1],
+  ['responseHue', 0, 359, 1],
+  ['energy', 18, 100, 1],
+  ['separation', 0, 12, 1],
+  ['rail', ['flush', 'tonal', 'response', 'contrast']],
+  ['tint', 6, 26, 1],
+  ['finish', ['atelier', 'flat', 'duotone', 'halo', 'hairline']],
+]
 export function paletteById(id: PaletteId) {
   return PALETTES.find((palette) => palette.id === id)!
 }
@@ -236,15 +286,19 @@ export function parsePalettePref(raw: string | null): PaletteId {
   return PALETTES.some((palette) => palette.id === raw) ? (raw as PaletteId) : DEFAULT_PALETTE
 }
 
-function normalizeAxis(axis: ThemeAxisDefinition, raw: unknown): ThemeRecipe[ThemeAxis] | undefined {
-  if (axis.kind === 'choice') {
-    return typeof raw === 'string' && axis.options.some((option) => option.value === raw)
+function normalizeAxis(
+  spec: (typeof AXIS_SPECS)[number],
+  raw: unknown,
+): ThemeRecipe[ThemeAxis] | undefined {
+  if (spec.length === 2) {
+    return typeof raw === 'string' && spec[1].includes(raw)
       ? raw as ThemeRecipe[ThemeAxis]
       : undefined
   }
+  const [, min, max, step] = spec
   if (typeof raw !== 'number' || !Number.isFinite(raw)) return undefined
-  const clipped = Math.min(axis.max, Math.max(axis.min, raw))
-  const stepped = axis.min + Math.round((clipped - axis.min) / axis.step) * axis.step
+  const clipped = Math.min(max, Math.max(min, raw))
+  const stepped = min + Math.round((clipped - min) / step) * step
   return stepped as ThemeRecipe[ThemeAxis]
 }
 
@@ -264,10 +318,11 @@ export function parseThemeSettings(raw: string | null, fallbackPreset: PaletteId
     const writableOverrides = overrides as Record<string, unknown>
     if (value.overrides && typeof value.overrides === 'object' && !Array.isArray(value.overrides)) {
       const rawOverrides = value.overrides as Record<string, unknown>
-      for (const axis of AXIS_DEFINITIONS) {
-        const normalized = normalizeAxis(axis, rawOverrides[axis.key])
-        if (normalized === undefined || normalized === paletteById(preset).recipe[axis.key]) continue
-        writableOverrides[axis.key] = normalized
+      for (const spec of AXIS_SPECS) {
+        const key = spec[0]
+        const normalized = normalizeAxis(spec, rawOverrides[key])
+        if (normalized === undefined || normalized === paletteById(preset).recipe[key]) continue
+        writableOverrides[key] = normalized
       }
     }
     return { version: THEME_RECIPE_VERSION, preset, overrides }
@@ -284,15 +339,33 @@ export function loadThemePref(): ThemePref {
   }
 }
 
+export function defaultPaletteForMode(mode: ResolvedTheme): PaletteId {
+  return mode === 'dark' ? DEFAULT_DARK_PALETTE : DEFAULT_PALETTE
+}
+
+export function hasStoredThemeSettings(): boolean {
+  try {
+    return localStorage.getItem(SETTINGS_STORAGE_KEY) !== null || localStorage.getItem(LEGACY_PALETTE_STORAGE_KEY) !== null
+  } catch {
+    return false
+  }
+}
+
 /** The legacy palette key is read only when the recipe record does not yet
- *  exist, giving existing installs a lossless one-time migration path. */
-export function loadThemeSettings(): ThemeSettings {
+ *  exist, giving existing installs a lossless one-time migration path. When no
+ *  preset has been explicitly pinned, Light and Dark modes each inherit their
+ *  own Atelier default (`champagne` for Light, `alpine` for Dark). */
+export function loadThemeSettings(mode?: ResolvedTheme): ThemeSettings {
+  const fallbackMode = mode ?? resolveTheme(loadThemePref(), systemPrefersDark())
+  const fallback = defaultPaletteForMode(fallbackMode)
   try {
     const current = localStorage.getItem(SETTINGS_STORAGE_KEY)
-    if (current !== null) return parseThemeSettings(current)
-    return themeSettingsForPreset(parsePalettePref(localStorage.getItem(LEGACY_PALETTE_STORAGE_KEY)))
+    if (current !== null) return parseThemeSettings(current, fallback)
+    const legacy = localStorage.getItem(LEGACY_PALETTE_STORAGE_KEY)
+    if (legacy !== null) return themeSettingsForPreset(parsePalettePref(legacy))
+    return themeSettingsForPreset(fallback)
   } catch {
-    return themeSettingsForPreset(DEFAULT_PALETTE)
+    return themeSettingsForPreset(fallback)
   }
 }
 
@@ -302,7 +375,8 @@ export function saveThemePref(pref: ThemePref): void {
   } catch {
     /* ignore quota / privacy-mode errors */
   }
-  applyTheme(pref, loadThemeSettings())
+  const resolved = resolveTheme(pref, systemPrefersDark())
+  applyTheme(pref, loadThemeSettings(resolved))
 }
 
 export function saveThemeSettings(settings: ThemeSettings): void {
@@ -313,6 +387,20 @@ export function saveThemeSettings(settings: ThemeSettings): void {
     /* ignore quota / privacy-mode errors */
   }
   applyTheme(loadThemePref(), normalized)
+}
+
+export function resetThemeToModeDefaults(): ThemeSettings {
+  try {
+    localStorage.removeItem(SETTINGS_STORAGE_KEY)
+    localStorage.removeItem(LEGACY_PALETTE_STORAGE_KEY)
+  } catch {
+    /* ignore quota / privacy-mode errors */
+  }
+  const pref = loadThemePref()
+  const resolved = resolveTheme(pref, systemPrefersDark())
+  const settings = themeSettingsForPreset(defaultPaletteForMode(resolved))
+  applyTheme(pref, settings)
+  return settings
 }
 
 /* ── Pure recipe → token derivation ───────────────────────────────────────── */
@@ -358,6 +446,14 @@ function ratio(a: Rgb, b: Rgb): number {
   return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05)
 }
 
+function alphaBlend(fg: Rgb, bg: Rgb, alpha: number): Rgb {
+  return [
+    fg[0] * alpha + bg[0] * (1 - alpha),
+    fg[1] * alpha + bg[1] * (1 - alpha),
+    fg[2] * alpha + bg[2] * (1 - alpha),
+  ]
+}
+
 function readableLightness(hue: number, saturation: number, backgrounds: readonly Rgb[], mode: ResolvedTheme, target: number, start?: number): number {
   let lightness = start ?? (mode === 'light' ? 38 : 70)
   const direction = mode === 'light' ? -1 : 1
@@ -370,48 +466,86 @@ function readableLightness(hue: number, saturation: number, backgrounds: readonl
   return lightness
 }
 
-/** The lightest same-hue seat that still carries white at 4.5:1. */
-function solidLightness(hue: number, saturation: number): number {
+/** Solid fill lightness carrying white text. Dark mode takes the lightest value
+ *  above 4.65:1 so solid fills keep a crisp edge against obsidian grounds; light
+ *  mode deepens to 6.4:1 so CTAs read as weighty haute-couture garnet/bronze/blue
+ *  rather than bright candy fills on warm cotton paper. */
+function solidLightness(hue: number, saturation: number, mode: ResolvedTheme): number {
   let lightness = 60
   const white: Rgb = [1, 1, 1]
-  // Keep a small margin for the final 8-bit hex rounding: a continuous HSL
-  // value exactly on 4.5 can round one channel into a 4.49 browser color.
-  while (ratio(hslToRgb(hue, saturation, lightness), white) < 4.55 && lightness > 10) lightness -= 1
+  const target = mode === 'light' ? 6.4 : 4.65
+  while (ratio(hslToRgb(hue, saturation, lightness), white) < target && lightness > 10) lightness -= 1
   return lightness
+}
+
+/** Smooth 0..1 weight for the yellow/gold/olive band (26°–106°): radiant
+ *  champagne silk at high Light luminance, but muddy khaki-brown if given high
+ *  saturation in Dark mode. Damping dark saturation here turns warm gold/amber
+ *  grounds into deep jet obsidian lacquer instead of olive mud, while jewel
+ *  hues (emerald, sapphire, Klein cobalt, burgundy, amethyst) stay lush. */
+function warmDarkObsidianWeight(hue: number): number {
+  const h = ((hue % 360) + 360) % 360
+  const dist = Math.abs(h - 62)
+  if (dist >= 46) return 0
+  if (dist <= 26) return 1
+  return 0.5 * (1 + Math.cos(((dist - 26) / 20) * Math.PI))
 }
 
 export function deriveThemeTokens(recipe: ThemeRecipe, mode: ResolvedTheme): ThemeTokenMap {
   const isLight = mode === 'light'
-  const groundSat = clamp(recipe.groundChroma * (isLight ? 0.65 : 0.42), 0, 36)
-  // Three distinct spatial planes: Plane 0 (sidebar) → Plane 1 (canvas) → Plane 2 (surface cards & composer).
-  const canvasLightness = isLight ? 96.8 : 11.6 + groundSat * 0.03
+  const warmObsidian = isLight ? 0 : warmDarkObsidianWeight(recipe.groundHue)
+  // True chromatic presence in both modes — zero dull grey wash:
+  // • Light: high-luminance sunlit champagne silk / snow-white / glacier-ice /
+  //   celadon-ivory over pure `#ffffff` gallery cards, with crisp jet ink.
+  // • Dark: deep royal jewel grounds (midnight sapphire, racing emerald, velvet
+  //   burgundy, nocturnal cobalt) with full saturation preserved across surface
+  //   cards, or true jet obsidian lacquer when the ground hue is warm gold/amber.
+  const rawDarkSat = clamp(recipe.groundChroma * 1.32, 0, 62)
+  const groundSat = isLight
+    ? clamp(recipe.groundChroma * 1.85, 0, 86)
+    : rawDarkSat * (1 - 0.72 * warmObsidian)
+  const canvasLightness = isLight
+    ? clamp(99.3 - recipe.groundChroma * 0.036, 97.4, 99.5)
+    : 5.8 + groundSat * 0.048 - warmObsidian * 0.4
   const surfaceLightness = isLight
-    ? clamp(100 - groundSat * 0.035, 98.8, 100)
-    : canvasLightness + 2.4 + recipe.separation * 0.16
+    ? 100
+    : canvasLightness + 3.0 + recipe.separation * 0.14
   const tonalSidebarLightness = isLight
-    ? canvasLightness - 2.2 - recipe.separation * 0.12
-    : Math.max(8.0, canvasLightness - 2.2 - recipe.separation * 0.08)
+    ? canvasLightness - 3.6 - recipe.separation * 0.14
+    : Math.max(3.8, canvasLightness - 2.3 - recipe.separation * 0.06)
   const panelLightness = isLight
-    ? canvasLightness - 1.0 - recipe.separation * 0.34
-    : surfaceLightness + 1.4 + recipe.separation * 0.34
+    ? canvasLightness - 1.4 - recipe.separation * 0.24
+    : surfaceLightness + 1.8 + recipe.separation * 0.20
   const panelTwoLightness = isLight
-    ? panelLightness - 1.6 - recipe.separation * 0.32
-    : panelLightness + 1.2 + recipe.separation * 0.34
+    ? panelLightness - 1.7 - recipe.separation * 0.22
+    : Math.min(18.5 - warmObsidian * 3.2, panelLightness + 1.5 + recipe.separation * 0.20)
   const lineLightness = isLight
-    ? canvasLightness - 7.5 - recipe.separation * 0.55
-    : surfaceLightness + 7.2 + recipe.separation * 0.52
-  const strongLineLightness = isLight ? lineLightness - 7.5 : lineLightness + 7.5
-  const tintSaturation = clamp(recipe.energy * 0.52, 22, 52)
-  const tintLightness = isLight ? 100 - recipe.tint * 0.52 : surfaceLightness + recipe.tint * 0.52
+    ? canvasLightness - 8.2 - recipe.separation * 0.42
+    : surfaceLightness + 8.6 + recipe.separation * 0.38
+  const strongLineLightness = isLight ? lineLightness - 7.2 : lineLightness + 7.8
+  const tintSaturation = clamp(recipe.energy * 0.76, 18, 76)
+  const tintLightness = isLight ? 100 - recipe.tint * 0.44 : Math.min(19.5, surfaceLightness + recipe.tint * 0.46)
 
-  const surfaceRgb = hslToRgb(recipe.groundHue, clamp(groundSat * 0.38, 0, 18), surfaceLightness)
+  const surfaceRgb = hslToRgb(recipe.groundHue, isLight ? 0 : clamp(groundSat * 0.86, 0, 56), surfaceLightness)
   const canvasRgb = hslToRgb(recipe.groundHue, groundSat, canvasLightness)
-  const tonalSidebarRgb = hslToRgb(recipe.groundHue, clamp(groundSat * 0.82, 0, 32), tonalSidebarLightness)
-  const panelRgb = hslToRgb(recipe.groundHue, clamp(groundSat * 0.78, 0, 32), panelLightness)
-  const panelTwoRgb = hslToRgb(recipe.groundHue, clamp(groundSat * 0.85, 0, 34), panelTwoLightness)
-  const neutralTextBackgrounds = [surfaceRgb, canvasRgb, tonalSidebarRgb, panelRgb, panelTwoRgb]
-  const inkSaturation = clamp(6 + groundSat * 0.18, 6, 16)
-  const faintInkSaturation = clamp(4 + groundSat * 0.14, 4, 13)
+  const tonalSidebarRgb = hslToRgb(recipe.groundHue, clamp(groundSat * 0.96, 0, 82), tonalSidebarLightness)
+  const panelRgb = hslToRgb(recipe.groundHue, clamp(groundSat * 0.88, 0, 74), panelLightness)
+  const panelTwoRgb = hslToRgb(recipe.groundHue, clamp(groundSat * 0.90, 0, 76), panelTwoLightness)
+  const accentTintRgb = hslToRgb(recipe.actionHue, tintSaturation, tintLightness)
+  const warmResponseObsidian = isLight ? 0 : warmDarkObsidianWeight(recipe.responseHue)
+  const userBubbleHue = !isLight && warmResponseObsidian > 0.5 ? recipe.groundHue : recipe.responseHue
+  const userBubbleDarkSat = !isLight && warmResponseObsidian > 0.5
+    ? clamp(groundSat * 0.92, 12, 54)
+    : clamp(tintSaturation * 0.55, 16, 42)
+  const responseTintRgb = hslToRgb(
+    recipe.responseHue,
+    isLight ? tintSaturation : tintSaturation * (1 - 0.45 * warmResponseObsidian),
+    tintLightness,
+  )
+  const activeSidebarRgb = recipe.rail === 'response' ? responseTintRgb : tonalSidebarRgb
+  const neutralTextBackgrounds = [surfaceRgb, canvasRgb, activeSidebarRgb, panelRgb, panelTwoRgb]
+  const inkSaturation = clamp(8 + groundSat * 0.14, 6, 20)
+  const faintInkSaturation = clamp(6 + groundSat * 0.12, 5, 16)
   // Soft and faint are hierarchy seats, not permission to become unreadable.
   // Derive both against every neutral surface across all three spatial planes.
   const inkSoftLightness = readableLightness(
@@ -420,7 +554,7 @@ export function deriveThemeTokens(recipe: ThemeRecipe, mode: ResolvedTheme): The
     neutralTextBackgrounds,
     mode,
     6.1,
-    isLight ? 33 : 74,
+    isLight ? 30 : 76,
   )
   const inkFaintLightness = readableLightness(
     recipe.inkHue,
@@ -428,31 +562,37 @@ export function deriveThemeTokens(recipe: ThemeRecipe, mode: ResolvedTheme): The
     neutralTextBackgrounds,
     mode,
     4.62,
-    isLight ? 54 : 54,
+    isLight ? 50 : 58,
   )
-  const accentTintRgb = hslToRgb(recipe.actionHue, tintSaturation, tintLightness)
-  const responseTintRgb = hslToRgb(recipe.responseHue, tintSaturation, tintLightness)
-  const accentLightness = readableLightness(recipe.actionHue, recipe.energy, [canvasRgb, surfaceRgb], mode, 3.15)
-  const responseLightness = readableLightness(recipe.responseHue, recipe.energy, [canvasRgb, surfaceRgb], mode, 3.15)
-  // Active filter values also sit on neutral menu rows, including their hover and focus highlight.
+  // Text seats (`text-accent`, `text-co`) appear on badges and inline copy atop
+  // every neutral plane including `panel-2`, so hold them to full AA (4.5:1).
+  const accentLightness = readableLightness(recipe.actionHue, recipe.energy, neutralTextBackgrounds, mode, 4.62)
+  const responseLightness = readableLightness(recipe.responseHue, recipe.energy, neutralTextBackgrounds, mode, 4.62)
+  const accentRgb = hslToRgb(recipe.actionHue, recipe.energy, accentLightness)
+  const responseRgb = hslToRgb(recipe.responseHue, recipe.energy, responseLightness)
+  // Soft buttons (`bg-accent-tint text-accent-strong hover:bg-accent/20`) composite
+  // 20% accent over the underlying neutral plane on hover, so hold `*-strong` to
+  // AA against every neutral surface, its tint, and those 20% hover blends.
+  const accentHoverBgs = neutralTextBackgrounds.map((bg) => alphaBlend(accentRgb, bg, 0.2))
+  const responseHoverBgs = neutralTextBackgrounds.map((bg) => alphaBlend(responseRgb, bg, 0.2))
   const accentStrongLightness = readableLightness(
     recipe.actionHue,
     recipe.energy,
-    [...neutralTextBackgrounds, accentTintRgb],
+    [...neutralTextBackgrounds, accentTintRgb, ...accentHoverBgs],
     mode,
-    4.58,
+    4.65,
     isLight ? accentLightness - 4 : accentLightness + 6,
   )
   const responseStrongLightness = readableLightness(
     recipe.responseHue,
     recipe.energy,
-    [...neutralTextBackgrounds, responseTintRgb],
+    [...neutralTextBackgrounds, responseTintRgb, ...responseHoverBgs],
     mode,
-    4.58,
+    4.65,
     isLight ? responseLightness - 4 : responseLightness + 6,
   )
-  const accentSolidLightness = solidLightness(recipe.actionHue, recipe.energy)
-  const responseSolidLightness = solidLightness(recipe.responseHue, recipe.energy)
+  const accentSolidLightness = solidLightness(recipe.actionHue, recipe.energy, mode)
+  const responseSolidLightness = solidLightness(recipe.responseHue, recipe.energy, mode)
 
   const canvas = rgbToHex(canvasRgb)
   const surface = rgbToHex(surfaceRgb)
@@ -474,11 +614,11 @@ export function deriveThemeTokens(recipe: ThemeRecipe, mode: ResolvedTheme): The
     '--color-surface': surface,
     '--color-panel': panel,
     '--color-panel-2': panelTwo,
-    '--color-ink': color(recipe.inkHue, clamp(8 + groundSat * 0.25, 8, 20), isLight ? 13 : 94),
+    '--color-ink': color(recipe.inkHue, clamp(10 + groundSat * 0.16, 8, 22), isLight ? 8.0 : 95.5),
     '--color-ink-soft': color(recipe.inkHue, inkSaturation, inkSoftLightness),
     '--color-ink-faint': color(recipe.inkHue, faintInkSaturation, inkFaintLightness),
-    '--color-line': color(recipe.groundHue, clamp(groundSat * 0.6, 6, 26), lineLightness),
-    '--color-line-strong': color(recipe.groundHue, clamp(groundSat * 0.68, 8, 30), strongLineLightness),
+    '--color-line': color(recipe.groundHue, clamp(groundSat * 0.65, 8, 52), lineLightness),
+    '--color-line-strong': color(recipe.groundHue, clamp(groundSat * 0.72, 10, 56), strongLineLightness),
     '--color-accent': color(recipe.actionHue, recipe.energy, accentLightness),
     '--color-accent-strong': color(recipe.actionHue, recipe.energy, accentStrongLightness),
     '--color-accent-tint': accentTint,
@@ -488,7 +628,9 @@ export function deriveThemeTokens(recipe: ThemeRecipe, mode: ResolvedTheme): The
     '--color-co-strong': color(recipe.responseHue, recipe.energy, responseStrongLightness),
     '--color-co-tint': responseTint,
     '--color-co-solid': color(recipe.responseHue, recipe.energy, responseSolidLightness),
-    '--color-userbubble': color(recipe.responseHue, clamp(tintSaturation * 0.78, 16, 38), clamp(tintLightness + (isLight ? 0.8 : -0.5), 0, 100)),
+    '--color-userbubble': isLight
+      ? color(recipe.responseHue, clamp(tintSaturation * 0.68, 16, 48), clamp(tintLightness + 1.0, 0, 98.5))
+      : color(userBubbleHue, userBubbleDarkSat, clamp(surfaceLightness + 3.6, 0, 21)),
   }
 }
 
@@ -516,13 +658,18 @@ function applyTheme(pref: ThemePref, settings: ThemeSettings): void {
 /** Boot-time wiring: apply stored state before React renders, then re-resolve on
  *  OS-mode or cross-tab changes. */
 export function initTheme(): void {
-  applyTheme(loadThemePref(), loadThemeSettings())
+  const applyCurrent = () => {
+    const pref = loadThemePref()
+    const resolved = resolveTheme(pref, systemPrefersDark())
+    applyTheme(pref, loadThemeSettings(resolved))
+  }
+  applyCurrent()
   if (typeof matchMedia === 'function') {
-    matchMedia(DARK_QUERY).addEventListener('change', () => applyTheme(loadThemePref(), loadThemeSettings()))
+    matchMedia(DARK_QUERY).addEventListener('change', applyCurrent)
   }
   window.addEventListener('storage', (event) => {
     if ([MODE_STORAGE_KEY, SETTINGS_STORAGE_KEY, LEGACY_PALETTE_STORAGE_KEY].includes(event.key ?? '')) {
-      applyTheme(loadThemePref(), loadThemeSettings())
+      applyCurrent()
     }
   })
 }

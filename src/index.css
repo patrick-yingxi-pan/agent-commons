@@ -5,40 +5,38 @@
    src/lib/viewport.ts — tests/viewport.test.ts locks the two together. */
 @custom-variant short (@media (max-height: 480px));
 
-/* ---- Claret light theme tokens -------------------------------------------
+/* ---- Atelier light fallback tokens ---------------------------------------
    Exposed to Tailwind v4 as utilities, e.g. bg-canvas, text-ink, border-line.
-   The Claret palette (owner directive 2026-07-31, with the flat ledger
-   direction): oxblood accent on ROSE-CAST linen neutrals — every neutral is
-   biased a few degrees toward the accent's hue (the 2026-08-03 harmonization:
-   the earlier yellow-parchment cast sat against claret instead of with it).
-   Canvas and surface deliberately share ONE value — flat systems draw
-   boundaries with hairlines and spacing, not fill contrast; the two tokens
-   stay separate so no component churns and the pair can diverge again if a
-   future theme wants it. The accent neighbors the danger reds, so the
-   guardrail is: solid claret means "go", bright signal-red means "danger",
-   and the two never share a surface at the same weight (danger stays the
-   vivid #ef4444 ramp below).
+   Default Light fallback matches Parisian Champagne (sunlit warm champagne
+   silk, pure gallery white cards, jet obsidian ink, deep racing emerald verbs,
+   brushed antique gold leaf places/responses); Dark fallback below matches
+   Alpine & Midnight (deep royal midnight Prussian sapphire planes, crisp snow
+   ink, glacier sapphire verbs, Tiffany ice-aqua places). Runtime recipes are
+   resolved by src/lib/theme.ts before React renders so these blocks act solely
+   as the no-flash fallback and the single home for palette-invariant semantic
+   hues.
    ------------------------------------------------------------------------- */
 @theme {
-  --color-canvas: #f7f6f7;
-  /* Three spatial planes: tonal sidebar (Plane 0) → quiet canvas (Plane 1) →
-     elevated surface cards & composer (Plane 2). Customize can still opt into
-     flush, response, or high-contrast rail treatments via src/lib/theme.ts. */
-  --color-sidebar: #f0eeef;
-  --color-surface: #fefefe;
-  --color-panel: #eeeded;
-  --color-panel-2: #e4e1e3;
+  --color-canvas: #fefbf4;
+  /* Three architectural planes: sunlit champagne-silk sidebar (Plane 0) →
+     luminous champagne ivory canvas (Plane 1) → pure white gallery surface
+     cards & composer (Plane 2). Customize can opt into flush, response, or
+     high-contrast rails. */
+  --color-sidebar: #fcf2e0;
+  --color-surface: #ffffff;
+  --color-panel: #fcf5e8;
+  --color-panel-2: #faefda;
 
-  --color-ink: #211e24;
-  --color-ink-soft: #534e5a;
-  --color-ink-faint: #65616b;
+  --color-ink: #191510;
+  --color-ink-soft: #5c4e3d;
+  --color-ink-faint: #766756;
 
-  --color-line: #dbd6d8;
-  --color-line-strong: #cac1c5;
+  --color-line: #efe3cc;
+  --color-line-strong: #e8d5ae;
 
-  --color-accent: #a71b32;
-  --color-accent-strong: #95182d;
-  --color-accent-tint: #f3e4e6;
+  --color-accent: #177854;
+  --color-accent-strong: #136345;
+  --color-accent-tint: #e7f7f1;
 
   /* The SOLID-FILL seat (invariant UI-20). `--color-accent` does double duty —
      it is read as TEXT on the canvas AND used as a FILL under `on-solid` — and
@@ -47,21 +45,21 @@
      2.20:1 on Forest, 1.74:1 on hover). So the fill role gets its OWN token,
      whose single job is carrying `--color-on-solid`; `--color-accent` keeps the
      text/dot/bar role. Every `*-solid` clears 4.5:1 against `on-solid` in BOTH
-     modes — light keeps the palette's own deep value, dark takes the LIGHTEST
-     value on the same hue ramp that still clears it (so the fill also holds a
-     ~3:1 boundary against the dark canvas). */
-  --color-accent-solid: #dd2c4a;
-  --color-accent-solid-strong: #ca213d;
+     modes — light deepens to a weighty haute-couture fill (≥ 6.4:1), while dark
+     takes the lightest value on the same hue ramp above 4.65:1 so solid buttons
+     keep a crisp edge against deep jewel and obsidian grounds. */
+  --color-accent-solid: #146b4b;
+  --color-accent-solid-strong: #105139;
 
-  /* The CO-COLOR — the duet's second voice (Bindery casting): sapphire-Prussian
-     places & transient responses against crimson-claret verbs. */
-  --color-co: #1b53a7;
-  --color-co-strong: #184a95;
-  --color-co-tint: #e4eaf3;
+  /* The CO-COLOR — the duet's second voice (Parisian Champagne Light): antique
+     champagne gold leaf places & transient responses against emerald verbs. */
+  --color-co: #8d631b;
+  --color-co-strong: #745116;
+  --color-co-tint: #f7f1e7;
   /* The co family's solid seat — the checked checkbox, the toggled-on pill. */
-  --color-co-solid: #2c73dd;
+  --color-co-solid: #7c5718;
 
-  --color-userbubble: #e8ecf2;
+  --color-userbubble: #f6f3ed;
 
   --color-cap-chat: #8a877d;
 
@@ -131,8 +129,8 @@
      dark mode was quietly lightening them out from under it. */
   --color-on-solid: #ffffff;
 
-  --font-serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua",
-    Georgia, ui-serif, serif;
+  --font-serif: "Baskerville", "Iowan Old Style", "New York", "Palatino Linotype",
+    "Songti SC", "Noto Serif CJK SC", Georgia, ui-serif, serif;
 }
 
 :root {
@@ -154,42 +152,40 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --color-canvas: #1f1d1e;
-  /* Three spatial planes in dark mode: deep obsidian sidebar (Plane 0) →
-     graphite workspace canvas (Plane 1) → elevated card surface (Plane 2). */
-  --color-sidebar: #171617;
-  --color-surface: #282727;
-  --color-panel: #333032;
-  --color-panel-2: #3e3a3b;
+  --color-canvas: #091424;
+  /* Three architectural planes in dark mode (Alpine & Midnight default):
+     abyssal Prussian sidebar (Plane 0) → deep royal midnight sapphire canvas
+     (Plane 1) → polished sapphire gallery slab (Plane 2). */
+  --color-sidebar: #060e18;
+  --color-surface: #0f1e31;
+  --color-panel: #12253d;
+  --color-panel-2: #152b48;
 
-  --color-ink: #efeef1;
-  --color-ink-soft: #c1bec6;
-  --color-ink-faint: #aaa7af;
+  --color-ink: #f1f3f6;
+  --color-ink-soft: #b8bfcc;
+  --color-ink-faint: #8b95a7;
 
-  --color-line: #484044;
-  --color-line-strong: #5e5056;
+  --color-line: #243953;
+  --color-line-strong: #2d4b72;
 
-  --color-accent: #ea7b8e;
-  --color-accent-strong: #ee96a4;
-  --color-accent-tint: #51252c;
+  --color-accent: #7eace7;
+  --color-accent-strong: #98bceb;
+  --color-accent-tint: #172d49;
 
   /* The solid seat does NOT follow the accent up into the light (UI-20): the
-     accent lifts so it can be READ on this dark ground, which is precisely why
-     it can no longer carry white. These are the lightest claret and Prussian
-     values that still clear 4.5:1 against `on-solid`, so the fill stays a
-     legible button and keeps a ~3:1 edge against the canvas. Hover darkens, the
-     same direction as light mode, but only as far as the edge survives. */
-  --color-accent-solid: #dd2c4a;
-  --color-accent-solid-strong: #ca213d;
+     glacier sapphire lifts so it reads cleanly on deep midnight ground, while
+     the solid seat holds above 4.65:1 against white. */
+  --color-accent-solid: #2872d2;
+  --color-accent-solid-strong: #2364b8;
 
-  /* The co family lifted for dark ground — sapphire places read cleanly against
-     deep graphite charcoals. */
-  --color-co: #7ba7ea;
-  --color-co-strong: #96b9ee;
-  --color-co-tint: #253751;
-  --color-co-solid: #2c73dd;
+  /* The co family lifted for dark ground — luminous Tiffany ice-aqua
+     counterpointing glacier sapphire. */
+  --color-co: #7ed2e7;
+  --color-co-strong: #98dbeb;
+  --color-co-tint: #173f49;
+  --color-co-solid: #1d7e96;
 
-  --color-userbubble: #29364b;
+  --color-userbubble: #1d3035;
 
   --color-cap-chat: #a09c8f;
   --color-cap-workspace: #d9a45c;
@@ -259,8 +255,15 @@ body {
   color: var(--color-ink);
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
     Helvetica, Arial, sans-serif;
+  font-kerning: normal;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-co-tint) 85%, transparent);
+  color: var(--color-ink);
 }
 
 /* Thin, warm, hover-revealed scrollbars (the macOS overlay idiom): the gutter
@@ -402,6 +405,12 @@ body {
   /* Optical finish is intentionally a tiny, opt-in expression layer. It can
      change focus choreography and registered ledger rules, never component
      fills or semantic color meaning. No finish creates a resting shadow. */
+  :root[data-theme-finish="atelier"]
+    :where(button, a, summary, [role="button"], [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: 1.5px solid var(--color-co);
+    outline-offset: 2px;
+  }
+
   :root[data-theme-finish="duotone"]
     :where(button, a, summary, [role="button"], [tabindex]:not([tabindex="-1"])):focus-visible {
     outline-color: var(--color-accent);
@@ -412,6 +421,12 @@ body {
     :where(button, a, summary, [role="button"], [tabindex]:not([tabindex="-1"])):focus-visible {
     box-shadow: 0 0 0 4px var(--color-co-tint);
   }
+}
+
+/* Atelier architectural finish: a razor-sharp 28px accent keyline transitions
+   cleanly into the 1px architectural stone seam across every section rule. */
+:root[data-theme-finish="atelier"] [data-theme-rule] {
+  border-image: linear-gradient(90deg, var(--color-accent) 0 28px, var(--color-line) 28px 100%) 1;
 }
 
 :root[data-theme-finish="hairline"] [data-theme-rule] {
