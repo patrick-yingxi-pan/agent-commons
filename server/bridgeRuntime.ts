@@ -4,11 +4,23 @@
  *  under the Bridge's root; paired Bridges with an active daemon poll route live
  *  commands over the rendezvous queue, while co-located/demo stubs provide
  *  deterministic reviewable shapes. */
-import type { Bridge, CapabilityRequest, CapabilityResult } from '../contract/index.ts'
+import type {
+  Bridge,
+  BridgeOffering,
+  BridgeProvision,
+  CapabilityRequest,
+  CapabilityResult,
+  CapabilityType,
+} from '../contract/index.ts'
 import type { FsReader } from './fs.ts'
 import { bridgeFs } from './bridgeFs.ts'
 import { scopeMatches } from './bridgeScopes.ts'
 export { scopeMatches, isGranted } from './bridgeScopes.ts'
+
+export type GrantableBridge = Pick<Bridge, 'id' | 'capabilities'> & {
+  offerings?: readonly BridgeOffering[]
+  provisions?: readonly BridgeProvision[]
+}
 
 export class CapabilityError extends Error {
   readonly code: 'capability_unavailable' | 'forbidden' | 'bad_request'
@@ -78,9 +90,81 @@ function fulfilLocal(bridge: Pick<Bridge, 'id' | 'capabilities'>, request: Capab
   }
 }
 
+export function offeringCoversCapability(
+  off: BridgeOffering,
+  capability: CapabilityType,
+  target: string,
+): boolean {
+  const effectiveScopes = off.scopes.length > 0 ? off.scopes : ['*']
+  const inScope = () => effectiveScopes.some((s) => scopeMatches(s, target))
+  switch (capability) {
+    case 'fs.read':
+    case 'fs.list':
+      return (off.family === 'filesystem' || off.family === 'repo') && inScope()
+    case 'fs.write':
+      return (
+        ((off.family === 'filesystem' && off.descriptor.family === 'filesystem' && off.descriptor.writable === true) ||
+          (off.family === 'compute' && off.descriptor.family === 'compute' && off.descriptor.capability === 'fs.write')) &&
+        inScope()
+      )
+    case 'terminal':
+    case 'process':
+    case 'ocr':
+      return (
+        off.family === 'compute' &&
+        off.descriptor.family === 'compute' &&
+        off.descriptor.capability === capability &&
+        inScope()
+      )
+    case 'mcp.call':
+      return (
+        off.family === 'mcp' &&
+        (inScope() ||
+          (off.descriptor.family === 'mcp' && off.descriptor.tools.some((t) => t.name === target)))
+      )
+    case 'connector.call':
+      return off.family === 'connector' && (inScope() || target === off.offeringId)
+    case 'model.generate':
+      return (
+        off.family === 'model' &&
+        (inScope() ||
+          (off.descriptor.family === 'model' &&
+            (off.descriptor.defaultModelId === target ||
+              off.descriptor.models?.some((m) => m.id === target) === true)))
+      )
+    default:
+      return false
+  }
+}
+
+/** Least-privilege provisioning gate (`A3-1`): when a Bridge advertises `offerings`,
+ *  invoking any capability requires at least one matching **provisioned** offering
+ *  covering that family and target scope. Legacy/custom capability-only Bridges
+ *  without `offerings` continue honoring their raw capability grants. */
+export function isCapabilityProvisioned(
+  bridge: {
+    offerings?: readonly BridgeOffering[]
+    provisions?: readonly BridgeProvision[]
+  },
+  capability: CapabilityType,
+  target: string,
+  offeringId?: string,
+): boolean {
+  if (!bridge.offerings || bridge.offerings.length === 0) return true
+  const provisions = bridge.provisions ?? []
+  const provisionedIds = new Set(
+    provisions.filter((p) => p.provisioned === true).map((p) => p.offeringId),
+  )
+  return bridge.offerings.some((off) => {
+    if (!provisionedIds.has(off.offeringId)) return false
+    if (offeringId !== undefined && off.offeringId !== offeringId) return false
+    return offeringCoversCapability(off, capability, target)
+  })
+}
+
 export function assertBridgeGrant(
-  bridge: Pick<Bridge, 'id' | 'capabilities'>,
-  request: Pick<CapabilityRequest, 'capability' | 'target'>,
+  bridge: GrantableBridge,
+  request: Pick<CapabilityRequest, 'capability' | 'target'> & { offeringId?: string },
 ): void {
   const cap = bridge.capabilities.find((c) => c.type === request.capability)
   if (!cap) {
@@ -95,11 +179,17 @@ export function assertBridgeGrant(
       `'${request.target}' is outside the granted scope for '${request.capability}' on '${bridge.id}'`,
     )
   }
+  if (!isCapabilityProvisioned(bridge, request.capability, request.target, request.offeringId)) {
+    throw new CapabilityError(
+      'forbidden',
+      `Capability '${request.capability}' for '${request.target}' is not provisioned on Bridge '${bridge.id}'`,
+    )
+  }
 }
 
 export function runCapability(
-  bridge: Pick<Bridge, 'id' | 'capabilities'>,
-  request: CapabilityRequest,
+  bridge: GrantableBridge,
+  request: CapabilityRequest & { offeringId?: string },
 ): CapabilityResult {
   assertBridgeGrant(bridge, request)
   return {

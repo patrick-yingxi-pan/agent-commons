@@ -266,13 +266,27 @@ import { endpointExecution } from '../model/endpointExecution.ts'
 import { SYSTEM_PROMPTS, SP_DEFAULT_ID, DEFAULT_SYSTEM_PROMPT_BODY } from '../data/prompts.ts'
 import { SEED_COMMISSIONS } from '../data/commissions.ts'
 import { baseToolDefinitions } from '../model/tools.ts'
-import { systemPrompt, resolvedModelId, generateContributionReview, generateDelegatedJudgment, generateCommissionMcpArguments, generateAgentRequestArguments, generateAgentRequestReply } from '../generate.ts'
+import { registerBridgeConnectorDetailResolver, shortToolName } from '../model/connectorTools.ts'
+import { connectorRuntimeMode, registerBridgeConnectorExecutor } from '../connectorRuntime.ts'
+import {
+  BRIDGE_DAEMON_BASE_URL_PREFIX,
+  registerBridgeModelTransport,
+  synthesizeBridgeModelResponse,
+  systemPrompt,
+  resolvedModelId,
+  generateContributionReview,
+  generateDelegatedJudgment,
+  generateCommissionMcpArguments,
+  generateAgentRequestArguments,
+  generateAgentRequestReply,
+} from '../generate.ts'
 import { BridgeRegistry, BridgeRegistryError, type RegisterMachineBridgeInput } from '../bridgeRegistry.ts'
 import { BridgeJournal } from '../bridgeJournal.ts'
+import { CapabilityError, runCapability } from '../bridgeRuntime.ts'
 import { RelayRuntime, hashRelaySecret, mintRelaySecret, relaySecretHint, sameSecretHash } from '../relay.ts'
 import { ResourceGuardian, GuardianError } from '../guardian.ts'
 import { DEMO_VPC_BRIDGE_SEED, LOCAL_BRIDGE_CLEAN_SEED, LOCAL_BRIDGE_SEED } from '../data/bridges.ts'
-import { bridgeFs } from '../bridgeFs.ts'
+import { bridgeFs, daemonBridgeFs, type DaemonBridgeFs } from '../bridgeFs.ts'
 import { DEFAULT_AGENT } from '../data/workers.ts'
 import { EMPTY_WORKSPACE, workspaceFromSeed } from '../workspace.ts'
 import { PersistenceWriteError, STORE_VERSION, loadState, saveState, type PersistedState, type StoredNotification, type StoredAgentProposal, type StoredA2aPeer, type StoredOpenSubGoal, type StoredWorkItemComment, type StoredContribution, type StoredContributionEvent, type StoredDelegation, type StoredDelegationRetirement, type StoredGrant, type StoredDiscussion, type StoredDiscussionPost, type StoredSocialProposal } from '../persistence/persist.ts'
@@ -2294,12 +2308,26 @@ const exactProviderById = (id?: string, viewerTenantId?: string): ModelProvider 
 
 function bridgeProviderConfig(id?: string): ProviderConfig | undefined {
   if (!id || !id.startsWith('bridge-provider-')) return undefined
+  const resolved = bridges.resolveProjectedProvider(id)
+  if (!resolved || resolved.bridge.status !== 'online' || resolved.offering.descriptor.family !== 'model') {
+    return { protocol: 'openai-responses' }
+  }
+  const desc = resolved.offering.descriptor
+  if (desc.protocol === 'session-relay') return { kind: 'session' }
+  const defaultModel = desc.defaultModelId ?? desc.models?.[0]?.id
+  if (resolved.hasActiveDaemon) {
+    return {
+      protocol: desc.protocol,
+      baseURL: `${BRIDGE_DAEMON_BASE_URL_PREFIX}${encodeURIComponent(resolved.bridge.id)}/offerings/${encodeURIComponent(resolved.offering.offeringId)}`,
+      ...(defaultModel ? { model: defaultModel } : {}),
+      replyOutputTokens: 8192,
+      capabilities: { toolUse: true },
+    }
+  }
   const projected = bridges.projectedProviders().find((p) => p.id === id)
-  if (!projected) return { protocol: 'openai-responses' }
-  if (projected.kind === 'session') return { kind: 'session' }
-  if (projected.execution === 'unconfigured') return { protocol: 'openai-responses' }
-  const defaultModel = projected.defaultModelId ?? projected.models?.[0]?.id
+  if (!projected || projected.execution === 'unconfigured') return { protocol: 'openai-responses' }
   return {
+    ...(desc.protocol === 'anthropic-messages' ? { protocol: desc.protocol } : {}),
     ...(defaultModel ? { model: defaultModel } : {}),
     ...(projected.replyOutputTokens ? { replyOutputTokens: projected.replyOutputTokens } : {}),
     capabilities: { toolUse: true },
@@ -3416,6 +3444,209 @@ if (worldMode === 'demo') {
 // Emits tenant-scoped `bridge.effect` as effects project.
 const journal = new BridgeJournal(emit)
 
+function summarizeBridgeDaemonToolOutput(output: unknown, fallbackLabel: string): string {
+  if (typeof output === 'string' && output.trim()) return output.trim()
+  if (output && typeof output === 'object' && !Array.isArray(output)) {
+    const rec = output as Record<string, unknown>
+    if (Array.isArray(rec.content)) {
+      const parts = rec.content
+        .map((item) =>
+          item && typeof item === 'object' && typeof (item as { text?: unknown }).text === 'string'
+            ? (item as { text: string }).text.trim()
+            : '',
+        )
+        .filter(Boolean)
+      if (parts.length > 0) return parts.join('\n')
+    }
+    if (typeof rec.summary === 'string' && rec.summary.trim()) return rec.summary.trim()
+    if (typeof rec.text === 'string' && rec.text.trim()) return rec.text.trim()
+    if (typeof rec.content === 'string' && rec.content.trim()) return rec.content.trim()
+    if (rec.result !== undefined) return summarizeBridgeDaemonToolOutput(rec.result, fallbackLabel)
+    return JSON.stringify(output)
+  }
+  return fallbackLabel
+}
+
+registerBridgeConnectorDetailResolver((contextId) => bridges.projectedConnectorDetail(contextId))
+
+registerBridgeConnectorExecutor(async (invocation, env) => {
+  if (!invocation.connectorId.startsWith('bridge-context-')) return undefined
+  const resolved = bridges.resolveProjectedContext(invocation.connectorId)
+  if (!resolved) {
+    return {
+      ok: false,
+      message: 'This Bridge context is no longer provisioned. Check its status in Bridges.',
+      failure: { code: 'connector_unavailable', retryable: false },
+    }
+  }
+  if (resolved.bridge.status !== 'online') {
+    return {
+      ok: false,
+      message: `Bridge "${resolved.bridge.label}" is offline. Start its Bridge daemon and try again.`,
+      failure: { code: 'connector_unavailable', retryable: true },
+    }
+  }
+  const bareTool = shortToolName(invocation.tool)
+  const capability = resolved.offering.family === 'mcp' ? ('mcp.call' as const) : ('connector.call' as const)
+  const target =
+    resolved.offering.family === 'mcp'
+      ? bareTool
+      : (resolved.offering.scopes[0] ?? resolved.offering.offeringId)
+  const commandId = `bridge-conn-${invocation.invocationId}`
+
+  if (resolved.hasActiveDaemon) {
+    const prior = journal.find(resolved.bridge.id, commandId, resolved.bridge.tenantId)
+    if (prior) {
+      return {
+        ok: true,
+        summary: summarizeBridgeDaemonToolOutput(prior.output, `${bareTool} completed via ${resolved.bridge.label}.`),
+      }
+    }
+    try {
+      const args =
+        resolved.offering.family === 'connector'
+          ? { operation: bareTool, ...invocation.input }
+          : invocation.input
+      const output = await bridges.dispatchToDaemon(resolved.bridge.id, {
+        commandId,
+        capability,
+        target,
+        offeringId: resolved.offering.offeringId,
+        args,
+      })
+      journal.append(resolved.bridge.id, {
+        commandId,
+        capability,
+        target,
+        output,
+        ...(resolved.bridge.tenantId ? { tenantId: resolved.bridge.tenantId } : {}),
+      })
+      journal.reconcile(resolved.bridge.id, resolved.bridge.tenantId)
+      return {
+        ok: true,
+        summary: summarizeBridgeDaemonToolOutput(output, `${bareTool} completed via ${resolved.bridge.label}.`),
+      }
+    } catch (err) {
+      if (err instanceof CapabilityError) {
+        return {
+          ok: false,
+          message: err.message,
+          failure: {
+            code: err.code === 'capability_unavailable' ? 'connector_unavailable' : 'connector_failed',
+            retryable: err.code === 'capability_unavailable',
+          },
+        }
+      }
+      return {
+        ok: false,
+        message: 'The Bridge daemon failed to complete this tool call.',
+        failure: { code: 'connector_failed', retryable: true },
+      }
+    }
+  }
+
+  if (connectorRuntimeMode(env) === 'fixture') {
+    try {
+      runCapability(resolved.bridge, {
+        sessionId: '',
+        contextId: invocation.connectorId,
+        capability,
+        target,
+        offeringId: resolved.offering.offeringId,
+        args: invocation.input,
+      })
+      return {
+        ok: true,
+        summary:
+          invocation.developmentFixtureSummary ??
+          `(mock) ${bareTool} completed on ${invocation.connector}.`,
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        message: err instanceof Error ? err.message : 'The Bridge rejected this tool call.',
+        failure: { code: 'connector_failed', retryable: false },
+      }
+    }
+  }
+
+  return {
+    ok: false,
+    message: `Bridge "${resolved.bridge.label}" has no active daemon connected.`,
+    failure: { code: 'connector_unconfigured', retryable: false },
+  }
+})
+
+registerBridgeModelTransport(async (req) => {
+  const bridge = bridges.get(req.bridgeId)
+  if (!bridge || bridge.status !== 'online' || !bridges.hasActiveDaemon(req.bridgeId)) {
+    throw new Error(`Bridge '${req.bridgeId}' daemon is offline.`)
+  }
+  let stream = false
+  if (req.body) {
+    try {
+      const parsed = JSON.parse(req.body) as { stream?: unknown }
+      stream = parsed.stream === true
+    } catch {
+      stream = false
+    }
+  }
+  const commandId = journal.mintCommandId()
+  const dispatchPromise = bridges.dispatchToDaemon(req.bridgeId, {
+    commandId,
+    capability: 'model.generate',
+    target: req.model,
+    offeringId: req.offeringId,
+    args: {
+      protocol: req.protocol,
+      method: req.method,
+      path: req.path,
+      headers: req.headers,
+      ...(req.body !== undefined ? { body: req.body } : {}),
+    },
+  })
+  let output: unknown
+  try {
+    if (req.signal) {
+      if (req.signal.aborted) throw req.signal.reason ?? new Error('Bridge model request aborted')
+      output = await new Promise<unknown>((resolve, reject) => {
+        const onAbort = () => reject(req.signal?.reason ?? new Error('Bridge model request aborted'))
+        req.signal?.addEventListener('abort', onAbort, { once: true })
+        dispatchPromise.then(
+          (val) => {
+            req.signal?.removeEventListener('abort', onAbort)
+            resolve(val)
+          },
+          (err) => {
+            req.signal?.removeEventListener('abort', onAbort)
+            reject(err)
+          },
+        )
+      })
+    } else {
+      output = await dispatchPromise
+    }
+    journal.append(req.bridgeId, {
+      commandId,
+      capability: 'model.generate',
+      target: req.model,
+      output: { ok: true, model: req.model, protocol: req.protocol },
+      ...(bridge.tenantId ? { tenantId: bridge.tenantId } : {}),
+    })
+    journal.reconcile(req.bridgeId, bridge.tenantId)
+    return synthesizeBridgeModelResponse(output, req.protocol, req.model, stream)
+  } catch (err) {
+    if (err instanceof CapabilityError && (err.code === 'forbidden' || err.code === 'bad_request')) {
+      const status = err.code === 'forbidden' ? 403 : 400
+      return new Response(
+        JSON.stringify({ error: { type: err.code, message: err.message } }),
+        { status, headers: { 'content-type': 'application/json' } },
+      )
+    }
+    throw err
+  }
+})
+
 // Materialize the session row for every seeded run — at module init, after the
 // funnel's declarations (the `const` policy knobs above are TDZ before this
 // line) and after SEED_SESSIONS' pristine capture. Quiet: registers without
@@ -3445,6 +3676,31 @@ function resolveFsReader(
   }
 }
 
+function resolveDaemonFsReader(
+  sourceId: string,
+  capability: 'fs.read' | 'fs.list',
+  viewerTenantId?: string,
+): { daemonFs: DaemonBridgeFs; source: FsSource } | undefined {
+  const parsed = parseBridgeFsSourceId(sourceId)
+  if (!parsed) return undefined
+  const bridge = bridges.get(parsed.bridgeId, viewerTenantId)
+  if (!bridge || bridge.status !== 'online') return undefined
+  if (!bridges.fsOfferingProvisioned(parsed.bridgeId, parsed.offeringId, viewerTenantId)) return undefined
+  if (bridgeFs(bridge) || !bridges.hasActiveDaemon(bridge.id)) return undefined
+  const daemonFs = daemonBridgeFs(bridge, parsed.offeringId, (cmd) =>
+    bridges.dispatchToDaemon(bridge.id, {
+      commandId: journal.mintCommandId(),
+      ...cmd,
+    }),
+  )
+  if (!daemonFs || !daemonFs.supports(capability)) return undefined
+  const matchedSource = bridges.projectedFsSources(viewerTenantId).find((s) => s.id === sourceId)
+  return {
+    daemonFs,
+    source: matchedSource ?? { id: sourceId, kind: 'bridge', label: bridge.label, bridgeId: bridge.id },
+  }
+}
+
 function folderSnapshotStillPermitted(snapshot: ServedFolderSnapshot, viewerTenantId?: string): boolean {
   if (snapshot.sourceId === 'cloud') return true
   const parsed = parseBridgeFsSourceId(snapshot.sourceId)
@@ -3452,7 +3708,10 @@ function folderSnapshotStillPermitted(snapshot: ServedFolderSnapshot, viewerTena
   const bridge = bridges.get(parsed.bridgeId, viewerTenantId)
   if (!bridge || bridge.status !== 'online') return false
   if (!bridges.fsOfferingProvisioned(parsed.bridgeId, parsed.offeringId, viewerTenantId)) return false
-  return !!bridgeFs(bridge)?.permitsFolderSnapshot(snapshot.path, snapshot.files)
+  const mapped = bridgeFs(bridge)
+  if (mapped) return mapped.permitsFolderSnapshot(snapshot.path, snapshot.files)
+  if (!bridges.hasActiveDaemon(bridge.id)) return false
+  return !!daemonBridgeFs(bridge, parsed.offeringId)?.permitsFolderSnapshot(snapshot.path, snapshot.files)
 }
 
 /** The server-known filesystem sources for the picker's source switcher — the web
@@ -5225,7 +5484,42 @@ export const store = {
     if (!bridge || bridge.status !== 'online') return false
     if (!bridges.fsOfferingProvisioned(parsed.bridgeId, parsed.offeringId, tenantId)) return false
     const mapped = bridgeFs(bridge)
-    return !!mapped && mapped.supports('fs.read') && mapped.permitsRead(path)
+    if (mapped) return mapped.supports('fs.read') && mapped.permitsRead(path)
+    if (!bridges.hasActiveDaemon(bridge.id)) return false
+    const dFs = daemonBridgeFs(bridge, parsed.offeringId)
+    return !!dFs && dFs.supports('fs.read') && dFs.permitsRead(path)
+  },
+  async fsCatalogAsync(sourceId: string, tenantId?: string): Promise<FsCatalog | undefined> {
+    const sync = this.fsCatalog(sourceId, tenantId)
+    if (sync) return sync
+    const d = resolveDaemonFsReader(sourceId, 'fs.list', tenantId)
+    if (!d) return undefined
+    const catalog = await d.daemonFs.reader.list()
+    if (!catalog) return undefined
+    return { source: d.source, files: catalog.files, photos: catalog.photos, folders: catalog.folders }
+  },
+  async fsFolderAsync(sourceId: string, path: string, tenantId?: string): Promise<FsFolderContents | undefined> {
+    const sync = this.fsFolder(sourceId, path, tenantId)
+    if (sync) return sync
+    return resolveDaemonFsReader(sourceId, 'fs.list', tenantId)?.daemonFs.reader.folderContents(path)
+  },
+  async fsTextAsync(sourceId: string, path: string, tenantId?: string): Promise<FsFileContent | undefined> {
+    const sync = this.fsText(sourceId, path, tenantId)
+    if (sync) return sync
+    return resolveDaemonFsReader(sourceId, 'fs.read', tenantId)?.daemonFs.reader.readText(path)
+  },
+  async fsSnapshotAsync(
+    sourceId: string,
+    path: string,
+    snapshotId = randomUUID(),
+    tenantId?: string,
+  ): Promise<ServedTextSnapshot | undefined> {
+    const sync = this.fsSnapshot(sourceId, path, snapshotId, tenantId)
+    if (sync) return sync
+    const content = await resolveDaemonFsReader(sourceId, 'fs.read', tenantId)?.daemonFs.reader.readSnapshot(path)
+    if (!content) return undefined
+    const snapshot = { version: 1 as const, snapshotId, capturedAt: new Date().toISOString(), sourceId, path, text: content.text }
+    return isServedTextSnapshot(snapshot) ? snapshot : undefined
   },
   async fsFolderSnapshot(
     sourceId: string,
@@ -5235,7 +5529,10 @@ export const store = {
     tenantId?: string,
   ): Promise<ServedFolderSnapshot | undefined> {
     if (scope !== 'flat' && scope !== 'recursive') return undefined
-    const files = await resolveFsReader(sourceId, 'fs.list', tenantId)?.reader.folderSnapshot(path, undefined, scope)
+    const localReader = resolveFsReader(sourceId, 'fs.list', tenantId)
+    const files = localReader
+      ? await localReader.reader.folderSnapshot(path, undefined, scope)
+      : await resolveDaemonFsReader(sourceId, 'fs.list', tenantId)?.daemonFs.reader.folderSnapshot(path, scope)
     if (!files) return undefined
     const snapshot = { ...(scope === 'recursive' ? { version: 2 as const, scope } : { version: 1 as const }), snapshotId, capturedAt: new Date().toISOString(), sourceId, path, files }
     return isServedFolderSnapshot(snapshot) && folderSnapshotStillPermitted(snapshot, tenantId) ? snapshot : undefined
@@ -5494,6 +5791,77 @@ export const store = {
   /** A file's raw bytes + content type under a source (image / binary serving). */
   fsBytes(sourceId: string, path: string, tenantId?: string): { bytes: Uint8Array; contentType: string } | undefined {
     return resolveFsReader(sourceId, 'fs.read', tenantId)?.reader.readBytes(path)
+  },
+  async fsBytesAsync(
+    sourceId: string,
+    path: string,
+    tenantId?: string,
+  ): Promise<{ bytes: Uint8Array; contentType: string } | undefined> {
+    const sync = this.fsBytes(sourceId, path, tenantId)
+    if (sync) return sync
+    return resolveDaemonFsReader(sourceId, 'fs.read', tenantId)?.daemonFs.reader.readBytes(path)
+  },
+  async refreshSessionAttachmentAsync(
+    sessionId: string,
+    attachmentId: string,
+    request: RefreshServedAttachmentRequest,
+    requesterTenantId?: string,
+  ): Promise<SessionContextState> {
+    const workspace = store.sessionWorkspace(sessionId)
+    const attachment = workspace?.attachments.find((item) => item.id === attachmentId)
+    const address = parseFsRecentKey(attachmentId)
+    const frozenText = 'snapshot' in request ? request.snapshot : undefined
+    const frozenImage = 'imageSnapshot' in request ? request.imageSnapshot : undefined
+    const parsedBridge = address ? parseBridgeFsSourceId(address.sourceId) : null
+    if (
+      !attachment ||
+      attachment.kind !== 'file' ||
+      frozenText ||
+      frozenImage ||
+      !address ||
+      !parsedBridge ||
+      !bridges.hasActiveDaemon(parsedBridge.bridgeId) ||
+      attachmentSnapshotId(attachment) === request.requestId
+    ) {
+      return this.refreshSessionAttachment(sessionId, attachmentId, request, requesterTenantId)
+    }
+    if (!attachment.source || attachment.source.kind !== 'bridge' || attachment.source.id !== address.sourceId) {
+      throw new ConflictError('This served file is no longer attached. Reopen the conversation before refreshing.')
+    }
+    if ((attachmentSnapshotId(attachment) ?? null) !== request.expectedSnapshotId) {
+      throw new ConflictError('This saved copy changed. Reopen it before refreshing again.')
+    }
+    const textSnapshot = await this.fsSnapshotAsync(address.sourceId, address.entryId, request.requestId, requesterTenantId)
+    if (!textSnapshot) {
+      throw new ValidationError('Could not read a complete text file of 64 KB or less. The saved copy is unchanged.')
+    }
+    const latest = store.sessionWorkspace(sessionId)
+    const current = latest?.attachments.find((item) => item.id === attachmentId)
+    if (!store.getSession(sessionId) || current !== attachment || (attachmentSnapshotId(current) ?? null) !== request.expectedSnapshotId) {
+      throw new ConflictError('The attached file changed while reading. The saved copy is unchanged.')
+    }
+    const {
+      previewText: _preview,
+      previewUrl: _url,
+      documentImport: _import,
+      image: _image,
+      imageSnapshot: _imageSnapshot,
+      textSnapshot: _textSnapshot,
+      ...metadata
+    } = current
+    const refreshedAttachment = { ...metadata, textSnapshot }
+    if (!isAttachmentInput(refreshedAttachment)) {
+      throw new ValidationError('The refreshed file no longer matches its attached source. The saved copy is unchanged.')
+    }
+    return commitSessionContextState(
+      sessionId,
+      [],
+      {
+        ...latest,
+        attachments: latest.attachments.map((item) => (item.id === attachmentId ? refreshedAttachment : item)),
+      },
+      attachmentId,
+    )
   },
 
   // ── Native resources (only a native sidecar fulfills these — the arbitrary-path
@@ -7334,7 +7702,7 @@ export const store = {
     )
     if (retiringProviderIds.size > 0) {
       const boundAgents = [...WORKER_AGENTS.values()].filter(
-        (a) => a.providerId !== undefined && retiringProviderIds.has(a.providerId),
+        (a) => registryVisible(a, tenantId) && a.providerId !== undefined && retiringProviderIds.has(a.providerId),
       )
       if (boundAgents.length > 0) {
         throw new BridgeRegistryError(
@@ -7381,7 +7749,7 @@ export const store = {
     )
     if (bridgeProviderIds.size > 0) {
       const boundAgents = [...WORKER_AGENTS.values()].filter(
-        (a) => a.providerId !== undefined && bridgeProviderIds.has(a.providerId),
+        (a) => registryVisible(a, tenantId) && a.providerId !== undefined && bridgeProviderIds.has(a.providerId),
       )
       if (boundAgents.length > 0) {
         throw new BridgeRegistryError(
