@@ -120,7 +120,7 @@ export function RelationActionCard({
   const allSkipped = !anyPending && entries.every((entry) => entry.verdict === 'skipped')
 
   return (
-    <div className="mt-2.5 overflow-hidden rounded-xl border border-line bg-panel-2/30">
+    <div className="mt-2.5 overflow-hidden rounded-xl border border-line bg-surface shadow-2xs">
       <div className="flex items-center gap-1.5 border-b border-line px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
         {allConfirmed ? (
           <>
@@ -169,7 +169,7 @@ export function RelationActionCard({
               <div className="flex items-start gap-2.5">
                 <span
                   className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${
-                    isDone ? 'bg-ok-tint text-ok-strong' : 'bg-surface text-ink-soft'
+                    isDone ? 'bg-ok-tint text-ok-strong' : 'bg-panel-2/60 text-ink-soft'
                   }`}
                 >
                   {isDone ? <Check size={14} /> : <Icon size={14} />}

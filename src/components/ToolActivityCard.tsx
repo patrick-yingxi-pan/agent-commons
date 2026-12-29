@@ -34,7 +34,7 @@ export function ToolActivityCard({ activities, sessionId }: { activities: ToolAc
   const eligibilityKnown = identity !== undefined && eligibility.status === 'success' && !!eligibility.data
   const mutation = useToolActivityDecisionStatus()
   return (
-    <div className="mt-2.5 overflow-hidden rounded-xl border border-line bg-panel-2/30">
+    <div className="mt-2.5 overflow-hidden rounded-xl border border-line bg-surface shadow-2xs">
       <div className="flex items-center gap-1.5 border-b border-line px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
         <Plug size={13} className="text-accent" />
         Tool activity
@@ -137,10 +137,10 @@ function ActivityRow({
             : successful && (a.kind === 'action' || externalMcp)
             ? 'bg-ok-tint text-ok-strong'
             : displayStatus === 'declined'
-              ? 'bg-surface text-ink-faint'
+              ? 'bg-panel-2/60 text-ink-faint'
               : danger && pending
                 ? 'bg-danger-tint text-danger-strong'
-                : 'bg-surface text-ink-soft'
+                : 'bg-panel-2/60 text-ink-soft'
         }`}
       >
         {running ? <Spinner size={14} /> : failed || uncertain ? <AlertCircle size={14} /> : successful && (a.kind === 'action' || externalMcp) ? <Check size={14} /> : displayStatus === 'declined' ? <X size={14} /> : <Icon size={14} />}
@@ -159,7 +159,7 @@ function ActivityRow({
         {/* The exact operation a proposed API action will execute — shown
             verbatim so the confirm is informed consent, not trust. */}
         {pending && a.op && (
-          <div className="mt-1.5 overflow-x-auto rounded-lg bg-surface px-2.5 py-1.5 font-mono text-[11px] leading-relaxed text-ink-soft">
+          <div className="mt-1.5 overflow-x-auto rounded-lg border border-line/70 bg-panel-2/45 px-2.5 py-1.5 font-mono text-[11px] leading-relaxed text-ink-soft">
             <div className={danger ? 'font-semibold text-danger-text' : 'font-semibold'}>
               {a.op.method} {API_BASE_PATH}{a.op.path}
             </div>
@@ -167,7 +167,7 @@ function ActivityRow({
           </div>
         )}
         {pending && !a.op && a.input && (externalMcp || Object.keys(a.input).length > 0) && (
-          <pre className="mt-1.5 overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-surface px-2.5 py-1.5 font-mono text-[11px] leading-relaxed text-ink-soft">
+          <pre className="mt-1.5 overflow-x-auto whitespace-pre-wrap break-all rounded-lg border border-line/70 bg-panel-2/45 px-2.5 py-1.5 font-mono text-[11px] leading-relaxed text-ink-soft">
             {JSON.stringify(a.input, null, 1)}
           </pre>
         )}
@@ -223,7 +223,7 @@ function ActivityRow({
 
 function McpResultBody({ result }: { result: McpToolResult }) {
   const visible = result.content.length > 0 || result.structuredContent !== undefined
-  return <div className={`mt-2 min-w-0 rounded-lg border p-2.5 ${result.isError ? 'border-danger/30 bg-danger-tint/40' : 'border-line bg-surface'}`}>
+  return <div className={`mt-2 min-w-0 rounded-lg border p-2.5 ${result.isError ? 'border-danger/30 bg-danger-tint/40' : 'border-line bg-panel-2/45'}`}>
     <p className={`text-[11px] font-semibold ${result.isError ? 'text-danger-text' : 'text-ink'}`}>
       {result.isError ? 'Server-reported error' : 'Tool result'}
     </p>

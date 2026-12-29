@@ -1,11 +1,23 @@
-import { useContext, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
-import { motion, PresenceContext, useIsPresent } from 'framer-motion'
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ComponentProps, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { ResizeHandle } from './ResizeHandle'
 import { PaneChromeContext } from './paneChrome'
 import { clamp, getLayout, setLayout } from '../lib/uiPrefs'
 import { PANEL_MIN, PANEL_MAX, panelWidthFor, useViewport } from '../lib/viewport'
 import { scopePanelPresence } from '../lib/panelPresence'
+
+export interface PanelPresence {
+  isPresent: boolean
+  register: (id: string | number) => () => void
+  onExitComplete?: (id: string | number) => void
+}
+
+export const PanelPresenceContext = createContext<PanelPresence | null>(null)
+
+function useIsPanelPresent(): boolean {
+  const presence = useContext(PanelPresenceContext)
+  return presence === null ? true : presence.isPresent
+}
 
 /** Default before the user has dragged: a fluid ~34vw, clamped. */
 function defaultWidth() {
@@ -24,10 +36,10 @@ function defaultWidth() {
  *  render under different keys so framer never tweens px↔% when the tier flips
  *  mid-open. */
 export function PanelShell(props: ComponentProps<typeof PanelShellBody>) {
-  const parent = useContext(PresenceContext)
+  const parent = useContext(PanelPresenceContext)
   const active = useRef(new Set<string | number>()).current
   const scoped = useMemo(() => parent && scopePanelPresence(parent, active), [parent, active])
-  return <PresenceContext.Provider value={scoped}><PanelShellBody {...props} /></PresenceContext.Provider>
+  return <PanelPresenceContext.Provider value={scoped}><PanelShellBody {...props} /></PanelPresenceContext.Provider>
 }
 
 function PanelShellBody({
@@ -45,14 +57,11 @@ function PanelShellBody({
   onClose: () => void
   children: ReactNode
 }) {
-  const present = useIsPresent()
+  const present = useIsPanelPresent()
   const admittedAtMount = useRef(present).current
-  // Suspense can resolve after Close, replacing its exiting fallback with a
-  // new shell. That late shell must not enter or register a new motion exit.
-  // Pair a rejected shell's temporary presence registration with cleanup.
-  // Otherwise a fallback swap/reopen can leave a stale claim blocking a later
-  // exit. Ordinary shells leave their motion root in charge of animation.
-  const presence = useContext(PresenceContext)
+  // Suspense can resolve after Close, replacing an exiting fallback with a new
+  // shell. That late shell must not enter or leak a presence claim.
+  const presence = useContext(PanelPresenceContext)
   const presenceId = useId()
   useEffect(() => {
     if (admittedAtMount || !presence || presence.isPresent) return
@@ -103,7 +112,7 @@ function PanelShellBody({
 
   const closeAction = chrome.embedded ? chrome.onClosePane : onClose
   const header = (
-    <div className="flex min-w-0 shrink-0 items-center gap-2 border-b border-line px-3 py-1.5">
+    <div className="flex min-h-12 min-w-0 shrink-0 items-center gap-2 border-b border-line px-3 py-1">
       <span className="flex min-w-0 flex-1 items-center gap-1.5 text-[15px] font-semibold text-ink">
         <span className="shrink-0">{icon}</span>
         {/* A squeezed pane truncates the title — keep the full value reachable
@@ -146,29 +155,26 @@ function PanelShellBody({
 
   if (takeover) {
     return (
-      <motion.div
+      <div
         key="takeover"
-        initial={{ x: '100%' }}
-        animate={{ x: 0 }}
-        exit={{ x: '100%' }}
-        transition={{ type: 'spring', stiffness: 260, damping: 30 }}
-        className="relative flex h-full w-full min-w-0 flex-col overflow-hidden border-l border-line bg-panel"
+        className="relative flex h-full w-full min-w-0 flex-col overflow-hidden border-l border-line bg-panel transition-transform duration-200 ease-out starting:translate-x-full motion-reduce:transition-none"
       >
         {header}
         <div data-panel-body className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
         {chrome.footer}
-      </motion.div>
+      </div>
     )
   }
 
   return (
-    <motion.div
+    <div
       key="docked"
-      initial={{ width: 0, opacity: 0 }}
-      animate={{ width, opacity: 1 }}
-      exit={{ width: 0, opacity: 0 }}
-      transition={dragging ? { duration: 0 } : { type: 'spring', stiffness: 260, damping: 30 }}
-      className="relative flex h-full shrink-0 flex-col overflow-hidden border-l border-line bg-panel"
+      style={{ '--panel-w': `${width}px` } as CSSProperties}
+      className={`relative flex h-full w-(--panel-w) shrink-0 flex-col overflow-hidden border-l border-line bg-panel ${
+        dragging
+          ? 'transition-none'
+          : 'transition-[width,opacity] duration-200 ease-out starting:w-0 starting:opacity-0 motion-reduce:transition-none'
+      }`}
     >
       <ResizeHandle
         side="left"
@@ -190,6 +196,6 @@ function PanelShellBody({
         <div data-panel-body className="flex min-h-0 flex-1 flex-col">{children}</div>
         {chrome.footer}
       </div>
-    </motion.div>
+    </div>
   )
 }

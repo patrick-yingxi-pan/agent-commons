@@ -3,6 +3,8 @@
  * Pure policy lives in scripts/bundleBudget.ts; Vite is only its adapter. */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { join } from 'node:path'
+import { resolveConfig } from 'vite'
 import {
   ASYNC_GRAPH_BUDGET_BYTES,
   CHUNK_BUDGET_BYTES,
@@ -12,6 +14,7 @@ import {
   bundleBudgetPlugin,
   workerBudgetViolations,
 } from '../scripts/bundleBudget.ts'
+import { ROOT, concatSource } from './helpers/source.ts'
 
 test('bundle budget measures physical chunks, the whole cold graph, and each lazy navigation graph', () => {
   const violations = bundleBudgetViolations([
@@ -95,4 +98,21 @@ test('the post generateBundle adapter rejects a Vite-injected preload map that p
   }
   assert.match(failure, /initial graph is 800001 bytes; budget is 800000/)
   assert.match(failure, /JavaScript bundle budget exceeded/)
+})
+
+test('the UI ships zero framer-motion imports and keeps lazy dialogs out of resource-visuals', async () => {
+  const ui = concatSource('src')
+  assert.doesNotMatch(ui, /from ['"]framer-motion['"]/, 'no UI module may pull framer-motion back into the cold bundle')
+
+  const config = await resolveConfig({ root: ROOT, configFile: join(ROOT, 'vite.config.ts'), logLevel: 'silent' }, 'build')
+  const output = config.build.rollupOptions.output
+  assert.ok(output && !Array.isArray(output))
+  assert.equal(typeof output.manualChunks, 'function')
+  const chunk = output.manualChunks as (id: string) => string | undefined
+
+  assert.equal(chunk(join(ROOT, 'node_modules/framer-motion/dist/es/index.mjs')), undefined, 'dead vendor-motion chunk rule is retired')
+  assert.equal(chunk(join(ROOT, 'src/components/ResourceVisuals.tsx')), 'resource-visuals')
+  assert.equal(chunk(join(ROOT, 'src/components/WorkspaceTopologyVisual.tsx')), 'workspace-topology')
+  assert.equal(chunk(join(ROOT, 'src/components/AppearanceCard.tsx')), 'appearance-card', 'AppearanceCard is split out of resource-visuals')
+  assert.equal(chunk(join(ROOT, 'src/components/A2aCardDialog.tsx')), 'a2a-card-dialog', 'A2aCardDialog is split out of resource-visuals')
 })

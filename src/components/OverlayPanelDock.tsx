@@ -5,7 +5,6 @@
  *  and its STORE-held focus — no singleton state: the same per-session `focus`
  *  the wide tier projects as a context pane, read through the same funnels a
  *  ConversationPane uses (one mapping, no fork). */
-import { AnimatePresence } from 'framer-motion'
 import { workspaceInputAttachments } from '../../contract/attachmentInput.ts'
 import { conversations, useConversation } from '../controller/conversationStore'
 import { useSessionContextCommands } from '../controller/useSessionContextCommands'
@@ -90,53 +89,45 @@ function Dock({ sessionId, tier }: { sessionId: string; tier: 'medium' | 'narrow
           {/* One focused-context sidebar at a time, chosen by the active chip.
               One keyed WorkspacePanel serves both workspace and repo so the body
               morphs when you switch between the two. */}
-          <AnimatePresence>
-            {(focusedWorkspace || focusedRepo) && (
-              <WorkspacePanel
-                key="ws"
-                mode={focusedRepo ? 'repo' : 'workspace'}
-                workspace={focusedWorkspace}
-                inputAttachments={inputAttachments}
-                repo={focusedRepo}
-                onClose={closePanel}
-                onRemoveFolder={writable ? removeFolder : undefined}
-                refreshSessionId={writable ? sessionId : undefined}
-                refreshDisabled={isContextMutationHeld(contextMutation)}
-              />
-            )}
-          </AnimatePresence>
+          {(focusedWorkspace || focusedRepo) && (
+            <WorkspacePanel
+              key="ws"
+              mode={focusedRepo ? 'repo' : 'workspace'}
+              workspace={focusedWorkspace}
+              inputAttachments={inputAttachments}
+              repo={focusedRepo}
+              onClose={closePanel}
+              onRemoveFolder={writable ? removeFolder : undefined}
+              refreshSessionId={writable ? sessionId : undefined}
+              refreshDisabled={isContextMutationHeld(contextMutation)}
+            />
+          )}
 
-          <AnimatePresence>
-            {focusedConnector && (
-              <ConnectorPanel
-                key="conn"
-                connector={focusedConnector}
-                onClose={closePanel}
-                onDisconnect={writable ? () => removeContexts([{ kind: 'connector', id: focusedConnector.id }]) : undefined}
-              />
-            )}
-          </AnimatePresence>
+          {focusedConnector && (
+            <ConnectorPanel
+              key="conn"
+              connector={focusedConnector}
+              onClose={closePanel}
+              onDisconnect={writable ? () => removeContexts([{ kind: 'connector', id: focusedConnector.id }]) : undefined}
+            />
+          )}
 
-          <AnimatePresence>
-            {focusedDiscussion && <DeferredDiscussionContextPanel key={focusedDiscussion.id} sessionId={sessionId} attachment={focusedDiscussion} onClose={closePanel} />}
-            {focusedArtifact && <DeferredArtifactContextPanel key={focusedArtifact.id} sessionId={sessionId} attachment={focusedArtifact} onClose={closePanel} />}
-          </AnimatePresence>
+          {focusedDiscussion && <DeferredDiscussionContextPanel key={focusedDiscussion.id} sessionId={sessionId} attachment={focusedDiscussion} onClose={closePanel} />}
+          {focusedArtifact && <DeferredArtifactContextPanel key={focusedArtifact.id} sessionId={sessionId} attachment={focusedArtifact} onClose={closePanel} />}
 
-          <AnimatePresence>
-            {attachmentFocus && (
-              <DeferredAttachmentPanel
-                key="att"
-                kind={attachmentFocus.kind}
-                items={live.attachments.filter((a) => a.kind === attachmentFocus.kind)}
-                allAttachments={inputAttachments}
-                initialId={attachmentFocus.id}
-                onClose={closePanel}
-                onRemove={writable ? (id) => removeContexts([{ kind: attachmentFocus.kind, id }]) : undefined}
-                refreshSessionId={writable ? sessionId : undefined}
-                refreshDisabled={isContextMutationHeld(contextMutation)}
-              />
-            )}
-          </AnimatePresence>
+          {attachmentFocus && (
+            <DeferredAttachmentPanel
+              key="att"
+              kind={attachmentFocus.kind}
+              items={live.attachments.filter((a) => a.kind === attachmentFocus.kind)}
+              allAttachments={inputAttachments}
+              initialId={attachmentFocus.id}
+              onClose={closePanel}
+              onRemove={writable ? (id) => removeContexts([{ kind: attachmentFocus.kind, id }]) : undefined}
+              refreshSessionId={writable ? sessionId : undefined}
+              refreshDisabled={isContextMutationHeld(contextMutation)}
+            />
+          )}
         </PaneChromeContext.Provider>
       </div>
     </>

@@ -1,4 +1,3 @@
-import { motion } from 'framer-motion'
 import { lazy, Suspense, useRef } from 'react'
 import { ArrowRight, Bot, Check, Radio, User } from 'lucide-react'
 import type { EscalationProposal, Message as MessageT } from '../types'
@@ -119,13 +118,10 @@ function TurnMessageRow({
     </>
   )
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.28, ease: 'easeOut' }}
+    <div
       ref={rowRef}
       data-turn={message.id}
-      className={`group px-4 py-3.5 transition ${flash ? FOCUS_FLASH_CLASS : ''}`}
+      className={`group px-4 py-3.5 transition-[opacity,translate,background-color] duration-200 ease-out starting:translate-y-1.5 starting:opacity-0 motion-reduce:transition-none ${flash ? FOCUS_FLASH_CLASS : ''}`}
     >
       {isUser ? (
         <div className="mx-auto flex w-full max-w-3xl flex-col items-end">
@@ -162,7 +158,7 @@ function TurnMessageRow({
           </div>
         </div>
       )}
-    </motion.div>
+    </div>
   )
 }
 
@@ -186,12 +182,7 @@ export function MessageRow(props: {
  *  who it's waiting on instead of pretending to stream. */
 export function TypingRow({ waitingOn }: { waitingOn?: string }) {
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="px-4 py-3"
-    >
+    <div className="px-4 py-3 transition-opacity duration-150 ease-out starting:opacity-0 motion-reduce:transition-none">
       <div className="mx-auto flex w-full max-w-3xl gap-3">
         <AssistantAvatar />
         <div className="flex items-center gap-1.5 pt-2">
@@ -205,6 +196,6 @@ export function TypingRow({ waitingOn }: { waitingOn?: string }) {
           {waitingOn && <span className="pl-1 text-[12px] text-ink-faint">{waitingOn}</span>}
         </div>
       </div>
-    </motion.div>
+    </div>
   )
 }
