@@ -31,7 +31,7 @@ export const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
   // (The two MCP-* entries let a BROWSER-hosted MCP client preflight the `/mcp`
   // door — the Streamable HTTP transport sends them; access-parity INV-11.)
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, Idempotency-Key, X-Account-Transition-Source, x-user-id, x-tenant-id, x-user-role, MCP-Protocol-Version, Mcp-Session-Id',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, Idempotency-Key, X-Account-Transition-Source, X-Share-Link-Token, x-user-id, x-tenant-id, x-user-role, MCP-Protocol-Version, Mcp-Session-Id',
   // The identity-echo tripwire (multi-account §5.5) must be readable cross-origin.
   'Access-Control-Expose-Headers': 'x-resolved-tenant, X-Request-Id, ETag',
 }
@@ -40,16 +40,52 @@ export const CORS_HEADERS: Record<string, string> = {
  *  sniffing of API/JSON; `DENY` + `frame-ancestors 'none'` forbid framing the UI
  *  (clickjacking); `no-referrer` avoids leaking URLs. Light-touch — a full CSP for the
  *  app shell would be tuned in `server/index.ts` where the HTML is served. */
-export const SECURITY_HEADERS: Record<string, string> = {
+const STATIC_SECURITY_HEADERS: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',
   'Content-Security-Policy': "frame-ancestors 'none'",
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
 }
+
+const HSTS_HEADER = 'Strict-Transport-Security'
+const HSTS_VALUE = 'max-age=31536000; includeSubDomains'
+
+function dynamicHeadersProxy(readCurrent: () => Record<string, string>): Record<string, string> {
+  return new Proxy({} as Record<string, string>, {
+    get(_target, prop) {
+      const current = readCurrent()
+      return typeof prop === 'string' ? current[prop] : Reflect.get(current, prop)
+    },
+    has(_target, prop) {
+      return prop in readCurrent()
+    },
+    ownKeys() {
+      return Reflect.ownKeys(readCurrent())
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      const current = readCurrent()
+      return typeof prop === 'string' && Object.hasOwn(current, prop)
+        ? { configurable: true, enumerable: true, writable: false, value: current[prop] }
+        : undefined
+    },
+  })
+}
+
+function currentSecurityHeaders(): Record<string, string> {
+  return process.env.DEPLOYMENT_PROFILE?.trim()
+    ? { ...STATIC_SECURITY_HEADERS, [HSTS_HEADER]: HSTS_VALUE }
+    : { ...STATIC_SECURITY_HEADERS }
+}
+
+export const SECURITY_HEADERS: Record<string, string> = dynamicHeadersProxy(currentSecurityHeaders)
 
 /** Headers on every buffered response: CORS + security. The one source of truth so a
  *  new response sender (idempotency replay, SSE) can't silently drop the security set. */
-export const BASE_HEADERS: Record<string, string> = { ...CORS_HEADERS, ...SECURITY_HEADERS }
+export const BASE_HEADERS: Record<string, string> = dynamicHeadersProxy(() => ({
+  ...CORS_HEADERS,
+  ...currentSecurityHeaders(),
+}))
 
 export function sendJson(res: ServerResponse, body: unknown, status = 200): void {
   const payload = JSON.stringify(body)

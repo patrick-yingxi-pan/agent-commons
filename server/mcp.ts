@@ -78,11 +78,15 @@ function partnerMutation(operation: ApiOperation): boolean {
   return operation.method === 'POST' && (operation.pattern.startsWith('/task-partners/') ||
     operation.pattern.startsWith('/projects/:id/work/:workId/') || operation.pattern === '/projects/:id/task-drafts')
 }
-function requiresIdempotencyKey(operation: ApiOperation): boolean {
+export function requiresIdempotencyKey(operation: ApiOperation): boolean {
   if (partnerMutation(operation)) return true
-  return operation.method === 'POST' && (operation.pattern === '/artifacts' ||
-    /^\/artifacts\/:id\/history\/:revision\/restore$/.test(operation.pattern)) ||
-    operation.method === 'DELETE' && operation.pattern === '/artifacts/:id'
+  return (
+    (operation.method === 'POST' &&
+      (operation.pattern === '/artifacts' ||
+        operation.pattern === '/agent-requests' ||
+        /^\/artifacts\/:id\/history\/:revision\/restore$/.test(operation.pattern))) ||
+    (operation.method === 'DELETE' && operation.pattern === '/artifacts/:id')
+  )
 }
 
 function toolDefinition(t: ApiOperation) {
@@ -475,7 +479,7 @@ export function registerMcp(router: Router): void {
             prompts: { listChanged: false },
             logging: {},
           },
-          serverInfo: { name: 'universal-workspace', title: 'Universal Workspace (adaptive-conversation prototype)', version: '1.0.0' },
+          serverInfo: { name: 'agent-commons', title: 'Agent Commons', version: '1.0.0' },
           instructions: mcpInstructions(),
         }),
       )
@@ -525,6 +529,19 @@ export function registerMcp(router: Router): void {
       // Bounded (like the session map): a client can't grow its own fan-out
       // amplification (one updated-frame per subscription per event) without limit.
       if (msg.method === 'resources/subscribe') {
+        let path: string
+        try {
+          const parsed = new URL(`/${uri.slice(RESOURCE_SCHEME.length)}`, url.origin)
+          if (parsed.search || parsed.hash) {
+            return sendRpc(res, rpcError(id, -32602, `No readable resource at ${uri} (streams and unknown paths are not resources).`))
+          }
+          path = parsed.pathname
+        } catch {
+          return sendRpc(res, rpcError(id, -32602, `Unknown resource uri: ${String(uri)}`))
+        }
+        if (!matchResourceRead(router, path)) {
+          return sendRpc(res, rpcError(id, -32602, `No readable resource at ${uri} (streams and unknown paths are not resources).`))
+        }
         if (session.subscriptions.size >= MCP_SUBSCRIPTION_CAP && !session.subscriptions.has(uri)) {
           return sendRpc(res, rpcError(id, -32001, `Too many subscriptions (max ${MCP_SUBSCRIPTION_CAP}).`))
         }
