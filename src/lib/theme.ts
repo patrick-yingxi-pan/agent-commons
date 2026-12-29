@@ -446,6 +446,14 @@ function ratio(a: Rgb, b: Rgb): number {
   return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05)
 }
 
+function alphaBlend(fg: Rgb, bg: Rgb, alpha: number): Rgb {
+  return [
+    fg[0] * alpha + bg[0] * (1 - alpha),
+    fg[1] * alpha + bg[1] * (1 - alpha),
+    fg[2] * alpha + bg[2] * (1 - alpha),
+  ]
+}
+
 function readableLightness(hue: number, saturation: number, backgrounds: readonly Rgb[], mode: ResolvedTheme, target: number, start?: number): number {
   let lightness = start ?? (mode === 'light' ? 38 : 70)
   const direction = mode === 'light' ? -1 : 1
@@ -556,23 +564,31 @@ export function deriveThemeTokens(recipe: ThemeRecipe, mode: ResolvedTheme): The
     4.62,
     isLight ? 50 : 58,
   )
-  const accentLightness = readableLightness(recipe.actionHue, recipe.energy, [canvasRgb, surfaceRgb], mode, 3.15)
-  const responseLightness = readableLightness(recipe.responseHue, recipe.energy, [canvasRgb, surfaceRgb], mode, 3.15)
-  // Active filter values also sit on neutral menu rows, including their hover and focus highlight.
+  // Text seats (`text-accent`, `text-co`) appear on badges and inline copy atop
+  // every neutral plane including `panel-2`, so hold them to full AA (4.5:1).
+  const accentLightness = readableLightness(recipe.actionHue, recipe.energy, neutralTextBackgrounds, mode, 4.62)
+  const responseLightness = readableLightness(recipe.responseHue, recipe.energy, neutralTextBackgrounds, mode, 4.62)
+  const accentRgb = hslToRgb(recipe.actionHue, recipe.energy, accentLightness)
+  const responseRgb = hslToRgb(recipe.responseHue, recipe.energy, responseLightness)
+  // Soft buttons (`bg-accent-tint text-accent-strong hover:bg-accent/20`) composite
+  // 20% accent over the underlying neutral plane on hover, so hold `*-strong` to
+  // AA against every neutral surface, its tint, and those 20% hover blends.
+  const accentHoverBgs = neutralTextBackgrounds.map((bg) => alphaBlend(accentRgb, bg, 0.2))
+  const responseHoverBgs = neutralTextBackgrounds.map((bg) => alphaBlend(responseRgb, bg, 0.2))
   const accentStrongLightness = readableLightness(
     recipe.actionHue,
     recipe.energy,
-    [...neutralTextBackgrounds, accentTintRgb],
+    [...neutralTextBackgrounds, accentTintRgb, ...accentHoverBgs],
     mode,
-    4.58,
+    4.65,
     isLight ? accentLightness - 4 : accentLightness + 6,
   )
   const responseStrongLightness = readableLightness(
     recipe.responseHue,
     recipe.energy,
-    [...neutralTextBackgrounds, responseTintRgb],
+    [...neutralTextBackgrounds, responseTintRgb, ...responseHoverBgs],
     mode,
-    4.58,
+    4.65,
     isLight ? responseLightness - 4 : responseLightness + 6,
   )
   const accentSolidLightness = solidLightness(recipe.actionHue, recipe.energy, mode)

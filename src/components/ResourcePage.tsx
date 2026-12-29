@@ -76,7 +76,7 @@ function ResourcePageFrame({
       data-resource-layout="reading"
       className={`flex-1 overflow-y-auto @container ${className}`}
     >
-      <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-8 sm:py-8">{children}</div>
+      <div className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-8 sm:py-8">{children}</div>
     </div>
   )
 }
@@ -257,7 +257,7 @@ export function ResourcePageHeader({
             <h1 className={`${PAGE_TITLE_CLASS} ${title === narrowBarTitle ? 'max-sm:sr-only' : ''}`}>{title}</h1>
             {badge && <span>{badge}</span>}
           </div>
-          {subtitle && <p className="mt-1.5 text-[13px] leading-relaxed text-ink-soft max-sm:mt-0">{subtitle}</p>}
+          {subtitle && <p className="mt-1 text-[13px] text-ink-soft max-sm:mt-0">{subtitle}</p>}
         </div>
       </div>
       {children && <div className="ml-auto flex min-w-0 shrink-0 flex-wrap items-center gap-2.5">{children}</div>}

@@ -34,8 +34,8 @@
   --color-line: #efe3cc;
   --color-line-strong: #e8d5ae;
 
-  --color-accent: #1e9f6f;
-  --color-accent-strong: #177854;
+  --color-accent: #177854;
+  --color-accent-strong: #136345;
   --color-accent-tint: #e7f7f1;
 
   /* The SOLID-FILL seat (invariant UI-20). `--color-accent` does double duty —
@@ -53,8 +53,8 @@
 
   /* The CO-COLOR — the duet's second voice (Parisian Champagne Light): antique
      champagne gold leaf places & transient responses against emerald verbs. */
-  --color-co: #a3721f;
-  --color-co-strong: #8d631b;
+  --color-co: #8d631b;
+  --color-co-strong: #745116;
   --color-co-tint: #f7f1e7;
   /* The co family's solid seat — the checked checkbox, the toggled-on pill. */
   --color-co-solid: #7c5718;

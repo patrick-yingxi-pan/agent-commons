@@ -37,4 +37,4 @@ export const PAGE_BACK_CLASS =
  *  plus grow and the action `ml-auto`: long subtitles wrap inside the remaining
  *  width; tight panes wrap the action as one unit, still at the right edge. */
 export const PAGE_HEADER_CLASS =
-  "relative mb-6 flex flex-wrap items-start justify-between gap-3 pt-3.5 before:absolute before:left-0 before:top-0 before:h-[2px] before:w-7 before:bg-accent before:content-[''] max-sm:mb-3 max-sm:pt-0 max-sm:before:hidden"
+  "relative mb-6 flex flex-wrap items-start justify-between gap-3 sm:pt-3.5 sm:before:absolute sm:before:left-0 sm:before:top-0 sm:before:h-[2px] sm:before:w-7 sm:before:bg-accent sm:before:content-[''] max-sm:mb-3"

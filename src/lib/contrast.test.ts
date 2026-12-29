@@ -48,6 +48,11 @@ function contrast(a: string, b: string): number {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
   return (hi + 0.05) / (lo + 0.05)
 }
+function blendHex(fg: string, bg: string, alpha: number): string {
+  const f = channels(fg)
+  const b = channels(bg)
+  return `#${[0, 1, 2].map((i) => Math.round(f[i] * alpha + b[i] * (1 - alpha)).toString(16).padStart(2, '0')).join('')}`
+}
 
 /** Sanity-check the maths against the two values WCAG itself pins, so a broken
  *  ratio function can't quietly pass every colour in the palette. */
@@ -196,12 +201,19 @@ test('UI-20: every solid fill carries on-solid text at AA in every palette and m
  *  is NOT a solid seat, and must not quietly become one again by being darkened
  *  until it passes. Its job is to be READ on the canvas — locked from the other
  *  side so a future "fix" can't collapse the two seats back together. */
-test('UI-20: the text seat stays legible ON the canvas, in both modes', () => {
+test('UI-20: the text seat stays legible ON the canvas and panel-2, and soft buttons hold AA on hover', () => {
   for (const [palette, mode] of COMBOS) {
     const t = resolve(palette, mode)
     for (const token of ['--color-accent', '--color-co']) {
       const ratio = contrast(t[token], t['--color-canvas'])
-      assert.ok(ratio >= 3, `${palette}/${mode} ${token} reads on the canvas (${ratio.toFixed(2)}:1)`)
+      assert.ok(ratio >= 4.5, `${palette}/${mode} ${token} reads on the canvas (${ratio.toFixed(2)}:1)`)
+      const panelRatio = contrast(t[token], t['--color-panel-2'])
+      assert.ok(panelRatio >= 4.5, `${palette}/${mode} ${token} reads on panel-2 (${panelRatio.toFixed(2)}:1)`)
+    }
+    for (const bg of ['--color-surface', '--color-canvas', '--color-panel-2']) {
+      const hoverBg = blendHex(t['--color-accent'], t[bg], 0.2)
+      const hoverRatio = contrast(t['--color-accent-strong'], hoverBg)
+      assert.ok(hoverRatio >= 4.5, `${palette}/${mode} accent-strong on hover:bg-accent/20 over ${bg} (${hoverRatio.toFixed(2)}:1)`)
     }
   }
 })
