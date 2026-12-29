@@ -1,5 +1,5 @@
 /** Layer-1 Bridges, outbound daemon rendezvous, and mediated capability invocation routes. */
-import { createHash, timingSafeEqual } from 'node:crypto'
+import { timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { stripTypeScriptTypes } from 'node:module'
@@ -41,8 +41,12 @@ function bridgeEnrollmentAllowed(req: IncomingMessage): boolean {
   const bearer = authz ? /^Bearer\s+(.+)$/i.exec(authz)?.[1]?.trim() : undefined
   const supplied = bearer || headerValue(req.headers, 'x-bridge-token')?.trim() || ''
   if (!supplied) return false
-  const a = createHash('sha256').update(supplied).digest()
-  const b = createHash('sha256').update(token).digest()
+  const a = Buffer.from(supplied, 'utf8')
+  const b = Buffer.from(token, 'utf8')
+  if (a.byteLength !== b.byteLength) {
+    timingSafeEqual(b, b)
+    return false
+  }
   return timingSafeEqual(a, b)
 }
 

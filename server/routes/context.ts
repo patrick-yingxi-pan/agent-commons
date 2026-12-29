@@ -1,5 +1,4 @@
 /** Shared route helpers, dependencies, and rate-limit scoping for modular route groups. */
-import { createHash } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type {
   Agent,
@@ -110,20 +109,37 @@ export function rateLimitRouteBucket(pathname: string): RateLimitRouteBucket {
   return 'other'
 }
 
-/** Authenticated principals meter per tenant. Unauthenticated / machine-edge
- *  callers (`identity.via === 'default'` or `'tenant-anonymous'`) meter per
- *  `(routeBucket, clientScope)` so brute-force `/auth/login` bursts from one IP
- *  cannot 429-starve other login IPs, `/bridges/poll`, `/relay/*`, or `/a2a/*`. */
+/** Non-cryptographic 64-bit FNV-1a bucket tag used solely to partition
+ *  machine-edge rate-limit buckets without hashing credentials through crypto digests. */
+function fnv1a64Hex(input: string): string {
+  let hash = 0xcbf29ce484222325n
+  const prime = 0x100000001b3n
+  const mask = 0xffffffffffffffffn
+  const limit = Math.min(input.length, 128)
+  for (let i = 0; i < limit; i += 1) {
+    hash ^= BigInt(input.charCodeAt(i))
+    hash = (hash * prime) & mask
+  }
+  return hash.toString(16).padStart(16, '0')
+}
+
+/** Authenticated principals meter per tenant. Unauthenticated `/auth/*` and
+ *  general anonymous routes meter strictly per `(routeBucket, remoteIp)` so a
+ *  caller cannot rotate `Authorization` headers to bypass login rate limits, while
+ *  machine-edge daemon buckets (`bridges`, `relay`, `a2a`) isolate distinct
+ *  daemon bearers from one another and from login traffic. */
 export function rateLimitKeyFor(req: IncomingMessage, pathname: string, identity: Identity): string {
   if (identity.via !== 'default' && identity.tenant.id !== 'tenant-anonymous') {
     return identity.tenant.id
   }
   const bucket = rateLimitRouteBucket(pathname)
-  const authz = headerValue(req.headers, 'authorization')
-  const bearer = authz ? /^Bearer\s+(\S+)/i.exec(authz.trim())?.[1] : undefined
-  if (bearer) {
-    const tokenHash = createHash('sha256').update(bearer.slice(0, 128)).digest('hex').slice(0, 16)
-    return `anon:${bucket}:bearer:${tokenHash}`
+  if (bucket === 'bridges' || bucket === 'relay' || bucket === 'a2a') {
+    const authz = headerValue(req.headers, 'authorization')
+    const bearer = authz ? /^Bearer\s+(\S+)/i.exec(authz.trim())?.[1] : undefined
+    const edgeToken = bearer || headerValue(req.headers, 'x-bridge-token')?.trim()
+    if (edgeToken) {
+      return `anon:${bucket}:bearer:${fnv1a64Hex(edgeToken)}`
+    }
   }
   const remote = (req as { socket?: { remoteAddress?: string } }).socket?.remoteAddress?.trim() || 'local'
   return `anon:${bucket}:ip:${remote}`

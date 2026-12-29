@@ -13,6 +13,7 @@ import type { Budget, ServerEvent, SessionWorkspace } from '../../contract/index
 import { artifactContextId } from '../../contract/artifactSnapshot.ts'
 import { discussionContextId } from '../../contract/discussionSnapshot.ts'
 import { accounts } from '../accounts.ts'
+import { artifactCreationId } from '../artifactCreationIdentity.ts'
 import { ConflictError } from '../conflict.ts'
 import { startConversationTurn } from '../conversationExecution.ts'
 import { DEFAULT_PROVIDER_ID } from '../data/providers.ts'
@@ -528,8 +529,15 @@ test('FWD-4 / A2-1: SessionContextState enforces optimistic workspaceRevision CA
     )
     assert.equal(second.workspaceRevision, 2)
 
-    // 4. Omitted expectedWorkspaceRevision remains backward-compatible and advances to 3.
-    const third = store.updateSessionContextState(session.id, [], empty, tenantId)
+    // 4. Omitted expectedWorkspaceRevision remains backward-compatible and advances to 3 on a real mutation, while a no-op write preserves 3.
+    const noop = store.updateSessionContextState(session.id, [], empty, tenantId)
+    assert.equal(noop.workspaceRevision, 2)
+    const third = store.updateSessionContextState(
+      session.id,
+      [{ action: 'attach', context: { id: 'conn-2', type: 'connector', label: 'Linear', scope: '*' } }],
+      { ...empty, connectors: [{ id: 'conn-2', label: 'Linear', kind: 'connector' }] },
+      tenantId,
+    )
     assert.equal(third.workspaceRevision, 3)
   } finally {
     store.removeSession(session.id)
@@ -542,7 +550,7 @@ test('SOCIAL-10: anonymousSharedLinkView projects stateless read-only link views
   store.appendMessage(session.id, {
     id: store.mintMessageId('user'),
     role: 'user',
-    content: 'Review tenant-acme rollout with token br_live_secret123456 and summarize milestones.',
+    content: 'Review tenant-acme rollout with token br_live_secret123456 and link /shared/AbCdEfGhIjKlMnOpQrStUv and summarize milestones.',
   })
   store.appendMessage(session.id, {
     id: store.mintMessageId('assistant'),
@@ -608,7 +616,19 @@ test('SOCIAL-10: anonymousSharedLinkView projects stateless read-only link views
 
     events.length = 0
 
-    // 1. Project view
+    // 1. Project view — private unshared Artifacts inside the Project must NOT leak anonymously.
+    const privateArt = store.createArtifact(
+      {
+        name: 'Confidential Board Compensation Memo',
+        kind: 'doc',
+        projectId: 'p-insights',
+        body: 'Private',
+      },
+      tenantId,
+      artifactCreationId(tenantId, randomUUID()),
+    )
+    assert.ok(privateArt && typeof privateArt === 'object')
+    events.length = 0
     const projView = store.anonymousSharedLinkView(projectGrant.audience.token)
     assert.ok(projView)
     assert.equal(projView.kindLabel, 'Project')
@@ -616,8 +636,17 @@ test('SOCIAL-10: anonymousSharedLinkView projects stateless read-only link views
     assert.equal(projView.grantedBy, 'Ada Lovelace')
     assert.equal(projView.note, 'Public readout preview for external reviewers.')
     assert.ok(projView.summary && projView.excerpts && projView.excerpts.length <= 5)
+    assert.doesNotMatch(
+      JSON.stringify(projView),
+      /Confidential Board Compensation Memo/,
+      'private unshared Artifacts in a shared Project are never disclosed anonymously',
+    )
+    assert.ok(
+      projView.excerpts.some((line) => line.startsWith('Artifact: ')),
+      'explicitly link-shared Project Artifacts (a1) still appear in Project preview',
+    )
 
-    // 2. Conversation view strips internal tenant-* IDs and br_live_* secrets!
+    // 2. Conversation view strips internal tenant-* IDs, br_live_* secrets, and /shared/* capability paths!
     const sessView = store.anonymousSharedLinkView(sessionGrant.audience.token)
     assert.ok(sessView)
     assert.equal(sessView.kindLabel, 'Conversation')
@@ -625,6 +654,7 @@ test('SOCIAL-10: anonymousSharedLinkView projects stateless read-only link views
     const serializedSess = JSON.stringify(sessView)
     assert.doesNotMatch(serializedSess, /tenant-acme/i)
     assert.doesNotMatch(serializedSess, /br_live_secret123456/)
+    assert.doesNotMatch(serializedSess, /AbCdEfGhIjKlMnOpQrStUv/)
     assert.ok(sessView.excerpts?.some((line) => line.includes('Milestones are green')))
 
     // 3. Artifact, Routine, and Discussion views

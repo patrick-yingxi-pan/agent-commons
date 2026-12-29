@@ -73,7 +73,8 @@ function dynamicHeadersProxy(readCurrent: () => Record<string, string>): Record<
 }
 
 function currentSecurityHeaders(): Record<string, string> {
-  return process.env.DEPLOYMENT_PROFILE?.trim()
+  const profile = process.env.DEPLOYMENT_PROFILE?.trim()
+  return profile && profile !== 'desktop'
     ? { ...STATIC_SECURITY_HEADERS, [HSTS_HEADER]: HSTS_VALUE }
     : { ...STATIC_SECURITY_HEADERS }
 }

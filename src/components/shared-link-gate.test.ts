@@ -46,17 +46,20 @@ test('share-link redemption binds a verified-session request to its initiating a
 test('pre-auth share-link arrival renders AnonymousSharedLinkView with header-only token transport and sign-in handoff', () => {
   const app = stripComments(read(join(ROOT, 'src', 'App.tsx')))
   const anonymousView = stripComments(read(join(ROOT, 'src', 'components', 'AnonymousSharedLinkView.tsx')))
+  const previewApi = stripComments(read(join(ROOT, 'src', 'api', 'sharedLinkPreview.ts')))
 
   assert.match(
     app,
     /if \(gated && !authView && !handoff && sharedAddress\.kind !== 'none'\)[\s\S]*<AnonymousSharedLinkView[\s\S]*address=\{sharedAddress\}[\s\S]*onSignIn=\{\(\) => openAuthScreen\(\{ kind: 'signin' \}\)\}[\s\S]*<AuthScreen/,
     'anonymous share-link arrivals preview before falling through to AuthScreen while preserving URL handoff into SharedLinkGate',
   )
-  assert.match(anonymousView, /fetch\('\/api\/v1\/social\/shared-link'/)
-  assert.match(anonymousView, /'X-Share-Link-Token': address\.token/)
-  assert.doesNotMatch(anonymousView, /\/api\/v1\/social\/shared-link\?/, 'capability token never rides in a query string')
+  assert.doesNotMatch(anonymousView, /\bfetch\(/, 'UI components delegate transport to src/api/')
+  assert.match(anonymousView, /fetchAnonymousSharedLinkPreview\(address\.token, controller\.signal\)/)
+  assert.match(previewApi, /fetch\(`\$\{API_BASE\}\/social\/shared-link`/)
+  assert.match(previewApi, /'X-Share-Link-Token': token/)
+  assert.doesNotMatch(previewApi, /\/social\/shared-link\?/, 'capability token never rides in a query string')
   assert.match(anonymousView, /new AbortController\(\)[\s\S]*controller\.abort\(\)/, 'unmount aborts an in-flight preview read')
-  assert.match(anonymousView, /isAnonymousSharedLinkProjection\(payload\)/)
+  assert.match(previewApi, /isAnonymousSharedLinkProjection\(payload\)/)
   assert.match(anonymousView, /role="status"/)
   assert.match(anonymousView, /Shared by \{state\.projection\.grantedBy\} · Read-only link preview/)
   assert.match(anonymousView, /Sign in to open in workspace/)

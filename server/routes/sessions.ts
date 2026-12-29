@@ -47,6 +47,7 @@ import { store } from '../store/index.ts'
 import { toolActivityDecisionId } from '../toolActivityDecisionIdentity.ts'
 import { messageHistoryTurn } from '../toolActivityHistory.ts'
 import { turns } from '../turns.ts'
+import { UsageReservationError } from '../usageRegistry.ts'
 import type { RouterDeps } from './context.ts'
 import { registerServedFileSnapshotRoutes } from './servedFileSnapshots.ts'
 import { projectSessionHistory, sessionWithoutHistory } from './sessionHistory.ts'
@@ -64,9 +65,7 @@ function extractCeremonySecretNote(rawBody: string): string {
       ? parsed.secretHint
       : typeof bridgeObj?.secretHint === 'string' && bridgeObj.secretHint.length > 0
         ? bridgeObj.secretHint
-        : hasOneTimeSecret && (parsed.secret as string).length >= 12
-          ? `${(parsed.secret as string).slice(0, 8)}…${(parsed.secret as string).slice(-4)}`
-          : undefined
+        : undefined
     const targetId = typeof bridgeObj?.id === 'string'
       ? bridgeObj.id
       : typeof parsed.id === 'string'
@@ -148,6 +147,7 @@ export function registerSessionRoutes(deps: RouterDeps): void {
     sendJson(res, {
       ...projected,
       own,
+      workspaceRevision: store.sessionWorkspaceRevision(params.id),
       viewerPreferences: store.sessionPreferences(identity.user.id, params.id),
       ...(live ? { activeTurnId: live.id } : {}),
     })
@@ -412,6 +412,14 @@ export function registerSessionRoutes(deps: RouterDeps): void {
     if (!input || !Array.isArray(input.operations)) {
       return sendError(res, 'bad_request', 'operations and workspace are required')
     }
+    if (
+      input.expectedWorkspaceRevision !== undefined &&
+      (typeof input.expectedWorkspaceRevision !== 'number' ||
+        !Number.isSafeInteger(input.expectedWorkspaceRevision) ||
+        input.expectedWorkspaceRevision < 0)
+    ) {
+      return sendError(res, 'bad_request', 'expectedWorkspaceRevision must be a non-negative integer')
+    }
     if (!ws || !Array.isArray(ws.workspaces) || !Array.isArray(ws.repos) || !Array.isArray(ws.connectors) || !Array.isArray(ws.attachments)) {
       return sendError(res, 'bad_request', 'workspaces, repos, connectors, and attachments arrays are required')
     }
@@ -447,7 +455,17 @@ export function registerSessionRoutes(deps: RouterDeps): void {
       }
     }
     try {
-      sendJson(res, store.updateSessionContextState(params.id, input.operations, ws, tenantId, store.identity(req.headers).user.id))
+      sendJson(
+        res,
+        store.updateSessionContextState(
+          params.id,
+          input.operations,
+          ws,
+          tenantId,
+          store.identity(req.headers).user.id,
+          input.expectedWorkspaceRevision,
+        ),
+      )
     } catch (error) {
       if (error instanceof ConflictError || error instanceof NotFoundError || error instanceof ValidationError) return sendError(res, error.code, error.message)
       throw error
@@ -549,17 +567,25 @@ export function registerSessionRoutes(deps: RouterDeps): void {
       return sendError(res, 'limit_exceeded', `Plan limit reached for '${over.label}' — this turn is refused until the window resets.`)
     }
     const persist = !!known && !ephemeral
-    const work = startConversationTurn({
-      session, known, agent, provider: turnConfig, providerId: turnProviderId,
-      modelId: turnModelId, tenantId, actorUserId: initiatingActor.user.id, text: text ?? '', history: turnHistory,
-      effort: turnEffort, modelInfo: turnModelInfo,
-      persist, reusePersistedUser, idempotencyKey: idemKey,
-      apiRuntime: {
-        catalog: apiCatalog(),
-        dispatch: (method, path, body) => apiDispatch(method, path, req.headers, body),
-      },
-      openView: () => openSse(res),
-    })
+    let work: ReturnType<typeof startConversationTurn>
+    try {
+      work = startConversationTurn({
+        session, known, agent, provider: turnConfig, providerId: turnProviderId,
+        modelId: turnModelId, tenantId, actorUserId: initiatingActor.user.id, text: text ?? '', history: turnHistory,
+        effort: turnEffort, modelInfo: turnModelInfo,
+        persist, reusePersistedUser, idempotencyKey: idemKey,
+        apiRuntime: {
+          catalog: apiCatalog(),
+          dispatch: (method, path, body) => apiDispatch(method, path, req.headers, body),
+        },
+        openView: () => openSse(res),
+      })
+    } catch (error) {
+      if (error instanceof UsageReservationError && error.code === 'limit') {
+        return sendError(res, 'limit_exceeded', 'Model usage limit reached — this turn is refused until the window resets.')
+      }
+      throw error
+    }
     if (!work) {
       return sendError(res, 'conflict', 'A turn is already generating for this session — cancel it or wait for it to finish.')
     }
@@ -763,32 +789,32 @@ export function registerSessionRoutes(deps: RouterDeps): void {
             return sendJson(res, activity)
           }
           if (pending.op) {
-            const op = pending.op
             const fallbackInnerKey = `tool-activity:${params.id}:${params.activityId}`
-            const innerDecisionKey =
-              logicalDecisionId ??
-              (/^[\x21-\x7e]{1,200}$/.test(fallbackInnerKey)
-                ? fallbackInnerKey
-                : toolActivityDecisionId(who.tenant.id, params.id, params.activityId, 'tool-activity-confirm'))
-            const dispatchOp = (logicalDecisionId: string | undefined) =>
-              apiDispatch(
-                op.method,
-                op.path,
+            const outerDecisionId = logicalDecisionId
+            {
+              const logicalDecisionId =
+                outerDecisionId ??
+                (/^[\x21-\x7e]{1,200}$/.test(fallbackInnerKey)
+                  ? fallbackInnerKey
+                  : toolActivityDecisionId(who.tenant.id, params.id, params.activityId, 'tool-activity-confirm'))
+              const out = await apiDispatch(
+                pending.op.method,
+                pending.op.path,
                 req.headers,
-                op.body,
+                pending.op.body,
                 { idempotencyKey: logicalDecisionId },
               )
-            const out = await dispatchOp(innerDecisionKey)
-            const rawBody = out.body.toString('utf8')
-            if (out.status >= 400) {
-              let detail = `HTTP ${out.status}`
-              try {
-                detail = JSON.parse(rawBody).error.message ?? detail
-              } catch {}
-              return sendError(res, 'conflict', `The proposed operation was refused (${out.status}): ${detail}`)
+              const rawBody = out.body.toString('utf8')
+              if (out.status >= 400) {
+                let detail = `HTTP ${out.status}`
+                try {
+                  detail = JSON.parse(rawBody).error.message ?? detail
+                } catch {}
+                return sendError(res, 'conflict', `The proposed operation was refused (${out.status}): ${detail}`)
+              }
+              const ceremonyNote = extractCeremonySecretNote(rawBody)
+              doneSummary = `${pending.op.method} ${API_BASE_PATH}${pending.op.path} → ${out.status}${ceremonyNote}`
             }
-            const ceremonyNote = extractCeremonySecretNote(rawBody)
-            doneSummary = `${op.method} ${API_BASE_PATH}${op.path} → ${out.status}${ceremonyNote}`
           } else {
             const executed = await executeConnectorActivity(pending, undefined, { tenantId: who.tenant.id })
             if (!executed.ok) {
@@ -909,7 +935,8 @@ export function registerSessionRoutes(deps: RouterDeps): void {
 
     activeCompactions.add(params.id)
     try {
-      const onUsage = (usage: { inputTokens: number; outputTokens: number }) => store.recordUsage(usage.inputTokens, usage.outputTokens, tenantId)
+      const onUsage = (usage: { inputTokens: number; outputTokens: number }) =>
+        store.recordUsage(usage.inputTokens, usage.outputTokens, tenantId, providerId)
       const generated = await summarizeConversation(prepared.sourceMessages, async (prompt) => {
         if (provider.kind !== 'session') return generateCompactionSummaryPart(prompt, providerConfig, undefined, onUsage)
         const summaryAgent = {

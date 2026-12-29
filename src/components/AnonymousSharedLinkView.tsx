@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import {
-  isAnonymousSharedLinkProjection,
-  type AnonymousSharedLinkProjection,
-} from '../../contract/index.ts'
+import type { AnonymousSharedLinkProjection } from '../../contract/index.ts'
+import { fetchAnonymousSharedLinkPreview } from '../api/sharedLinkPreview.ts'
 import type { SharedLinkAddress } from '../lib/sharedLink.ts'
 import { SECONDARY_BUTTON_CLASS, SOLID_BUTTON_CLASS } from '../lib/button.ts'
 import { PAGE_TITLE_CLASS } from '../lib/pageHeader.ts'
@@ -40,32 +38,19 @@ export function AnonymousSharedLinkView({
     }
     const controller = new AbortController()
     setState({ status: 'loading' })
-    void fetch('/api/v1/social/shared-link', {
-      method: 'GET',
-      headers: {
-        Accept: 'application/json',
-        'X-Share-Link-Token': address.token,
-      },
-      signal: controller.signal,
-    })
-      .then(async (res) => {
+    void fetchAnonymousSharedLinkPreview(address.token, controller.signal)
+      .then((result) => {
         if (controller.signal.aborted) return
-        if (res.status === 400 || res.status === 404) {
+        if (result.status === 'unavailable') {
           window.history.replaceState(null, '', '/')
           setState({ status: 'unavailable' })
           return
         }
-        if (!res.ok) {
+        if (result.status === 'error') {
           setState({ status: 'error' })
           return
         }
-        const payload: unknown = await res.json()
-        if (controller.signal.aborted) return
-        if (!isAnonymousSharedLinkProjection(payload)) {
-          setState({ status: 'error' })
-          return
-        }
-        setState({ status: 'ready', projection: payload })
+        setState({ status: 'ready', projection: result.projection })
       })
       .catch(() => {
         if (!controller.signal.aborted) setState({ status: 'error' })

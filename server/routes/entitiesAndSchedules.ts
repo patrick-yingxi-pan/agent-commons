@@ -32,6 +32,7 @@ import { LimitError } from '../limit.ts'
 import { scheduleCreationId } from '../scheduleCreationIdentity.ts'
 import { manualScheduleRunId } from '../scheduleRunIdentity.ts'
 import { store } from '../store/index.ts'
+import { UsageReservationError } from '../usageRegistry.ts'
 import { registerAgentRequestRoutes } from './agentRequests.ts'
 import { updateArtifactContent } from './artifactContent.ts'
 import { exportArtifact } from './artifactExport.ts'
@@ -105,21 +106,27 @@ export function registerEntitiesAndSchedulesRoutes(deps: RouterDeps): void {
         : store.startRealDispatch(input, tenantId, manualDispatchRunId(tenantId, key))
       const execution = run.execution!
       const known = store.getSession(execution.sessionId)!
-      const work = startConversationTurn({
-        session: { id: known.id, title: known.title }, known,
-        agent: store.getAgent(execution.agentId),
-        provider: { ...store.providerExecutionConfig(execution.providerId), model: execution.modelId },
-        providerId: execution.providerId, modelId: execution.modelId, tenantId,
-        modelInfo: store.getProvider(execution.providerId).models?.find(model => model.id === execution.modelId),
-        text: dispatchPrompt(run.title, run.detail), history: [], persist: true,
-        projectWorkDraft: execution.projectWork !== undefined,
-        reusePersistedUser: true, idempotencyKey: key,
-        apiRuntime: {
-          catalog: apiCatalog(),
-          dispatch: (method, path, body) => apiDispatch(method, path, req.headers, body),
-        },
-        commit: ({ outcome, message }) => { store.settleRealDispatch(run.id, tenantId, outcome, message) },
-      })
+      let work: ReturnType<typeof startConversationTurn>
+      try {
+        work = startConversationTurn({
+          session: { id: known.id, title: known.title }, known,
+          agent: store.getAgent(execution.agentId),
+          provider: { ...store.providerExecutionConfig(execution.providerId), model: execution.modelId },
+          providerId: execution.providerId, modelId: execution.modelId, tenantId,
+          modelInfo: store.getProvider(execution.providerId).models?.find(model => model.id === execution.modelId),
+          text: dispatchPrompt(run.title, run.detail), history: [], persist: true,
+          projectWorkDraft: execution.projectWork !== undefined,
+          reusePersistedUser: true, idempotencyKey: key,
+          apiRuntime: {
+            catalog: apiCatalog(),
+            dispatch: (method, path, body) => apiDispatch(method, path, req.headers, body),
+          },
+          commit: ({ outcome, message }) => { store.settleRealDispatch(run.id, tenantId, outcome, message) },
+        })
+      } catch (turnErr) {
+        store.settleRealDispatch(run.id, tenantId, 'error')
+        throw turnErr
+      }
       if (!work) {
         store.settleRealDispatch(run.id, tenantId, 'error')
         return sendError(res, 'conflict', 'This Dispatch conversation already has a running turn.')
@@ -127,6 +134,9 @@ export function registerEntitiesAndSchedulesRoutes(deps: RouterDeps): void {
       void work.finished.catch(() => console.error('[dispatch] terminal commit failed; inspect backend storage health'))
       sendJson(res, run)
     } catch (error) {
+      if (error instanceof UsageReservationError && error.code === 'limit') {
+        return sendError(res, 'limit_exceeded', 'Model usage limit reached — this Dispatch turn is refused until the window resets.')
+      }
       if (error instanceof ValidationError || error instanceof NotFoundError || error instanceof ConflictError ||
         error instanceof CapabilityUnavailableError || error instanceof LimitError) {
         return sendError(res, error.code, error.message)

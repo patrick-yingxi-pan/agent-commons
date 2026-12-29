@@ -497,6 +497,8 @@ export interface Session {
   /** The live, server-owned workspace (runtime attaches persist here). Populated
    *  by the backend on read; the flat seed fields below seed it. */
   workspace?: SessionWorkspace
+  /** Monotonic server-owned revision of `contexts` + `workspace` for optimistic CAS. */
+  workspaceRevision?: number
   /** The effect-mediation bindings behind that workspace. By-id reads project
    * both facets; list rows omit them. */
   contexts?: SessionContext[]

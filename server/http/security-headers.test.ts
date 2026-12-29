@@ -18,7 +18,7 @@ test('a success response carries the baseline security headers', async () => {
   assert.match(r.headers['access-control-allow-headers'] ?? '', /\bX-Share-Link-Token\b/)
 })
 
-test('Strict-Transport-Security is emitted when DEPLOYMENT_PROFILE is set and omitted in local dev', async (t) => {
+test('Strict-Transport-Security is emitted on hosted DEPLOYMENT_PROFILE and omitted in local dev and desktop', async (t) => {
   const previous = process.env.DEPLOYMENT_PROFILE
   t.after(() => {
     if (previous === undefined) delete process.env.DEPLOYMENT_PROFILE
@@ -28,6 +28,10 @@ test('Strict-Transport-Security is emitted when DEPLOYMENT_PROFILE is set and om
   delete process.env.DEPLOYMENT_PROFILE
   const dev = await call('GET', '/capabilities')
   assert.equal(dev.headers['strict-transport-security'], undefined)
+
+  process.env.DEPLOYMENT_PROFILE = 'desktop'
+  const desktop = await call('GET', '/capabilities')
+  assert.equal(desktop.headers['strict-transport-security'], undefined)
 
   process.env.DEPLOYMENT_PROFILE = 'web'
   const prod = await call('GET', '/capabilities')

@@ -119,6 +119,11 @@ test('RateLimit DoS hardening: 120 failed /auth/login calls from one IP do not 4
   assert.notEqual(rateLimitKeyFor(ipA, '/auth/login', anon), rateLimitKeyFor(ipA, '/relay/reply', anon))
   assert.notEqual(rateLimitKeyFor(ipA, '/auth/login', anon), rateLimitKeyFor(ipA, '/a2a/projects/p-insights', anon))
   assert.notEqual(rateLimitKeyFor(bearerA, '/bridges/poll', anon), rateLimitKeyFor(bearerB, '/bridges/poll', anon))
+  assert.equal(
+    rateLimitKeyFor(bearerA, '/auth/login', anon),
+    rateLimitKeyFor(bearerB, '/auth/login', anon),
+    'rotating Authorization headers cannot bypass /auth/login IP rate limits',
+  )
 
   const authed = store.identity({ 'x-user-id': 'user-ada', 'x-tenant-id': 'tenant-acme' })
   assert.equal(rateLimitKeyFor(ipA, '/sessions', authed), 'tenant-acme')
@@ -560,8 +565,8 @@ test('P2-3, P2-4, MCP-1 & SOCIAL-10: cross-door MCP key parity, intrinsic permis
   assert.equal((await call('GET', '/social/shared-link', undefined, { 'x-share-link-token': 'sl_' })).status, 400)
   assert.equal((await call('GET', '/social/shared-link', undefined, { 'x-share-link-token': `sl_${'a'.repeat(126)}` })).status, 400)
 
-  // Valid token shape when store hook absent or returns undefined -> 404 not_found
-  delete storeWithLink.anonymousSharedLinkView
+  // Valid token shape when unknown / unshared -> 404 not_found
+  storeWithLink.anonymousSharedLinkView = () => undefined
   const unhooked = await call('GET', '/social/shared-link', undefined, { 'x-share-link-token': 'sl_valid_preview_token' })
   assert.equal(unhooked.status, 404)
 
@@ -577,4 +582,27 @@ test('P2-3, P2-4, MCP-1 & SOCIAL-10: cross-door MCP key parity, intrinsic permis
   assert.equal(hit.status, 200)
   assert.equal(hit.headers['cache-control'], 'no-store')
   assert.deepEqual(hit.json, { subject: { kind: 'artifact', id: 'a1' }, tier: 'view', title: 'Launch Plan' })
+
+  // End-to-end: a real base64url link token minted by store.createGrant (no `sl_` prefix) passes route validation and resolves.
+  storeWithLink.anonymousSharedLinkView = prevHook
+  const realGrant = store.createGrant(
+    {
+      subject: { kind: 'project', id: 'p-insights' },
+      audience: { kind: 'link', token: '' },
+      tier: 'view',
+    },
+    'tenant-acme',
+  )
+  assert.ok(realGrant && typeof realGrant === 'object' && realGrant.audience.kind === 'link')
+  try {
+    const realHit = await call('GET', '/social/shared-link', undefined, {
+      'x-share-link-token': realGrant.audience.token,
+    })
+    assert.equal(realHit.status, 200)
+    assert.equal(realHit.headers['cache-control'], 'no-store')
+    assert.equal(realHit.json.subject.id, 'p-insights')
+    assert.equal(realHit.json.tier, 'view')
+  } finally {
+    store.revokeGrant(realGrant.id, 'tenant-acme')
+  }
 })

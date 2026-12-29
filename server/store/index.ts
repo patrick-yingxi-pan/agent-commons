@@ -465,13 +465,14 @@ function seedVisibleTo(tenantId: string): boolean {
 }
 
 /** Unstamped co-located Bridges (`bridge-local`) belong to the local machine /
- *  default owner namespace. On ungated native/mock boots (`NATIVE && !authGate`),
- *  local workspace switches still belong to the device owner; on hosted web or
- *  behind `AUTH_GATE=require`, foreign tenants must never see or read host `/fs/*`. */
+ *  default owner namespace. On ungated local/test boots (`AUTH_GATE !== 'require'`
+ *  and `DEPLOYMENT_PROFILE !== 'web'`), workspace switches still belong to the
+ *  device owner; on hosted web or behind `AUTH_GATE=require`, foreign tenants
+ *  must never see or read host `/fs/*`. */
 function unstampedBridgeVisibleTo(viewerTenantId?: string): boolean {
   if (!viewerTenantId) return true
   if (seedVisibleTo(viewerTenantId)) return true
-  return NATIVE && process.env.AUTH_GATE !== 'require'
+  return process.env.AUTH_GATE !== 'require' && process.env.DEPLOYMENT_PROFILE !== 'web'
 }
 
 /** FWD-6 O-D5 — member access is a UNION at the walls, never a switched world:
@@ -5135,7 +5136,13 @@ function commitSessionContextState(
     }
     contexts = [...contexts.filter((candidate) => candidate.id !== context.id), context]
   }
-  const nextRevision = currentRevision + 1
+  const priorContexts = sessionContextBindings.get(sessionId) ?? []
+  const priorWorkspace = sessionWorkspaces.get(sessionId)
+  const changed =
+    JSON.stringify(priorContexts) !== JSON.stringify(contexts) ||
+    !priorWorkspace ||
+    JSON.stringify(priorWorkspace) !== JSON.stringify(committedWorkspace)
+  const nextRevision = changed ? currentRevision + 1 : currentRevision
   sessionContextBindings.set(sessionId, contexts)
   sessionWorkspaces.set(sessionId, committedWorkspace)
   sessionWorkspaceRevisions.set(sessionId, nextRevision)
@@ -12014,19 +12021,48 @@ export const store = {
     const row = this.grantSubjectRow(g.subject)
     if (row === undefined || row === 'unsupported') return undefined
 
-    if (g.subject.kind === 'discussion') {
-      const d = discussions.find((x) => x.id === g.subject.id)
-      if (!d) return undefined
-      if (d.anchor.ref.kind === 'principal' && !isWallThread(d)) return undefined
-      if (d.anchor.ref.kind !== 'principal') {
-        const anchorRow = this.grantSubjectRow(d.anchor.ref)
-        if (anchorRow === undefined || anchorRow === 'unsupported') return undefined
+    const validDiscussionChain = (discId: string): boolean => {
+      const seen = new Set<string>()
+      let cur = discussions.find((x) => x.id === discId)
+      while (cur) {
+        if (seen.has(cur.id)) return false
+        seen.add(cur.id)
+        if (socialSubjectSuspended({ kind: 'discussion', id: cur.id })) return false
+        if (cur.anchor.ref.kind === 'principal') return isWallThread(cur)
+        const anchorRow = this.grantSubjectRow(cur.anchor.ref)
+        if (anchorRow === undefined || anchorRow === 'unsupported') return false
+        if (socialSubjectSuspended(cur.anchor.ref)) return false
+        if (cur.anchor.ref.kind === 'discussion') {
+          cur = discussions.find((x) => x.id === cur!.anchor.ref.id)
+          if (!cur) return false
+          continue
+        }
+        if (cur.anchor.ref.kind === 'proposal') {
+          const prop = socialProposals.find((x) => x.id === cur!.anchor.ref.id)
+          if (!prop || socialSubjectSuspended(prop.subject)) return false
+          const propTarget = this.grantSubjectRow(prop.subject)
+          return propTarget !== undefined && propTarget !== 'unsupported'
+        }
+        return true
       }
+      return false
+    }
+
+    if (g.subject.kind === 'discussion' && !validDiscussionChain(g.subject.id)) {
+      return undefined
+    }
+    if (g.subject.kind === 'proposal') {
+      const prop = socialProposals.find((x) => x.id === g.subject.id)
+      if (!prop || socialSubjectSuspended(prop.subject)) return undefined
+      const propTarget = this.grantSubjectRow(prop.subject)
+      if (propTarget === undefined || propTarget === 'unsupported') return undefined
     }
 
     const sanitizeText = (raw: string | undefined, max = 220): string | undefined => {
       if (typeof raw !== 'string') return undefined
       const scrubbed = raw
+        .replace(/\/shared\/[A-Za-z0-9_-]+/g, '/shared/[redacted]')
+        .replace(/\bsl_[A-Za-z0-9_-]+\b/g, '[redacted]')
         .replace(/\btenant-[a-z0-9_-]+\b/gi, '[redacted]')
         .replace(/\b(?:br_live|rv_live|sk-ant|sk-proj)_[A-Za-z0-9_-]+\b/g, '[redacted]')
         .replace(/\s+/g, ' ')
@@ -12064,16 +12100,30 @@ export const store = {
     switch (g.subject.kind) {
       case 'project': {
         const p = findProject(g.subject.id)
-        summary = sanitizeText(p?.description)
+        const rawDescription = graph.projectDescriptions[g.subject.id] ?? p?.description
+        summary = sanitizeText(rawDescription)
+        // Only surface Artifacts that carry their own active link grant,
+        // so private unshared Artifacts inside a shared Project are never disclosed anonymously.
         const projectArtifacts = [...baseArtifacts(), ...graph.extraArtifacts]
-          .filter((a) => !artifactIsTrashed(a.id) && ((graph.artifactProject[a.id] ?? a.projectId) === g.subject.id))
+          .filter(
+            (a) =>
+              !artifactIsTrashed(a.id) &&
+              (graph.artifactProject[a.id] ?? a.projectId) === g.subject.id &&
+              grants.some(
+                (ag) =>
+                  ag.audience.kind === 'link' &&
+                  ag.subject.kind === 'artifact' &&
+                  ag.subject.id === a.id &&
+                  !socialSubjectSuspended(ag.subject),
+              ),
+          )
           .slice(0, 3)
           .map((a) => `Artifact: ${artifactWithMetadata(a).name}`)
         const openItems = openSubGoals
           .filter((item) => item.projectId === g.subject.id && item.status === 'open')
           .slice(0, 2)
           .map((item) => `Open work: ${item.subGoal}`)
-        excerpts = collectExcerpts([p?.description, ...projectArtifacts, ...openItems])
+        excerpts = collectExcerpts([rawDescription, ...projectArtifacts, ...openItems])
         break
       }
       case 'session': {

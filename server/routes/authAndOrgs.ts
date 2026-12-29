@@ -144,15 +144,27 @@ export function registerAuthAndOrgsRoutes(deps: RouterDeps): void {
   })
 
   // ── Onboarding (multi-account P7 — real, persisted accounts) ────────────────
-  const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+  function isValidEmailShape(value: unknown): value is string {
+    if (typeof value !== 'string') return false
+    const trimmed = value.trim()
+    if (trimmed.length < 3 || trimmed.length > 254) return false
+    for (let i = 0; i < trimmed.length; i += 1) {
+      const code = trimmed.charCodeAt(i)
+      if (code <= 0x20 || code === 0x7f) return false
+    }
+    const at = trimmed.indexOf('@')
+    if (at <= 0 || at !== trimmed.lastIndexOf('@')) return false
+    const dot = trimmed.indexOf('.', at + 2)
+    return dot > at + 1 && dot < trimmed.length - 1 && !trimmed.endsWith('.')
+  }
   r.uiRemoteMcpFormPost('/auth/signup', 'credential entry and account creation occur before an authenticated product session', async ({ req, res, body }) => {
     if (!accountTransitionSourceMatches(req, res)) return
     const { name, email, password, transport: transportRaw } = await body<SignUpRequest>()
     const transport = transportPick(res, transportRaw)
     if (!transport) return
-    if (!name?.trim()) return sendError(res, 'bad_request', 'A display name is required.')
-    if (!email || !EMAIL_SHAPE.test(email.trim())) return sendError(res, 'bad_request', 'A valid email is required.')
-    if (!password || password.length < 8 || password.length > 128) {
+    if (typeof name !== 'string' || !name.trim()) return sendError(res, 'bad_request', 'A display name is required.')
+    if (!isValidEmailShape(email)) return sendError(res, 'bad_request', 'A valid email is required.')
+    if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
       return sendError(res, 'bad_request', 'Password must be 8–128 characters.')
     }
     const source = headerValue(req.headers, 'x-account-transition-source')
@@ -387,7 +399,7 @@ export function registerAuthAndOrgsRoutes(deps: RouterDeps): void {
       return sendError(res, 'bad_request', 'This invitation identity is not valid for this organization.')
     }
     const { email } = await body<InviteToOrgRequest>()
-    if (!email || !EMAIL_SHAPE.test(email.trim()) || email.trim().length > 254) {
+    if (!isValidEmailShape(email)) {
       return sendError(res, 'bad_request', 'A valid email is required.')
     }
     const result = accounts.issueInvite(params.id, email, me.user.name, { logicalId })

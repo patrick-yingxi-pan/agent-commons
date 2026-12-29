@@ -76,19 +76,16 @@ export function registerSocialRoutes(deps: RouterDeps): void {
   })
 
   // SOCIAL-10: Stateless anonymous share-link capability preview.
+  // Accepts 16–128 URL-safe base64url token characters (matching randomBytes(16).toString('base64url')
+  // minted by store.createGrant as well as prefixed fixture/test tokens).
+  const SHARE_LINK_TOKEN_SHAPE = /^[A-Za-z0-9_-]{16,128}$/
   r.formGet('/social/shared-link', 'stateless anonymous share-link capability preview', ({ req, res }) => {
     res.setHeader('Cache-Control', 'no-store')
     const token = headerValue(req.headers, 'x-share-link-token')
-    if (
-      typeof token !== 'string' ||
-      !token.startsWith('sl_') ||
-      token.length <= 3 ||
-      token.length > 128 ||
-      /[\s\u0000-\u001f\u007f]/.test(token)
-    ) {
-      return sendError(res, 'bad_request', 'A valid X-Share-Link-Token starting with sl_ (at most 128 characters) is required.')
+    if (typeof token !== 'string' || !SHARE_LINK_TOKEN_SHAPE.test(token)) {
+      return sendError(res, 'bad_request', 'A valid X-Share-Link-Token (16–128 URL-safe characters) is required.')
     }
-    const view = (store as unknown as { anonymousSharedLinkView?: (t: string) => unknown }).anonymousSharedLinkView?.(token)
+    const view = store.anonymousSharedLinkView(token)
     if (view === undefined || view === null) {
       return sendError(res, 'not_found', 'This shared link is unavailable.')
     }

@@ -118,6 +118,9 @@ function parseHardCapEnv(raw: string | undefined): number | undefined {
 export class UsageRegistry {
   private meters = new Map<string, UsageMeter>()
   private reservations = new Map<string, UsageReservationState>()
+  /** F-6 explicit process-lifetime diagnostics & pre-turn concurrency fences:
+   *  per-provider diagnostic breakdown and in-flight turn token reservations reset on
+   *  process restart/rehydrate while durable tenant meters and partner reservations persist. */
   private providerTotals = new Map<string, Map<string, { inputTokens: number; outputTokens: number }>>()
   private turnReservations = new Map<string, TurnUsageReservationEntry>()
   private turnReservationSeq = 0

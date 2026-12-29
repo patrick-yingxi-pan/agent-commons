@@ -3,10 +3,25 @@
  *  event has a producer + consumer, …). Comments are stripped first so prose or a
  *  commented-out line can't satisfy — or trip — a scan. */
 import { readFileSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 /** Repo root (this file lives at tests/helpers/). */
 export const ROOT = join(import.meta.dirname, '..', '..')
+
+const ROUTES_INDEX = resolve(ROOT, 'server', 'routes', 'index.ts')
+const EXTRACTED_ROUTE_SLICES = [
+  'context.ts',
+  'authAndOrgs.ts',
+  'opsAndAdmin.ts',
+  'bridges.ts',
+  'providersAndRelay.ts',
+  'agentsPromptsCommissions.ts',
+  'social.ts',
+  'contributionsAndA2a.ts',
+  'fsEventsAndGuardians.ts',
+  'sessions.ts',
+  'entitiesAndSchedules.ts',
+]
 
 /** Absolute paths of every source file under `dir` (recursive), excluding ambient
  *  `.d.ts` declarations (which are erased and never executed) and the SUITES
@@ -47,7 +62,15 @@ export function filesUnder(dir, exts = ['.ts', '.tsx']) {
   return found
 }
 
-export const read = (p) => readFileSync(p, 'utf8')
+export const read = (p) => {
+  if (resolve(p) === ROUTES_INDEX) {
+    return [
+      readFileSync(ROUTES_INDEX, 'utf8'),
+      ...EXTRACTED_ROUTE_SLICES.map((slice) => readFileSync(join(ROOT, 'server', 'routes', slice), 'utf8')),
+    ].join('\n')
+  }
+  return readFileSync(p, 'utf8')
+}
 
 /** Strip block + line comments. Line comments are matched only when `//` follows
  *  start-of-line or whitespace, so a `https://` inside a string survives. */
