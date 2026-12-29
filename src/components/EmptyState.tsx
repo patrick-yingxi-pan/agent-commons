@@ -31,11 +31,12 @@ export function EmptyState({
     if (onOpenModelSetup) {
       return (
         <div className="flex h-full flex-col items-center justify-center px-4 py-6 text-center" data-model-setup>
-          <div className="w-full max-w-md rounded-xl border border-line bg-panel px-5 py-5 text-left sm:px-6 sm:py-6">
-            <div className="mb-4 flex h-9 w-9 items-center justify-center rounded-lg bg-accent-tint text-accent-strong">
-              <Cpu size={18} aria-hidden />
+          <div className="w-full max-w-md rounded-[10px] border border-line bg-surface px-6 py-6 text-left sm:px-7 sm:py-7">
+            <div aria-hidden="true" className="mb-4 h-[2px] w-7 bg-accent" />
+            <div className="mb-4 flex h-9 w-9 items-center justify-center rounded-md border border-line-strong bg-canvas text-accent">
+              <Cpu size={17} aria-hidden />
             </div>
-            <h2 className="font-serif text-xl font-semibold text-ink">Connect a model to begin</h2>
+            <h2 className="font-serif text-xl font-semibold tracking-[-0.015em] text-ink">Connect a model to begin</h2>
             <p className="mt-2 text-[13px] leading-relaxed text-ink-soft">
               Add a Messages API endpoint or connect one of your own AI sessions. Where secure device storage is
               available, API keys stay encrypted outside your workspace data.
@@ -55,10 +56,11 @@ export function EmptyState({
       )
     }
     return (
-      <div className="flex flex-col items-center px-4 pb-2 pt-4 text-center">
+      <div className="flex flex-col items-center px-4 pb-3 pt-6 text-center">
         <div className="max-w-lg">
-          <h2 className="font-serif text-xl font-semibold text-ink">What should we work on?</h2>
-          <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+          <div aria-hidden="true" className="mx-auto mb-3.5 h-[2px] w-7 bg-accent" />
+          <h2 className="font-serif text-xl font-semibold tracking-[-0.015em] text-ink">What should we work on?</h2>
+          <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
             {live && onNewSessionWith && (
               // Pre-attached entry shortcuts (FWD-1): start this thread already holding a
               // repo / folder / connector — the old per-mode "New Code/Cowork" entries as
@@ -87,7 +89,7 @@ export function EmptyState({
                     type="button"
                     aria-label={`Open ${label}`}
                     onClick={() => onOpenSection(section)}
-                    className="inline-flex min-h-6 items-center gap-1 rounded-md px-2 py-0.5 text-[12px] text-ink-soft transition hover:bg-panel-2 hover:text-ink"
+                    className="inline-flex min-h-6 items-center gap-1 rounded-md border border-transparent px-2 py-0.5 text-[12px] text-ink-soft transition hover:border-line hover:bg-surface hover:text-ink"
                   >
                     <Icon size={12} aria-hidden="true" className="shrink-0 text-ink-faint" />
                     {label}
@@ -103,7 +105,8 @@ export function EmptyState({
   return (
     <div className="flex h-full flex-col items-center justify-center px-6 text-center">
       <div className="max-w-sm">
-        <h2 className="font-serif text-xl font-semibold text-ink">No messages yet</h2>
+        <div aria-hidden="true" className="mx-auto mb-3.5 h-[2px] w-7 bg-accent" />
+        <h2 className="font-serif text-xl font-semibold tracking-[-0.015em] text-ink">No messages yet</h2>
         <p className="mt-2 text-[13px] leading-relaxed text-ink-soft">
           Start typing below to pick this session back up.
         </p>

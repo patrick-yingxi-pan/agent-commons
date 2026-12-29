@@ -73,7 +73,7 @@ test('anchored popovers reserve live workspace space below shell recovery notice
 /* ── 2 · the cue carries the clamp, and the two constants agree ─────────────── */
 
 test('POPOVER_SURFACE is the anchored-surface chrome with a viewport width clamp', () => {
-  for (const piece of ['rounded-xl', 'border-line-strong', 'bg-surface', 'shadow-xl']) {
+  for (const piece of ['rounded-[10px]', 'border-line-strong', 'bg-surface', 'shadow-xl']) {
     assert.ok(POPOVER_SURFACE.includes(piece), `keeps "${piece}"`)
   }
   assert.ok(

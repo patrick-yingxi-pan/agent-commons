@@ -70,7 +70,7 @@ export const LEDGER_LIST_CLASS = 'divide-y divide-line/80'
  *  quieter than the boxes and less legible, which is half of what was asked for
  *  and the wrong half. One step up is enough to rank them, and `line-strong` is
  *  the step the palette already defines in both modes (#d9cbc7 / #4c4143). */
-export const LEDGER_RULE_CLASS = 'border-b border-line/55'
+export const LEDGER_RULE_CLASS = 'border-b border-line/70'
 
 /** A collection's own header row, where it has one that is not a page section's
  *  (a titled sub-list: "Recent runs", "Workflow", a project group's name).

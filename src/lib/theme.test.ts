@@ -6,12 +6,14 @@ import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { filesUnder, read, stripComments, ROOT } from '../../tests/helpers/source.ts'
 import {
+  DEFAULT_DARK_PALETTE,
   DEFAULT_PALETTE,
   DEFAULT_THEME_PREF,
   PALETTES,
   PALETTE_TOKENS,
   THEME_AXIS_GROUPS,
   THEME_PREFS,
+  defaultPaletteForMode,
   deriveThemeTokens,
   effectiveThemeRecipe,
   paletteSwatch,
@@ -38,11 +40,15 @@ test('mode preferences are tolerant and System follows the OS', () => {
   assert.equal(resolveTheme('system', true), 'dark')
 })
 
-test('the registry carries four classics plus ten vivid recipes in one home', () => {
-  assert.equal(PALETTES.length, 14)
+test('the registry carries six atelier, four classic, and ten vivid recipes with dual Light/Dark defaults', () => {
+  assert.equal(PALETTES.length, 20)
+  assert.equal(PALETTES.filter((palette) => palette.family === 'atelier').length, 6)
   assert.equal(PALETTES.filter((palette) => palette.family === 'classic').length, 4)
   assert.equal(PALETTES.filter((palette) => palette.family === 'vivid').length, 10)
-  assert.equal(PALETTES[0]?.id, DEFAULT_PALETTE, 'the default leads the picker')
+  assert.equal(PALETTES[0]?.id, DEFAULT_PALETTE, 'the Light default leads the picker')
+  assert.equal(defaultPaletteForMode('light'), DEFAULT_PALETTE)
+  assert.equal(defaultPaletteForMode('dark'), DEFAULT_DARK_PALETTE)
+  assert.notEqual(defaultPaletteForMode('light'), defaultPaletteForMode('dark'), 'Light and Dark each carry a dedicated Atelier default')
   assert.equal(new Set(PALETTES.map((palette) => palette.id)).size, PALETTES.length, 'ids are unique')
   for (const palette of PALETTES) {
     assert.ok(palette.label && palette.blurb, `${palette.id} carries its public copy`)

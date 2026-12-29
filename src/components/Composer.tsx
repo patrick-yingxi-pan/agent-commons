@@ -370,11 +370,11 @@ export function Composer({
       <div className="mx-auto w-full max-w-3xl">
         <div
           data-composer-frame
-          className="@container rounded-xl border border-line-strong bg-surface transition focus-within:border-co focus-within:ring-2 focus-within:ring-co/15"
+          className="@container rounded-[10px] border border-line-strong bg-surface transition focus-within:border-co focus-within:ring-1 focus-within:ring-co/30"
         >
           {/* Attached-context tray docked cleanly inside the top of the Plane-2 composer well. */}
           {(hasChips || attachmentInput.length > 0) && (
-            <div className="space-y-1.5 rounded-t-xl border-b border-line/80 bg-panel/40 px-3 py-2">
+            <div className="space-y-1.5 rounded-t-[10px] border-b border-line/70 bg-panel/25 px-3.5 py-2">
               {hasChips && (
                 <div className="flex flex-wrap items-center gap-1.5">
                   {workspaceNode}
@@ -469,7 +469,7 @@ export function Composer({
             </button>
           </div>
 
-          <div className="grid min-w-0 gap-y-0.5 rounded-b-xl border-t border-line/80 bg-panel/45 px-2.5 py-1 @lg:grid-cols-[auto_minmax(0,1fr)] @lg:gap-x-3">
+          <div className="grid min-w-0 gap-y-0.5 rounded-b-[10px] border-t border-line/70 bg-panel/25 px-2.5 py-1 @lg:grid-cols-[auto_minmax(0,1fr)] @lg:gap-x-3">
             <div role="group" aria-label="Message tools" data-composer-tools className="flex items-center gap-1">
               {contextWritable && <AddContextButton
                 sessionId={sessionId}

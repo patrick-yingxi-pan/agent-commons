@@ -13,7 +13,7 @@
  *  keep their own LAYOUT (width, max-height, flex column, `short:` variants);
  *  this string owns only the surface. */
 export const DIALOG_SURFACE_CLASS =
-  'overflow-hidden rounded-xl bg-surface shadow-2xl ring-1 ring-line-strong'
+  'overflow-hidden rounded-[10px] bg-surface shadow-2xl ring-1 ring-line-strong'
 
 /** Forms and credential ceremonies keep their header/footer inside the dynamic
  * viewport. Only the body yields to scrolling; callers choose the panel width.

@@ -43,8 +43,14 @@ awkward to assert is usually a rule whose logic wants to move.
 - **One door to the backend.** UI components read through hooks (`src/api`);
   controllers issue commands. Nothing else should know a URL or an SSE event.
 - **Theming through tokens.** Appearance composes three layers — Light / Dark /
-  System, a named starting preset (four classics + ten vivid additions), and a
-  sparse set of orthogonal recipe edits — in Customize. The ONE funnel
+  System, a named starting preset (six Atelier editorial luxury palettes + four
+  classics + ten vivid additions), and a sparse set of orthogonal recipe edits —
+  in Customize. When no explicit preset is pinned, Light defaults to
+  `champagne` (Parisian Champagne: sunlit warm champagne silk and pure white
+  gallery cards with deep racing emerald verbs and brushed antique gold leaf
+  places) and Dark defaults to `alpine` (Alpine & Midnight: deep royal midnight
+  Prussian sapphire planes with glacier sapphire verbs and Tiffany ice-aqua
+  places). The ONE funnel
   `src/lib/theme.ts` persists the versioned recipe, derives EXACTLY
   `PALETTE_TOKENS`, writes those token values, and alone stamps `data-theme`,
   `data-palette`, and the optical finish on `<html>` ("system" follows
@@ -52,38 +58,43 @@ awkward to assert is usually a rule whose logic wants to move.
   `PALETTES` / `THEME_AXIS_GROUPS` registries, never hand lists; changing a
   preset clears edits, while any single dimension can reset independently.
   Semantic status, diff, and capability ramps are absent from the varying set.
-  `index.css` carries only the derived default Claret values for both modes as
-  a no-flash fallback — per-palette CSS blocks would be a forbidden second
-  registry (locked by `src/lib/theme.test.ts`, `src/lib/contrast.test.ts`, and
-  `tests/spec-conformance.test.ts`). Every color is a `@theme` token in
-  `src/index.css`, so components carry **no `dark:`
+  `index.css` carries only the derived Light (`champagne`) and Dark (`alpine`)
+  default values as a no-flash fallback — per-palette CSS blocks would be a
+  forbidden second registry (locked by `src/lib/theme.test.ts`,
+  `src/lib/contrast.test.ts`, and `tests/spec-conformance.test.ts`). Every color
+  is a `@theme` token in `src/index.css`, so components carry **no `dark:`
   variants and no raw Tailwind palette classes** — status cues use the semantic
   `ok`/`warn`/`danger` ramps, text atop solid fills uses `on-solid`. Locked by
   `tests/spec-conformance.test.ts` (INV-1) + `src/lib/theme.test.ts`. (This
   overturns the earlier light-only decision — owner directive, 2026-07-21.)
-- **Three-plane layered ledger style, tuned Claret palette** (2026-12-26 redesign,
-  evolving the 2026-07-31 / 2026-08-12 flat ledger). Appearance separates
-  navigation, workspace ground, and contained content onto three distinct lightness
-  planes in both modes: **Plane 0 (`--color-sidebar`)** frames navigation on a
-  warm tonal rail (classic presets default to `rail: 'tonal'`, keeping `'flush'`,
-  `'response'`, and `'contrast'` in Customize); **Plane 1 (`--color-canvas`)**
-  provides a calm paper/graphite ground; and **Plane 2 (`--color-surface`)**
+- **Atelier editorial architectural luxury style** (2026-12-28 evolution of the
+  2026-12-26 three-plane layered ledger). Grounded in luminous daylight whites,
+  champagne silk, sunlit azure/glacier tones, deep royal jewel dark planes, jet
+  obsidian lacquer, generous negative space, and razor-sharp 1px hairlines (zero
+  dull grey washes), appearance separates navigation, workspace ground, and
+  contained content onto three distinct lightness planes in both modes:
+  **Plane 0 (`--color-sidebar`)** frames navigation on a sunlit chromatic silk
+  or deep royal jewel / obsidian tonal rail (`response`-tinted sky rail on
+  Riviera Azure); **Plane 1 (`--color-canvas`)** provides a radiant sunlit
+  champagne / limestone / snow-white or deep midnight sapphire / racing emerald
+  / velvet burgundy / obsidian ground; and **Plane 2 (`--color-surface`)**
   elevates open section bodies (`SECTION_BODY_CLASS`), flat collections, the
-  active rail location pill, the `+ New session` launcher, and the conversation
-  composer onto a crisp bordered card surface (`rounded-xl border border-line
-  bg-surface`). Inside a Plane-2 section card, a COLLECTION renders as
-  **hairline-divided rows with no inner item frame** (`ResourcePageSynopsisRow` +
-  `LEDGER_LIST_CLASS = 'divide-y divide-line/80'`), preventing box-in-box chrome
-  while keeping every section visually contained. Section titles still draw one
-  subtle rule (`LEDGER_RULE_CLASS`, `border-line`) above the open card or across
-  a folded single-row index stub. Radius
-  scale: CONTROLS 6px (`rounded-md` — buttons via
-  `src/lib/button.ts`'s solid/danger/secondary/soft faces,
-  fields via `src/lib/formInput.ts`), quiet cards and rail rows 8px,
-  section surface cards, composers, and dialogs 12px (`rounded-xl`). ELEVATION means floating: exactly four overlay surfaces
-  cast shadows (`lib/popover`, `lib/dialog` — the one dialog-surface funnel —
-  `Tooltip`, `AccountMenu`). All of it ratcheted by `src/lib/ledger.test.ts`
-  and `src/components/main-column-sections.test.ts`.
+  active rail location slab, the `+ New session` launcher, and the conversation
+  composer onto crisp pure-white (Light) or jewel-saturated (Dark) architectural
+  surfaces (`rounded-[10px] border border-line bg-surface`). Inside a Plane-2 section
+  card, a COLLECTION renders as **hairline-divided rows with no inner item
+  frame** (`ResourcePageSynopsisRow` + `LEDGER_LIST_CLASS = 'divide-y
+  divide-line/80'`), preventing box-in-box chrome. Under the default
+  `data-theme-finish="atelier"` optical finish, section rules (`[data-theme-rule]`)
+  render a 28px accent keyline transitioning seamlessly into a 1px architectural
+  hairline, mirrored by the 28px × 2px editorial accent bar on page headers,
+  empty states, and auth/bootstrap screens. Balanced architectural radius scale:
+  CONTROLS 6px (`rounded-md` — buttons via `src/lib/button.ts`, fields via
+  `src/lib/formInput.ts`), quiet cards and rail rows 8px (`rounded-lg`),
+  section surface slabs, composers, popovers, and dialogs 10px (`rounded-[10px]`).
+  ELEVATION means floating: exactly four overlay surfaces cast shadows
+  (`lib/popover`, `lib/dialog`, `Tooltip`, `AccountChip`). All of it ratcheted
+  by `src/lib/ledger.test.ts` and `src/components/main-column-sections.test.ts`.
 - **Tonal default rail + Bindery duet chromatic anchors** (2026-12-26 redesign).
   Classic presets default to `rail: 'tonal'`, deriving a dedicated Plane-0
   `--color-sidebar` hex step (cooler/deeper than `--color-canvas` in both light

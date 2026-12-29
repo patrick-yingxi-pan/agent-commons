@@ -91,7 +91,7 @@ export const FOLD_HEADER_ORDER = 'label, then chevron' as const
  *  this same 16px applied a second time, which is why list text sat at 32 while
  *  the prose beside it sat at 0. Locked in `main-column-sections.test.ts`. */
 /** Plane-2 elevated surface container for every open section body and flat collection. */
-export const SECTION_SURFACE_CLASS = 'rounded-xl border border-line bg-surface'
+export const SECTION_SURFACE_CLASS = 'rounded-[10px] border border-line bg-surface'
 
 export const SECTION_BODY_INSET = 'px-4 py-3'
 

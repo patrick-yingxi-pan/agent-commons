@@ -76,7 +76,7 @@ function ResourcePageFrame({
       data-resource-layout="reading"
       className={`flex-1 overflow-y-auto @container ${className}`}
     >
-      <div className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-6 sm:py-6">{children}</div>
+      <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-8 sm:py-8">{children}</div>
     </div>
   )
 }
@@ -257,7 +257,7 @@ export function ResourcePageHeader({
             <h1 className={`${PAGE_TITLE_CLASS} ${title === narrowBarTitle ? 'max-sm:sr-only' : ''}`}>{title}</h1>
             {badge && <span>{badge}</span>}
           </div>
-          {subtitle && <p className="mt-1 text-[13px] text-ink-soft max-sm:mt-0">{subtitle}</p>}
+          {subtitle && <p className="mt-1.5 text-[13px] leading-relaxed text-ink-soft max-sm:mt-0">{subtitle}</p>}
         </div>
       </div>
       {children && <div className="ml-auto flex min-w-0 shrink-0 flex-wrap items-center gap-2.5">{children}</div>}
@@ -435,7 +435,7 @@ export function ResourcePageSection({
         >
           <span
             data-section-title
-            className="truncate text-[12px] font-semibold uppercase tracking-wide text-ink-soft"
+            className="truncate text-[12px] font-semibold uppercase tracking-[0.1em] text-ink-soft"
           >
             {title}
           </span>
@@ -484,7 +484,8 @@ export function ResourcePageListPartition({
       <h2
         id={headingId}
         data-resource-list-heading
-        className={`mb-3 pb-2 text-[12px] font-semibold uppercase tracking-wide text-ink-soft ${LEDGER_RULE_CLASS}`}
+        data-theme-rule
+        className={`mb-3 pb-2 text-[12px] font-semibold uppercase tracking-[0.1em] text-ink-soft ${LEDGER_RULE_CLASS}`}
       >
         {title}
       </h2>

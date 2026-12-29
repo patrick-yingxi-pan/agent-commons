@@ -76,7 +76,7 @@ export function SessionTitleBar({
   const HomeIcon = runOf ? CalendarClock : Folder
   return (
     <div
-      className={`flex min-h-[52px] shrink-0 flex-wrap items-center gap-1.5 border-b border-line bg-canvas/80 py-2 pr-4 ${
+      className={`flex min-h-[52px] shrink-0 flex-wrap items-center gap-1.5 border-b border-line/80 bg-canvas/95 py-2 pr-4 ${
         leading ? 'pl-2' : 'pl-4'
       }`}
       data-session-title-bar
@@ -87,7 +87,7 @@ export function SessionTitleBar({
         {/* The identity group owns free space. Its intrinsic basis moves the
             action cluster below when a pane cannot fit both readable groups. */}
         <div className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
-          <h1 {...identityTitleProps(session.title)} className="truncate font-serif text-[15px] font-semibold leading-tight text-ink">
+          <h1 {...identityTitleProps(session.title)} className="truncate font-serif text-[15px] font-semibold leading-tight tracking-[-0.01em] text-ink">
             {session.title}
           </h1>
           {(home || session.forkedFrom) && (
