@@ -350,18 +350,23 @@ export default function WorkspaceTopologyVisual({
   // Matrix projects: prioritize commissioned projects, cap at 3 columns so narrow/reading panes never clip
   const commByPair = new Map<string, Commission>()
   for (const c of commissions) commByPair.set(`${c.agentId}::${c.projectId}`, c)
-  const matrixProjects = [
+  const orderedMatrixProjects = [
     ...projects.filter((p) => commissions.some((c) => c.projectId === p.id)),
     ...projects.filter((p) => !commissions.some((c) => c.projectId === p.id)),
-  ].slice(0, 3)
+  ]
+  const matrixProjects = orderedMatrixProjects.slice(0, 3)
+  const shownMatrixAgents = expanded ? agents : agents.slice(0, 6)
+  const hiddenMatrixAgents = Math.max(0, agents.length - shownMatrixAgents.length)
+  const hiddenMatrixProjects = Math.max(0, orderedMatrixProjects.length - matrixProjects.length)
+  const nodeById = new Map<string, TopoNode>([...tier0, ...tier1, ...tier2].map((n) => [n.id, n]))
 
   return (
     <section
       aria-label="Workspace resource wiring and commission map"
       data-workspace-topology
-      className="mb-6 space-y-3 rounded-xl border border-line bg-surface p-3.5"
+      className="@container mb-6 space-y-3 rounded-xl border border-line bg-surface p-3.5"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/70 pb-2.5">
+      <div className="flex flex-col gap-2 border-b border-line/70 pb-2.5 @md:flex-row @md:items-center @md:justify-between">
         <div>
           <div className="text-[12px] font-semibold text-ink">
             {mode === 'wiring'
@@ -375,7 +380,7 @@ export default function WorkspaceTopologyVisual({
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-1 rounded-lg border border-line bg-panel p-0.5 text-[11px]">
+        <div className="inline-flex w-fit items-center gap-1 rounded-lg border border-line bg-panel-2/70 p-0.5 text-[11px]">
           <button
             type="button"
             aria-pressed={mode === 'wiring'}
@@ -401,12 +406,42 @@ export default function WorkspaceTopologyVisual({
 
       {mode === 'wiring' ? (
         <>
+          <div className="sr-only" data-workspace-topology-summary>
+            {edges.length === 0 ? (
+              <p>No active wiring edges between visible substrates, agents, and targets.</p>
+            ) : (
+              <>
+                <p>Connected workspace topology edges ({edges.length}):</p>
+                <ul>
+                  {edges.map((edge, idx) => {
+                    const fromNode = nodeById.get(edge.from)
+                    const toNode = nodeById.get(edge.to)
+                    if (!fromNode || !toNode) return null
+                    const verb =
+                      edge.kind === 'cognition'
+                        ? 'powers agent'
+                        : edge.kind === 'capability'
+                          ? 'grants context capability to'
+                          : edge.kind === 'commission'
+                            ? 'is commissioned on project'
+                            : 'runs routine'
+                    return (
+                      <li key={`sr-${edge.from}-${edge.to}-${idx}`}>
+                        {`${fromNode.label} ${verb} ${toNode.label}`}
+                      </li>
+                    )
+                  })}
+                </ul>
+              </>
+            )}
+          </div>
+
           <div ref={containerRef} className="relative">
             {geom.width > 0 && geom.height > 0 && (
               <svg
                 aria-hidden="true"
                 viewBox={`0 0 ${geom.width} ${geom.height}`}
-                className="pointer-events-none absolute inset-0 hidden h-full w-full @xl:block"
+                className="pointer-events-none absolute inset-0 hidden h-full w-full @md:block"
               >
                 {edges.map((edge, idx) => {
                   const fromBox = geom.boxes.get(edge.from)
@@ -416,26 +451,35 @@ export default function WorkspaceTopologyVisual({
                   const y1 = fromBox.centerY
                   const x2 = toBox.left
                   const y2 = toBox.centerY
-                  const cx = (x1 + x2) / 2
+                  const dx = Math.max(12, x2 - x1)
+                  const pull = Math.max(16, Math.round(dx * 0.56))
+                  const cx1 = x1 + pull
+                  const cx2 = x2 - pull
                   const highlighted =
                     hoveredId !== null && connectedSet.has(edge.from) && connectedSet.has(edge.to)
                   const dimmed = hoveredId !== null && !highlighted
+                  const strokeColor = highlighted ? 'var(--color-co)' : 'var(--color-ink-faint)'
                   return (
-                    <path
+                    <g
                       key={`${edge.from}-${edge.to}-${idx}`}
-                      d={`M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`}
-                      fill="none"
-                      stroke={highlighted ? 'var(--color-co)' : 'var(--color-ink-faint)'}
-                      strokeWidth={highlighted ? 2.2 : 1.35}
-                      strokeDasharray={edge.kind === 'capability' ? '4 2.5' : undefined}
-                      opacity={dimmed ? 0.16 : highlighted ? 1 : 0.55}
-                    />
+                      opacity={dimmed ? 0.16 : highlighted ? 1 : 0.58}
+                    >
+                      <path
+                        d={`M ${x1} ${y1} C ${cx1} ${y1}, ${cx2} ${y2}, ${x2} ${y2}`}
+                        fill="none"
+                        stroke={strokeColor}
+                        strokeWidth={highlighted ? 2.1 : 1.35}
+                        strokeDasharray={edge.kind === 'capability' ? '4 2.5' : undefined}
+                      />
+                      <circle cx={x1} cy={y1} r={highlighted ? 2.2 : 1.6} fill={strokeColor} />
+                      <circle cx={x2} cy={y2} r={highlighted ? 2.2 : 1.6} fill={strokeColor} />
+                    </g>
                   )
                 })}
               </svg>
             )}
 
-            <div className="relative grid grid-cols-1 gap-3 @xl:grid-cols-3 @xl:gap-5">
+            <div className="relative grid grid-cols-1 gap-3 @md:grid-cols-3 @md:gap-x-9 @xl:gap-x-12">
               <div className="min-w-0 space-y-1.5">
                 <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide text-ink-faint">
                   <span>1. Models, Relays &amp; MCP</span>
@@ -533,7 +577,7 @@ export default function WorkspaceTopologyVisual({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line/60">
-                  {agents.slice(0, 6).map((a) => (
+                  {shownMatrixAgents.map((a) => (
                     <tr key={a.id}>
                       <td className="py-2 pr-2 font-medium text-ink">
                         <button
@@ -574,8 +618,33 @@ export default function WorkspaceTopologyVisual({
               </table>
             </div>
           )}
-          <div className="flex justify-end border-t border-line/70 pt-2 text-[11px]">
-            <button type="button" onClick={() => onOpenSubview('commissions')} className={`inline-flex min-h-6 items-center ${STANDING_DOOR_CLASS} hover:text-ink`}>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/70 pt-2 text-[11px] text-ink-faint">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              {(hiddenMatrixAgents > 0 || (expanded && agents.length > 6)) && (
+                <button
+                  type="button"
+                  data-matrix-overflow-agents
+                  aria-expanded={expanded}
+                  onClick={() => setExpanded((v) => !v)}
+                  className={`inline-flex min-h-6 items-center ${STANDING_DOOR_CLASS} hover:text-ink`}
+                >
+                  {expanded
+                    ? 'Show compact rows'
+                    : `+${hiddenMatrixAgents} more agent${hiddenMatrixAgents === 1 ? '' : 's'}`}
+                </button>
+              )}
+              {hiddenMatrixProjects > 0 && (
+                <button
+                  type="button"
+                  data-matrix-overflow-projects
+                  onClick={() => onOpenSubview('commissions')}
+                  className={`inline-flex min-h-6 items-center ${STANDING_DOOR_CLASS} hover:text-ink`}
+                >
+                  {`+${hiddenMatrixProjects} more project${hiddenMatrixProjects === 1 ? '' : 's'}`}
+                </button>
+              )}
+            </div>
+            <button type="button" onClick={() => onOpenSubview('commissions')} className={`ml-auto inline-flex min-h-6 items-center ${STANDING_DOOR_CLASS} hover:text-ink`}>
               Manage all commissions →
             </button>
           </div>

@@ -57,7 +57,11 @@ export function SubGoalLeaseHorizonBar({
     remaining === 0 ? 'bg-line-strong' : expiringSoon ? 'bg-warn' : status === 'committed' ? 'bg-accent' : 'bg-ok'
 
   return (
-    <div className="mt-1.5 flex max-w-xs items-center gap-2" aria-label={`Sub-goal lease ${pct}% remaining`}>
+    <div
+      role="img"
+      aria-label={`Sub-goal lease ${remaining === 0 ? 'lapsed' : `${pct}% remaining`}`}
+      className="mt-1.5 flex max-w-xs items-center gap-2"
+    >
       <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-panel-2">
         <div style={{ width: `${pct}%` }} className={`h-full rounded-full ${barTone}`} />
       </div>
@@ -143,6 +147,7 @@ export function RoutineRowRunGlyphs({ runs }: { runs: readonly ScheduledRun[] })
   return (
     <span
       data-routine-run-glyphs
+      role="img"
       aria-label={`Recent ${recent.length} run outcomes`}
       className="hidden items-center gap-1 @lg:inline-flex"
     >
@@ -685,37 +690,42 @@ export function AuditContingencyMatrix({
             </div>
           ))}
 
-          {AUDIT_CHANNELS.map((ch) => (
-            <div key={ch} className="contents">
-              <div className="truncate font-medium text-ink">{AUDIT_CHANNEL_LABEL[ch]}</div>
-              {OUTCOMES.map((o) => {
-                const count = entries.filter((e) => e.channel === ch && e.outcome === o.id).length
-                const isSelected = selectedCell?.channel === ch && selectedCell?.outcome === o.id
-                return count === 0 ? (
-                  <div
-                    key={o.id}
-                    className="rounded border border-transparent py-1 text-center font-mono text-ink-faint"
-                  >
-                    ·
-                  </div>
-                ) : (
-                  <button
-                    key={o.id}
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() =>
-                      onSelectCell(isSelected ? null : { channel: ch, outcome: o.id })
-                    }
-                    className={`rounded border py-1 text-center font-mono tabular-nums transition ${o.activeTone} ${
-                      isSelected ? 'ring-2 ring-co/50' : 'hover:opacity-90'
-                    }`}
-                  >
-                    {count}
-                  </button>
-                )
-              })}
-            </div>
-          ))}
+          {AUDIT_CHANNELS.map((ch) => {
+            const channelLabel = AUDIT_CHANNEL_LABEL[ch]
+            return (
+              <div key={ch} className="contents">
+                <div className="truncate font-medium text-ink">{channelLabel}</div>
+                {OUTCOMES.map((o) => {
+                  const count = entries.filter((e) => e.channel === ch && e.outcome === o.id).length
+                  const isSelected = selectedCell?.channel === ch && selectedCell?.outcome === o.id
+                  return count === 0 ? (
+                    <div
+                      key={o.id}
+                      className="rounded border border-transparent py-1 text-center font-mono text-ink-faint"
+                    >
+                      <span aria-hidden="true">·</span>
+                      <span className="sr-only">{`${channelLabel} — ${o.label}: 0 events`}</span>
+                    </div>
+                  ) : (
+                    <button
+                      key={o.id}
+                      type="button"
+                      aria-label={`${channelLabel} — ${o.label}: ${count} ${count === 1 ? 'event' : 'events'}`}
+                      aria-pressed={isSelected}
+                      onClick={() =>
+                        onSelectCell(isSelected ? null : { channel: ch, outcome: o.id })
+                      }
+                      className={`min-h-6 rounded border py-1 text-center font-mono tabular-nums transition ${o.activeTone} ${
+                        isSelected ? 'ring-2 ring-co/50' : 'hover:opacity-90'
+                      }`}
+                    >
+                      {count}
+                    </button>
+                  )
+                })}
+              </div>
+            )
+          })}
         </div>
       </div>
     </div>
@@ -875,8 +885,38 @@ export function McpAdmissionWafer({
     )
   }
 
+  if (total === 0) return null
+
   const slots = Math.min(16, total)
-  const admittedSlots = total > 0 ? Math.round((admitted / total) * slots) : 0
+  const admittedSlots = Math.round((admitted / total) * slots)
+
+  if (admitted === 0) {
+    return (
+      <div
+        data-mcp-admission-visual="quiet"
+        className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-panel/45 px-3 py-2 text-[12px]"
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium text-ink">MCP Schema Admission</span>
+          <span
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+              isStdio
+                ? 'border-warn/40 bg-warn-tint text-warn-text'
+                : 'border-line bg-panel text-ink-soft'
+            }`}
+          >
+            {isStdio ? <Terminal size={11} aria-hidden="true" /> : null}
+            {isStdio
+              ? 'Local stdio · Unsandboxed OS process'
+              : `Remote HTTP · ${connection.authentication}`}
+          </span>
+        </div>
+        <span className="font-mono text-[11px] tabular-nums text-ink-faint">
+          0 of {total} discovered {total === 1 ? 'tool' : 'tools'} admitted
+        </span>
+      </div>
+    )
+  }
 
   return (
     <div data-mcp-admission-visual className="mb-4 space-y-2 rounded-xl border border-line bg-surface p-3.5 text-[12px]">
@@ -901,18 +941,16 @@ export function McpAdmissionWafer({
         </span>
       </div>
 
-      {total > 0 && (
-        <div className="flex gap-1" role="img" aria-label={`${admitted} of ${total} discovered MCP tools admitted`}>
-          {Array.from({ length: slots }, (_, idx) => (
-            <span
-              key={idx}
-              className={`h-2 flex-1 rounded-sm ${
-                idx < admittedSlots ? 'bg-ok' : 'bg-panel-2'
-              }`}
-            />
-          ))}
-        </div>
-      )}
+      <div className="flex gap-1" role="img" aria-label={`${admitted} of ${total} discovered MCP tools admitted`}>
+        {Array.from({ length: slots }, (_, idx) => (
+          <span
+            key={idx}
+            className={`h-2 flex-1 rounded-sm ${
+              idx < admittedSlots ? 'bg-ok' : 'bg-panel-2'
+            }`}
+          />
+        ))}
+      </div>
     </div>
   )
 }
@@ -946,7 +984,8 @@ export function ConnectedResourcesEgoStrip({
   downstreamLabel: string
   downstreamItems: { key: string; label: string; meta?: string; onClick?: () => void }[]
 }) {
-  if (!centerLabel) return null
+  const hasConnections = (upstreamItems?.length ?? 0) > 0 || downstreamItems.length > 0
+  if (!centerLabel || !hasConnections) return null
   const renderPill = (item: { key: string; label: string; meta?: string; onClick?: () => void }) =>
     item.onClick ? (
       <button
