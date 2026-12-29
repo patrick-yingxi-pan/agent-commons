@@ -1,68 +1,65 @@
-# F4 · Capability broker & runner protocol
+# F4 · Capability broker & Layer-1 Bridge protocol
 
-> **Foundation.** How the web server safely brokers effects on hosts it doesn't run —
-> the production form of the runner registry (`server/bridgeRegistry.ts`), the effect journal
-> (`server/bridgeJournal.ts`), the guardian (`server/guardian.ts`), and the runner runtime
-> (`server/bridgeRuntime.ts`). Serves spec BROKER-1..5 and promotes the exploration
+> **Foundation.** How the server safely brokers effects on hosts it doesn't run —
+> the production form of the Layer-1 Bridge registry (`server/bridgeRegistry.ts`,
+> durably persisted via `server/bridgePersistence.ts`), the effect journal
+> (`server/bridgeJournal.ts`), the guardian (`server/guardian.ts`), and the Bridge runtime
+> (`server/bridgeRuntime.ts`, `connector/bridge-connector.ts`). Serves spec BROKER-1..6 and promotes the exploration
 > in [`docs/capability-broker-architecture.md`](../capability-broker-architecture.md)
 > + [`docs/shared-resource-coordination.md`](../shared-resource-coordination.md).
 
 ## 1. Problem & scope
 
-The prototype's broker is real-shaped but in-process and mock-fulfilled: a registry,
-a journal (D2), a guardian (D5), and `runCapability` enforcing the host grant (D3) —
-all in one Node process. Production distributes this: **runners are separate processes
-on separate hosts**, reached over a network, with real identity, transport, durability,
+The broker spans both in-process co-located execution and paired outbound Bridge daemons: a durable Bridge registry,
+a journal (D2), a guardian (D5), and `runCapability` enforcing the host grant (D3).
+Production scales this across replicas: **paired Bridge daemons run as separate processes
+on separate hosts**, reached over an outbound rendezvous channel, with real identity, transport, durability,
 and high availability.
 
-**Shared vs deployment-specific.** The *protocol* (enroll → advertise → invoke →
-journal → reserve) is shared. **Desktop** = one **co-located** runner in the sidecar
-process (the broker doc's "fast path"; `LOCAL_RUNNER_SEED`). **Web** = many remote
-runners dialing in, brokered with **relay** as the default.
+**Shared vs deployment-specific.** The *protocol* (enroll → advertise offerings → explicit Layer-2 provision → invoke →
+journal → reserve) is shared. **Desktop** = one built-in **co-located** Bridge (`This Device`) in the sidecar
+process (the broker doc's "fast path") plus optional paired Bridges. **Web** = remote
+Bridge daemons dialing in via `connector/bridge-connector.ts`, brokered with outbound long-poll/stream relay.
 
 ## 2. Design
 
-### 2.1 Runner identity, enrollment & transport
+### 2.1 Bridge identity, enrollment & transport
 
-- **Enrollment** — a runner is bound to a user/org and registered with a scoped,
-  revocable enrollment token (F2 PD12), not user credentials. First enrollment mints a
-  **durable id** (broker-doc D4; already in `contract/bridges.ts` — identity persists
-  across reconnect so "my laptop" stays stable). Runner ids are validated to a safe
-  slug (already enforced at `POST /runners`).
-- **Transport** — the runner **dials out** to the broker over an authenticated,
-  persistent stream (WebSocket or gRPC bidi), so it works behind NAT/firewalls and the
-  broker never needs an inbound route to the host. Auth is the enrollment token (mTLS
-  optional for high-assurance fleets). Heartbeats keep liveness (the registry already
-  models `lastSeen` / online-offline).
-- **Co-located fast path (desktop)** — the sidecar's runner is in-process; "transport"
-  is a function call. Same protocol, zero network — the relay/fast-path duality from
+- **Enrollment** — a Bridge is bound to a tenant (with private person custody in shared orgs) and paired with a scoped,
+  rotatable `br_live_…` secret hashed at rest (`server/bridgePersistence.ts`, F2 PD12), never user credentials. Creation mints a
+  **durable id** (broker-doc D4; `contract/bridges.ts` — identity and explicit Layer-2 provisions persist
+  across reconnect and restart). Bridge ids are validated to a safe
+  slug (`POST /bridges`).
+- **Transport** — the Bridge daemon **dials out** to the broker (`POST /bridges/poll` + `POST /bridges/reply`, or a persistent stream in multi-replica web deployments), so it works behind NAT/firewalls and the
+  broker never needs an inbound route to the host. Heartbeats and capability/offering advertisements (`/bridges/:id/heartbeat`, `/bridges/:id/capabilities`) keep liveness (`lastSeen` / online-offline) without auto-provisioning Layer-2 resources.
+- **Co-located fast path (desktop)** — the sidecar's built-in `co-located` Bridge is in-process; "transport"
+  is a direct confined call. Same protocol, zero network — the relay/fast-path duality from
   the broker doc's D1.
 
 ### 2.2 The invoke path (reference monitor)
 
-The route is already the right shape (`POST /runners/:id/invoke`,
-`server/routes/index.ts`). Production keeps the broker as the **policy decision point**
-and the runner as the **policy enforcement point** (D3), layering the checks the
-prototype already performs:
+The route (`POST /bridges/:id/invoke`,
+`server/routes/index.ts`) keeps the broker as the **policy decision point**
+and the Bridge daemon as the **policy enforcement point** (D3), layering the checks:
 
-1. Resolve runner + liveness (tenant-scoped, F2).
+1. Resolve Bridge + liveness (tenant-scoped, F2).
 2. **Context mediation (D5)** — the effect must name a context attached to the session
    and fall within its scope.
 3. **Commission reach (D12)** + **role (D14)** — for agent-driven effects on a shared
    Project.
 4. **Reservation (D11)** — a non-monotonic effect acquires an escrow on the resource;
    monotonic ones (`fs.read`/`fs.list`) bypass (CALM).
-5. Route to the runner; the runner enforces its **host grant (D3)** and executes.
-6. **Journal (D2)** the effect; project it; emit `runner.effect`.
+5. Route to the Bridge (in-process or paired outbound daemon); the Bridge enforces its **host grant (D3)** and executes.
+6. **Journal (D2)** the effect; project it; emit `bridge.effect`.
 
 Idempotent by `commandId` (F3 PD15): a retried invoke replays the recorded effect.
 
 ### 2.3 Journal as a durable event log
 
-Each runner's authoritative effect log (`server/bridgeJournal.ts`) becomes a **durable,
-append-only event log in shared storage** (so any API instance can read/project it and
+Each Bridge's authoritative effect log (`server/bridgeJournal.ts`) becomes a **durable,
+append-only event log in shared storage** for multi-replica HA (so any API instance can read/project it and
 survive failover). The server projection is a rebuildable cache. The **outbox/sync**
-path (already present: `POST /runners/:id/sync`) lets a runner replay effects it ran
+path (`POST /bridges/:id/sync`) lets a Bridge replay effects it ran
 out-of-band (the co-located fast path, or while the broker was unreachable), merged
 idempotently — the at-least-once delivery guarantee.
 

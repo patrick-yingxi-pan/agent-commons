@@ -46,7 +46,7 @@ at registration:
   self-consent. It also carries a reason beside the route.
 - **Form** is protocol, credential, or viewer-presentation ceremony rather than
   an authenticated workspace capability: sign-in, browser account stacking,
-  streams, health probes, runner callbacks, the MCP endpoint itself, and a
+  streams, health probes, Bridge daemon callbacks, the MCP endpoint itself, and a
   person's private panel chrome. A form must explain itself. UI-presented forms
   and remote authentication bootstrap are marked explicitly; neither is allowed
   to hide a product operation. Presentation form may change only the reader's
@@ -125,7 +125,9 @@ capability one.
 
 The endpoint is served at the conventional server root **`/mcp`** and at
 `/api/v1/mcp` (same handler). Streamable HTTP: single JSON-RPC 2.0 messages
-per POST (`initialize`, `ping`, `tools/*`, `resources/*`, `prompts/*`).
+per POST (`initialize`, `ping`, `tools/*`, `resources/*`, `prompts/*`);
+`initialize` identifies the server with `serverInfo.name` set to
+`'agent-commons'`.
 
 **Keeping this door in sync with the UI** (owner directive, 2026-08-09):
 generation handles the tools — the catalog comes from the route table, so a
@@ -180,7 +182,13 @@ routes stay the validation authority; a malformed body is refused, never
 guessed at (INV-9).
 
 **Mutation retries:** non-GET tools accept an optional `idempotencyKey` argument
-(a nonblank string of at most 200 characters), separate from `body`. Reuse it for
+(a nonblank string of at most 200 characters), separate from `body`; operations
+whose logical keys own durable identities or receipts mark `idempotencyKey`
+required via `requiresIdempotencyKey` (`post_artifacts`,
+`post_artifacts_by_id_history_by_revision_restore`, `delete_artifacts_by_id`,
+`post_agent_requests`, and task-partner POST mutations under `/task-partners/*`,
+`/projects/:id/task-drafts`, and `/projects/:id/work/:workId/*`, where partner
+mutations enforce a 16–128 character `[A-Za-z0-9_-]+` key). Reuse it for
 one logical mutation, not a new edit. The door scopes its hashed inner identity
 to the tool and exact path/query, then uses the route's ordinary idempotency
 middleware. The outer HTTP key is never forwarded. Completed-response replay is

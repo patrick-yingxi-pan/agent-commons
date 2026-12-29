@@ -217,6 +217,53 @@ export interface RedeemGrantResponse {
   tier: ShareTier
 }
 
+export type SocialSubjectRef = SocialEntityRef
+
+/** `GET /v1/social/shared-link` — stateless anonymous read-only preview of a
+ * valid link-addressed grant (`X-Share-Link-Token`). Never echoes the token or
+ * widens capability past `'view'`. */
+export interface AnonymousSharedLinkProjection {
+  subject: SocialSubjectRef
+  name: string
+  kindLabel: string
+  grantedBy: string
+  grantedAt: number
+  tier: 'view'
+  note?: string
+  summary?: string
+  excerpts?: string[]
+}
+
+export function isAnonymousSharedLinkProjection(value: unknown): value is AnonymousSharedLinkProjection {
+  if (typeof value !== 'object' || value === null) return false
+  const { subject, name, kindLabel, grantedBy, grantedAt, tier, note, summary, excerpts } =
+    value as Record<string, unknown>
+  if (typeof subject !== 'object' || subject === null) return false
+  const ref = subject as Record<string, unknown>
+  if (
+    typeof ref.kind !== 'string' ||
+    !(SOCIAL_ENTITY_KINDS as readonly string[]).includes(ref.kind) ||
+    typeof ref.id !== 'string' ||
+    ref.id.length === 0
+  ) {
+    return false
+  }
+  if (typeof name !== 'string' || name.length === 0) return false
+  if (typeof kindLabel !== 'string' || kindLabel.length === 0) return false
+  if (typeof grantedBy !== 'string' || grantedBy.length === 0) return false
+  if (typeof grantedAt !== 'number' || !Number.isFinite(grantedAt)) return false
+  if (tier !== 'view') return false
+  if (note !== undefined && typeof note !== 'string') return false
+  if (summary !== undefined && typeof summary !== 'string') return false
+  if (
+    excerpts !== undefined &&
+    (!Array.isArray(excerpts) || !excerpts.every((item) => typeof item === 'string'))
+  ) {
+    return false
+  }
+  return true
+}
+
 /** ── Discussion (S2) — the sixth noun ────────────────────────────────────────
  *  Talk anchored to a resource. A discussion with a locus-free anchor is the
  *  subject's ROOT thread (its public comment stream — the Commons card's

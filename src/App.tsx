@@ -2,7 +2,7 @@ import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, use
 import { PanelLeft, Search } from 'lucide-react'
 import { NotificationBell, PaneActionButtons, Sidebar } from './components/Sidebar'
 import { SIDEBAR_ICON_BUTTON } from './lib/sidebar'
-import { useAuthScreen } from './controller/useAuthScreen'
+import { openAuthScreen, useAuthScreen } from './controller/useAuthScreen'
 import { setUiPrefScope } from './lib/uiPrefs'
 import type { PaneContent } from './lib/splitFrame'
 import { seedFor } from './lib/paneNav'
@@ -38,6 +38,7 @@ import { SCRIM_CLASS } from './lib/scrim'
 import { SyncHealthNotice } from './components/SyncHealthNotice'
 import { AppBootstrapScreen } from './components/AppBootstrapScreen'
 import { ModelPreferencesGate } from './components/ModelPreferencesGate'
+import { AnonymousSharedLinkView } from './components/AnonymousSharedLinkView'
 import { SharedLinkGate } from './components/SharedLinkGate'
 import { InlineOperationStatus } from './components/InlineOperationStatus'
 import { SkipToMain } from './components/SkipToMain'
@@ -133,11 +134,22 @@ export default function App() {
 
   const handoff = /^\/sign-in\/task-partner\/(grant-[a-f0-9]{32})$/.exec(window.location.pathname)?.[1]
   if (handoff && resolvedIdentity.via === 'session') return <ResumePartnerSignIn id={handoff} />
+  const sharedAddress = sharedLinkAddress(window.location.pathname)
   const gated = (resolvedCapabilities.features.authGate || Boolean(handoff)) && resolvedIdentity.via !== 'session'
   if (gated || authView) {
     // Gated with no explicit view: land on the picker — it falls through to
-    // the sign-in form when no account is remembered on this browser.
+    // the sign-in form when no account is remembered on this browser. An
+    // unauthenticated `/shared/:token` arrival first renders the read-only
+    // preview while keeping the capability URL intact for post-login redemption.
     setUiPrefScope(null)
+    if (gated && !authView && !handoff && sharedAddress.kind !== 'none') {
+      return (
+        <AnonymousSharedLinkView
+          address={sharedAddress}
+          onSignIn={() => openAuthScreen({ kind: 'signin' })}
+        />
+      )
+    }
     return (
       <AuthScreenLoadBoundary>
         <Suspense fallback={<AppBootstrapScreen status="loading" onRetry={retryAppBootstrap} />}>
@@ -165,7 +177,7 @@ export default function App() {
   return (
     <SharedLinkGate
       key={resolvedIdentity.user.id}
-      address={sharedLinkAddress(window.location.pathname)}
+      address={sharedAddress}
       expectedSessionUserId={resolvedIdentity.via === 'session' ? resolvedIdentity.user.id : undefined}
     >
       <ModelPreferencesGate key={`${resolvedIdentity.user.id}:${resolvedIdentity.tenant.id}`}>
@@ -872,7 +884,7 @@ function NarrowBar({ title, onOpenRail }: { title: string; onOpenRail: () => voi
   return (
     <div className="flex min-h-12 shrink-0 items-center gap-1.5 border-b border-line bg-canvas/80 py-1 pl-2 pr-4">
       <RailOpenButton onClick={onOpenRail} />
-      <span className="min-w-0 truncate font-serif text-[15px] font-semibold text-ink">
+      <span className="min-w-0 truncate text-[15px] font-semibold text-ink">
         {title}
       </span>
     </div>

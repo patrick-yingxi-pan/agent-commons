@@ -57,7 +57,10 @@ Report suspected vulnerabilities through the private channel in the
   grow in place without losing the thread.
 - **Shared resource coordination.** Projects collect contributors, open work,
   artifacts, contexts, routines, discussions, proposals, and contribution
-  history under one canonical resource model.
+  history under one canonical resource model. Capability-bearing `/shared/:token`
+  links render a stateless read-only preview before sign-in and redeem directly
+  into the recipient's account on sign-in (public search-engine indexing and CDN
+  edge caching remain external deployment scope).
 - **Retained artifact versions.** Owners can inspect saved body history and
   restore an earlier version as a new revision. Shared readers see current
   content only; edits from before history capture cannot be reconstructed.
@@ -474,7 +477,7 @@ into the same attachment workflow. Native folder attachment intentionally lists 
 top-level regular files and stops after 500 top-level items; large or excessive selections stay in place with a clear
 limit message rather than silently truncating or widening filesystem access.
 
-Cloud and mapped-runner text files and bounded top-level folders attach as saved
+Cloud and provisioned Bridge (`bridge:<id>`) text files and bounded top-level folders attach as saved
 copies (64 KiB/file, 128 KiB/folder, at most 24 readable files). Opening or sending
 a conversation uses the saved copy without rereading its source. Owners can
 explicitly Refresh; failure preserves saved text and offers Retry or **Use saved
@@ -498,7 +501,7 @@ Repositories above 500 tracked entries are refused; within that bound, at most
 a reason. Contexts manages these device/account-local connections; saved snapshots
 remain readable independently of the source. This is not live diff or terminal access.
 
-The same cloud and mapped-runner sources support bounded PDF/DOCX/XLSX/PPTX text
+The same cloud and provisioned Bridge (`bridge:<id>`) sources support bounded PDF/DOCX/XLSX/PPTX text
 projections and normalized saved images, with explicit Refresh. Original document
 and image bytes are transient. PORT-25 adds explicit local staged/unstaged full-text
 review, held only in account memory and never sent to a model. Git writes/live diff,

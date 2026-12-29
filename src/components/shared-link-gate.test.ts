@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { read, stripComments, ROOT } from '../../tests/helpers/source.ts'
+import { isAnonymousSharedLinkProjection } from '../../contract/social.ts'
 
 test('share-link redemption gates workspace boot and exposes explicit recovery without projecting the token', () => {
   const app = stripComments(read(join(ROOT, 'src', 'App.tsx')))
@@ -40,4 +41,44 @@ test('share-link redemption binds a verified-session request to its initiating a
   assert.match(client, /'X-Account-Transition-Source': options\.expectedSessionUserId === null \? 'unsigned' : `session:\$\{options\.expectedSessionUserId\}`/)
   assert.match(commands, /redeemShareLink\(token: string, expectedSessionUserId\?: string\)/)
   assert.match(redeemRoute, /accountTransitionSourceMatches\(req, res\)/)
+})
+
+test('pre-auth share-link arrival renders AnonymousSharedLinkView with header-only token transport and sign-in handoff', () => {
+  const app = stripComments(read(join(ROOT, 'src', 'App.tsx')))
+  const anonymousView = stripComments(read(join(ROOT, 'src', 'components', 'AnonymousSharedLinkView.tsx')))
+
+  assert.match(
+    app,
+    /if \(gated && !authView && !handoff && sharedAddress\.kind !== 'none'\)[\s\S]*<AnonymousSharedLinkView[\s\S]*address=\{sharedAddress\}[\s\S]*onSignIn=\{\(\) => openAuthScreen\(\{ kind: 'signin' \}\)\}[\s\S]*<AuthScreen/,
+    'anonymous share-link arrivals preview before falling through to AuthScreen while preserving URL handoff into SharedLinkGate',
+  )
+  assert.match(anonymousView, /fetch\('\/api\/v1\/social\/shared-link'/)
+  assert.match(anonymousView, /'X-Share-Link-Token': address\.token/)
+  assert.doesNotMatch(anonymousView, /\/api\/v1\/social\/shared-link\?/, 'capability token never rides in a query string')
+  assert.match(anonymousView, /new AbortController\(\)[\s\S]*controller\.abort\(\)/, 'unmount aborts an in-flight preview read')
+  assert.match(anonymousView, /isAnonymousSharedLinkProjection\(payload\)/)
+  assert.match(anonymousView, /role="status"/)
+  assert.match(anonymousView, /Shared by \{state\.projection\.grantedBy\} · Read-only link preview/)
+  assert.match(anonymousView, /Sign in to open in workspace/)
+
+  const narrowBar = app.slice(app.indexOf('function NarrowBar('))
+  assert.doesNotMatch(narrowBar, /\bfont-serif\b/, 'NarrowBar chrome wears closed-scale sans-serif, reserving serif for PageHeader titles')
+})
+
+test('isAnonymousSharedLinkProjection accepts only strict view-tier preview payloads', () => {
+  const valid = {
+    subject: { kind: 'project', id: 'p-1' },
+    name: 'Release readiness',
+    kindLabel: 'Project',
+    grantedBy: 'Ada Lovelace',
+    grantedAt: 1_700_000_000_000,
+    tier: 'view',
+    note: 'Read-only check',
+    summary: 'Cross-team launch checklist.',
+    excerpts: ['Item one', 'Item two'],
+  }
+  assert.equal(isAnonymousSharedLinkProjection(valid), true)
+  assert.equal(isAnonymousSharedLinkProjection({ ...valid, tier: 'co-own' }), false)
+  assert.equal(isAnonymousSharedLinkProjection({ ...valid, subject: { kind: 'unknown', id: 'x' } }), false)
+  assert.equal(isAnonymousSharedLinkProjection({ ...valid, excerpts: [123] }), false)
 })
