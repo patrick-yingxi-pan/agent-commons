@@ -5,19 +5,19 @@ import { ROOT, read, stripComments } from '../../tests/helpers/source.ts'
 
 const source = (name: string) => stripComments(read(join(ROOT, 'src/components', name)))
 
-test('composer Send button uses balanced h-9 proportion and chip remove targets clear WCAG 2.5.8 24px on touch', () => {
+test('composer Send button preserves 44px touch target below lg and balances desktop 1-line drafts at lg:h-9', () => {
   const composer = source('Composer.tsx')
 
   const checkSend = (src: string) => {
     const sendStart = src.indexOf('aria-label="Send message"')
     assert.ok(sendStart > 0)
     const sendButton = src.slice(sendStart, src.indexOf('</button>', sendStart))
-    assert.match(sendButton, /\bh-9\b[\s\S]*\bmin-w-9\b/, 'Send button balances 1-line drafts at 36px')
-    assert.doesNotMatch(sendButton, /\bh-11\b/, 'oversized 44px Send button stays retired')
+    assert.match(sendButton, /\bh-11\b[\s\S]*\bmin-w-11\b/, 'Send button holds 44×44px touch target on mobile/tablet')
+    assert.match(sendButton, /\blg:h-9\b[\s\S]*\blg:min-w-9\b/, 'Send button proportions to 36px on desktop')
   }
   checkSend(composer)
   assert.throws(
-    () => checkSend(composer.replace('h-9 min-w-9', 'h-11')),
+    () => checkSend(composer.replace('lg:h-9 lg:min-w-9', '')),
     assert.AssertionError,
   )
 

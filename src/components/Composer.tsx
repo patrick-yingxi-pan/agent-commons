@@ -462,7 +462,7 @@ export function Composer({
               title="Send message (Enter)"
               disabled={!canSend}
               onClick={submit}
-              className={`${SOLID_BUTTON_CLASS} inline-flex h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 self-end px-3 text-[13px] disabled:cursor-not-allowed disabled:bg-panel-2 disabled:text-ink-faint`}
+              className={`${SOLID_BUTTON_CLASS} inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 self-end px-3 text-[13px] disabled:cursor-not-allowed disabled:bg-panel-2 disabled:text-ink-faint lg:h-9 lg:min-w-9`}
             >
               <SendHorizontal size={15} aria-hidden />
               Send

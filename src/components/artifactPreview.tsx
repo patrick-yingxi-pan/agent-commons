@@ -171,15 +171,17 @@ export function sanitizeInlineHref(raw: string): { href: string; external: boole
   return null
 }
 
+const BACKTICK = '\u0060'
+
 function findClosingStars(text: string, contentStart: number, stars: 1 | 2 | 3): number {
   const delim = '*'.repeat(stars)
   let i = contentStart
   while (i < text.length) {
     if (text[i] === '\n') return -1
-    if (text[i] === '`') {
+    if (text[i] === BACKTICK) {
       let ticks = 1
-      while (text[i + ticks] === '`') ticks += 1
-      const closeTick = text.indexOf('`'.repeat(ticks), i + ticks)
+      while (text[i + ticks] === BACKTICK) ticks += 1
+      const closeTick = text.indexOf(BACKTICK.repeat(ticks), i + ticks)
       if (closeTick !== -1) {
         i = closeTick + ticks
         continue
@@ -218,8 +220,8 @@ function scanInlineMarkdownLink(
   while (i < text.length) {
     const c = text[i]
     if (c === '\n' || c === '\r' || c === '[') return null
-    if (c === '`') {
-      const closeTick = text.indexOf('`', i + 1)
+    if (c === BACKTICK) {
+      const closeTick = text.indexOf(BACKTICK, i + 1)
       if (closeTick === -1) return null
       const nl = text.indexOf('\n', i + 1)
       if (nl !== -1 && nl < closeTick) return null
@@ -269,23 +271,23 @@ function parseInlineNodes(text: string, allowLinks: boolean, keyPrefix = ''): Re
     }
   }
   const children = (inner: string, nestedLinks: boolean, prefix: string): ReactNode => {
-    if (!/[`*[]/u.test(inner)) return inner
+    if (!/[\u0060*[]/u.test(inner)) return inner
     const parsed = parseInlineNodes(inner, nestedLinks, prefix)
     return parsed.length === 1 ? parsed[0] : parsed
   }
   while (index < text.length) {
     const ch = text[index]
-    if (ch === '`') {
+    if (ch === BACKTICK) {
       let ticks = 1
-      while (text[index + ticks] === '`') ticks += 1
-      const fence = '`'.repeat(ticks)
+      while (text[index + ticks] === BACKTICK) ticks += 1
+      const fence = BACKTICK.repeat(ticks)
       let searchFrom = index + ticks
       let matched = false
       while (searchFrom < text.length) {
         const close = text.indexOf(fence, searchFrom)
         if (close === -1) break
         let endTicks = close
-        while (text[endTicks] === '`') endTicks += 1
+        while (text[endTicks] === BACKTICK) endTicks += 1
         if (endTicks - close === ticks) {
           const rawCode = text.slice(index + ticks, close)
           const code = ticks > 1 && rawCode.startsWith(' ') && rawCode.endsWith(' ') && rawCode.trim().length > 0
@@ -386,7 +388,7 @@ function parseInlineNodes(text: string, allowLinks: boolean, keyPrefix = ''): Re
 /** XSS-safe inline Markdown renderer for document prose, list items, callouts,
  *  headings, captions, and excerpts (`code`, **bold**, *italic*, and safe links). */
 export function renderInlineMarkdown(text: string): ReactNode {
-  if (!/[`*[]/u.test(text)) return text
+  if (!/[\u0060*[]/u.test(text)) return text
   const nodes = parseInlineNodes(text, true)
   return nodes.length === 1 ? nodes[0] : nodes
 }

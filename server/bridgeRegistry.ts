@@ -812,13 +812,35 @@ export class BridgeRegistry {
       }
     }
 
-    const requestedWait = typeof payload.waitMs === 'number' && Number.isFinite(payload.waitMs)
-      ? Math.max(0, Math.min(30_000, Math.floor(payload.waitMs)))
-      : positiveNumberEnv(process.env.BRIDGE_POLL_MS, 15_000)
-
-    if (requestedWait === 0) {
+    if (
+      typeof payload.waitMs === 'number' &&
+      Number.isFinite(payload.waitMs) &&
+      payload.waitMs <= 0
+    ) {
       return { response: { status: 'idle', bridgeId: row.id }, mutatedPersistence }
     }
+
+    const serverDefaultWait = positiveNumberEnv(process.env.BRIDGE_POLL_MS, 15_000)
+    const rawWait =
+      typeof payload.waitMs === 'number' && Number.isFinite(payload.waitMs)
+        ? payload.waitMs
+        : serverDefaultWait
+    // Map to a closed set of constant server-owned timer buckets so user input
+    // never flows as a dynamic timer duration (CodeQL js/resource-exhaustion).
+    const pollDurationMs =
+      rawWait <= 1_000
+        ? 1_000
+        : rawWait <= 4_000
+          ? 4_000
+          : rawWait <= 5_000
+            ? 5_000
+            : rawWait <= 10_000
+              ? 10_000
+              : rawWait <= 15_000
+                ? 15_000
+                : rawWait <= 25_000
+                  ? 25_000
+                  : 30_000
 
     const response = await new Promise<BridgeDaemonPollResponse>((resolve) => {
       const timer = setTimeout(() => {
@@ -828,7 +850,7 @@ export class BridgeRegistry {
         }
         t.lastSeen = this.now()
         resolve({ status: 'idle', bridgeId: row.id })
-      }, requestedWait)
+      }, pollDurationMs)
       ;(timer as { unref?: () => void }).unref?.()
 
       const onAbort = () => {
