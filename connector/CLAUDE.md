@@ -1,10 +1,13 @@
 <!-- context-schema: v1 -->
-# connector/ — session-relay connector index
+# connector/ — session-relay & bridge daemon connectors index
 
 ## Scope
 
-The self-contained connector distributed by the product. The always-on map is
-[`AGENTS.md`](../AGENTS.md).
+The self-contained edge connectors distributed by the product:
+[`relay-connector.ts`](relay-connector.ts) (`GET /api/v1/connector`, delegated-cognition
+session relay) and [`bridge-connector.ts`](bridge-connector.ts)
+(`GET /api/v1/bridge-connector`, Layer-1 paired Bridge outbound rendezvous daemon).
+The always-on map is [`AGENTS.md`](../AGENTS.md).
 
 ## Read path
 
@@ -16,7 +19,7 @@ then the connector source and the relevant relay route/store context.
 <!-- context-rules:start -->
 | ID | Category | Rule | Implementation | Locks | Relations |
 |---|---|---|---|---|---|
-| CONNECTOR-A1 | architecture | The served connector and checked-in source are one self-contained Node program. | [`relay-connector.ts`](relay-connector.ts) · [`server/routes/index.ts`](../server/routes/index.ts) | [`server/routes/connector-serve.test.ts`](../server/routes/connector-serve.test.ts) | refines ROOT-A2 |
+| CONNECTOR-A1 | architecture | Each served connector (`relay-connector.ts` and `bridge-connector.ts`) and its checked-in source are one self-contained Node program. | [`relay-connector.ts`](relay-connector.ts) · [`bridge-connector.ts`](bridge-connector.ts) · [`server/routes/index.ts`](../server/routes/index.ts) | [`server/routes/connector-serve.test.ts`](../server/routes/connector-serve.test.ts) · [`server/routes/bridge-connector.test.ts`](../server/routes/bridge-connector.test.ts) | refines ROOT-A2 |
 | CONNECTOR-D1 | data-access | Relay onboarding, serving, freshness, and delegation use the authenticated mailbox protocol. | [`relay-connector.ts`](relay-connector.ts) · [`server/relay.ts`](../server/relay.ts) | [`server/relay.test.ts`](../server/relay.test.ts) · [`server/routes/relay-connector.test.ts`](../server/routes/relay-connector.test.ts) | refines ROOT-D2 |
 | CONNECTOR-V1 | verification | Primer claims are derived from source and update with behavior. | [`relay-connector.ts`](relay-connector.ts) · [`docs/session-relay-primer.md`](../docs/session-relay-primer.md) | [`tests/relay-primer.test.ts`](../tests/relay-primer.test.ts) | refines ROOT-V1 |
 | CONNECTOR-O1 | operations | Served bytes run on Node 18+ with only `node:` imports. | [`relay-connector.ts`](relay-connector.ts) · [`bridge-connector.ts`](bridge-connector.ts) | [`server/routes/connector-serve.test.ts`](../server/routes/connector-serve.test.ts) · [`server/routes/bridge-connector.test.ts`](../server/routes/bridge-connector.test.ts) | requires CONNECTOR-A1 |

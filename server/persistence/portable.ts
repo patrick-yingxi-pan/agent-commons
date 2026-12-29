@@ -25,6 +25,7 @@ import { prepareCommissionRestoreState } from './commissionRestore.ts'
 import { prepareRoutineRestoreState } from './routineRestore.ts'
 import { prepareAgentRequestRestoreState } from './agentRequestRestore.ts'
 import { prepareTaskPartnerRestoreState } from './taskPartnerRestore.ts'
+import { prepareBridgeRestoreState } from '../bridgePersistence.ts'
 
 function artifactHistoryReferencesAreCanonical(state: PersistedState): boolean {
   if (!state.artifactHistory?.length && !state.artifactHistoryRestoreReceipts?.length) return true
@@ -151,6 +152,7 @@ export function restoreBackendState(
   checked = prepareCommissionRestoreState(checked)
   checked = prepareRoutineRestoreState(checked)
   checked = prepareAgentRequestRestoreState(checked)
+  checked = prepareBridgeRestoreState(checked)
   checked = migrateState(checked)
   if (!hasCorePersistedShape(checked) || !artifactHistoryReferencesAreCanonical(checked)) {
     throw new Error('refusing to restore an invalid safety-transformed snapshot')
