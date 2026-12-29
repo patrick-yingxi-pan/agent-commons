@@ -13,10 +13,10 @@ import {
   productionApplicationRequest,
 } from '../lib/partnerOnboarding'
 import { parsePartnerKey } from '../lib/partnerSigningKey'
-import { PAGE_ACTION_BUTTON_CLASS, SECONDARY_BUTTON_CLASS } from '../lib/button'
+import { PAGE_ACTION_BUTTON_CLASS } from '../lib/button'
 import { GuideSteps } from './GuideSteps'
 import { PartnerMilestoneHandoffRail } from './ResourceVisuals'
-import { CopyPartnerValue, PartnerField, PartnerGroup, PartnerNotice, roleNames } from './PartnerFields'
+import { CopyPartnerValue, PartnerField, PartnerGroup, PartnerNotice, QUIET_BUTTON_CLASS, roleNames } from './PartnerFields'
 
 const when = (iso: string) => new Date(iso).toLocaleString()
 
@@ -71,7 +71,7 @@ export function ApplyForProduction({
       <p className="text-[13px]">{step.message}</p>
       {opened && (
         <button
-          className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+          className={QUIET_BUTTON_CLASS}
           onClick={() => onOpen('production/' + opened)}
         >
           Open production application

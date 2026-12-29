@@ -5,10 +5,11 @@ import { openAuthScreen } from '../controller/useAuthScreen'
 import { useId, type InputHTMLAttributes, type ReactNode } from 'react'
 import { FORM_INPUT_CLASS } from '../lib/formInput'
 import { SECONDARY_BUTTON_CLASS } from '../lib/button'
-import { SECTION_BODY_CLASS } from '../lib/foldHeader'
 import { LEDGER_RULE_CLASS } from '../lib/ledger'
 import type { PartnerApplication, PartnerCapability, PartnerCatalog } from '../../contract/taskPartners'
 import type { QueryState } from '../api/cache'
+
+export const QUIET_BUTTON_CLASS = `inline-flex min-h-8 items-center justify-center ${SECONDARY_BUTTON_CLASS} px-3 py-1 text-[13px]`
 
 export const roleNames: Record<PartnerCapability, string> = {
   'model-provider': 'Model provider',
@@ -95,7 +96,7 @@ export function PartnerNotice({
       {action.signInRequired && (
         <button
           type="button"
-          className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+          className={QUIET_BUTTON_CLASS}
           onClick={() => openAuthScreen({ kind: 'signin' })}
         >
           Sign in again
@@ -121,13 +122,13 @@ export function PartnerQueryStatus({
         <div className="flex flex-wrap gap-2">
           {(query.error as { status?: number })?.status === 401 && (
             <button
-              className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+              className={QUIET_BUTTON_CLASS}
               onClick={() => openAuthScreen({ kind: 'signin' })}
             >
               Sign in
             </button>
           )}
-          <button className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`} onClick={retry}>
+          <button className={QUIET_BUTTON_CLASS} onClick={retry}>
             Try again
           </button>
         </div>
@@ -148,7 +149,7 @@ export function PartnerGroup({ title, children }: { title: string; children: Rea
       <h2 className={`mb-3 pb-2 text-[12px] font-semibold uppercase tracking-wide text-ink-soft ${LEDGER_RULE_CLASS}`}>
         {title}
       </h2>
-      <div className={`${SECTION_BODY_CLASS} space-y-3`}>{children}</div>
+      <div className="space-y-3">{children}</div>
     </section>
   )
 }
@@ -179,7 +180,7 @@ export function PartnerPagination({
     <nav aria-label="Results pages" className="flex gap-2">
       {cursors.length > 0 && (
         <button
-          className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+          className={QUIET_BUTTON_CLASS}
           onClick={() => set(cursors.slice(0, -1))}
         >
           Previous page
@@ -187,7 +188,7 @@ export function PartnerPagination({
       )}
       {next && (
         <button
-          className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+          className={QUIET_BUTTON_CLASS}
           onClick={() => set([...cursors, next])}
         >
           Next page

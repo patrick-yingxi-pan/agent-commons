@@ -29,6 +29,27 @@ function inputSchema(value: Schema, schemas: Record<string, Schema>): Schema {
   }
   return result
 }
+const supplementaryContracts: Record<string, ToolContract> = {
+  'POST /task-partners/:environment/applications/:applicationId/domain-challenges/:challengeId/verify': {
+    summary: 'Verify a domain challenge against live DNS TXT records.',
+    body: { type: 'object', additionalProperties: false, properties: {} },
+    bodyRequired: false,
+  },
+  'POST /projects/:id/work/:workId/return': {
+    summary: 'Request return of an external reward whose winner did not claim it before hold expiry.',
+    body: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['termsVersion', 'termsDigest'],
+      properties: {
+        termsVersion: { type: 'integer', minimum: 1 },
+        termsDigest: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+      },
+    },
+    bodyRequired: true,
+  },
+}
+
 export function partnerToolContract(method: string, pattern: string): ToolContract | undefined {
   if (!pattern.startsWith('/task-partners/') && pattern !== '/projects/:id/task-drafts' && !pattern.startsWith('/projects/:id/work/:workId/')) return
   const key = method + ' ' + pattern
@@ -37,7 +58,12 @@ export function partnerToolContract(method: string, pattern: string): ToolContra
   protocol ??= JSON.parse(readFileSync(fileURLToPath(new URL('../../docs/design/task-partner-api.openapi.json', import.meta.url)), 'utf8')) as Protocol
   const path = pattern.replace('/task-partners/:environment/', '/').replace(/:([A-Za-z][A-Za-z0-9]*)/g, '{$1}')
   const op = protocol.paths[path]?.[method.toLowerCase()]
-  if (!op) throw new Error('Missing OpenAPI definition for ' + key)
+  if (!op) {
+    const fallback = supplementaryContracts[key]
+    if (!fallback) throw new Error('Missing OpenAPI definition for ' + key)
+    contracts.set(key, fallback)
+    return fallback
+  }
   const schema = op.requestBody?.content['application/json']?.schema
   const contract = { summary: op.summary, ...(schema && { body: inputSchema(schema, protocol.components.schemas), bodyRequired: op.requestBody?.required === true }) }
   contracts.set(key, contract)

@@ -22,6 +22,7 @@ import {
   savePartnerTask,
   startTaskHandoff,
 } from '../api/commands'
+import { returnExpiredPartnerTaskReward } from '../api/partnerActions'
 import { usePartnerAction } from '../controller/usePartnerAction'
 import { useRelations } from '../controller/useRelations'
 import { AtomicResourcePage, ResourcePageHeader } from './ResourcePage'
@@ -32,9 +33,11 @@ import {
   PartnerGroup,
   PartnerNotice,
   PartnerQueryStatus,
+  QUIET_BUTTON_CLASS,
 } from './PartnerFields'
 import TaskTermsEditor from './TaskTermsEditor'
-import { SECONDARY_BUTTON_CLASS, PAGE_ACTION_BUTTON_CLASS } from '../lib/button'
+import { PAGE_ACTION_BUTTON_CLASS } from '../lib/button'
+import { LEDGER_RULE_CLASS } from '../lib/ledger'
 import { FORM_INPUT_CLASS } from '../lib/formInput'
 import { apiNavigationHref } from '../api/client'
 import {
@@ -73,7 +76,7 @@ export function TaskWorkList({ projectId }: { projectId: string }) {
         <h3 className="font-medium">Your task drafts</h3>
         {!editing && (
           <button
-            className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+            className={QUIET_BUTTON_CLASS}
             onClick={() => setEditing(true)}
           >
             Create task offer
@@ -312,7 +315,7 @@ function AccountHandoff({
                 />
               )}
               <button
-                className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+                className={QUIET_BUTTON_CLASS}
                 disabled={
                   action.pending ||
                   !cacheKey ||
@@ -389,7 +392,7 @@ function AccountHandoff({
               )}
               {['started', 'exchanged', 'attested'].includes(current.state) && (
                 <button
-                  className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+                  className={QUIET_BUTTON_CLASS}
                   disabled={action.pending}
                   onClick={() => decide('decline')}
                 >
@@ -398,7 +401,7 @@ function AccountHandoff({
               )}
               {current.state === 'confirmed' && (
                 <button
-                  className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+                  className={QUIET_BUTTON_CLASS}
                   disabled={action.pending}
                   onClick={() => decide('withdraw')}
                 >
@@ -406,7 +409,7 @@ function AccountHandoff({
                 </button>
               )}
               {['expired', 'declined', 'withdrawn'].includes(current.state) && (
-                <button className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`} onClick={reset}>
+                <button className={QUIET_BUTTON_CLASS} onClick={reset}>
                   Start a new authorization
                 </button>
               )}
@@ -414,7 +417,7 @@ function AccountHandoff({
                 <>
                   <p className="text-[13px]">The run was dispatched. Its result appears under Submissions.</p>
                   {canAuthorizeAnotherRun(task) && (
-                    <button className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`} onClick={reset}>
+                    <button className={QUIET_BUTTON_CLASS} onClick={reset}>
                       Authorize another run
                     </button>
                   )}
@@ -426,7 +429,7 @@ function AccountHandoff({
             <p role="alert">Task terms have changed. Review the current terms before authorizing work.</p>
           )}
           <button
-            className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+            className={QUIET_BUTTON_CLASS}
             onClick={() => refreshHandoffStatus(handoffId)}
           >
             Refresh authorization
@@ -450,7 +453,7 @@ function SiteFunding({ task }: { task: PartnerTaskView }) {
         </p>
       )}
       <button
-        className={PAGE_ACTION_BUTTON_CLASS}
+        className={QUIET_BUTTON_CLASS}
         disabled={!balance.data || action.pending || BigInt(balance.data.available) < BigInt(asset.quantity)}
         onClick={() =>
           void action.run(
@@ -477,6 +480,7 @@ export function TaskWorkDetail({
   embedded?: boolean
 }) {
   const navigation = useRelations()
+  const me = useMe().data
   const read = usePartnerTask(projectId, workId)
   const task = read.data
   const [editing, setEditing] = useState(false)
@@ -531,6 +535,11 @@ export function TaskWorkDetail({
     )
   const canSubmit = canSubmitWork(task)
   const siteHeld = terms.reward?.partnerId === 'agent-commons'
+  const holdExpired = !!terms.reward && Date.parse(terms.reward.holdUntil) <= Date.now()
+  const unclaimedExpiredAward = !!task.winnerId && task.funding === 'held' && !siteHeld && holdExpired
+  const canReturnExpiredAward =
+    unclaimedExpiredAward &&
+    (task.requester || !!me?.instanceAdmin || task.submissions.some((s) => s.mine && s.submissionId === task.winnerId))
   return (
     <Frame>
       {!embedded && (
@@ -543,7 +552,7 @@ export function TaskWorkDetail({
               </span>
             }
           />
-          <div className="mb-4 rounded-xl border border-line bg-surface px-4 py-3 text-[13px] leading-relaxed text-ink">
+          <div className={`mb-4 pb-3 text-[13px] leading-relaxed text-ink ${LEDGER_RULE_CLASS}`}>
             <p className="whitespace-pre-wrap break-words">{terms.description}</p>
           </div>
         </>
@@ -624,7 +633,7 @@ export function TaskWorkDetail({
       </PartnerGroup>
       {task.previousOffer && (
         <button
-          className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+          className={QUIET_BUTTON_CLASS}
           onClick={() => navigation.navigate('projects', task.projectId, task.previousOffer!.taskId)}
         >
           View previous offer · version {task.previousOffer.termsVersion}
@@ -653,7 +662,7 @@ export function TaskWorkDetail({
             </>
           ) : (
             <button
-              className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+              className={QUIET_BUTTON_CLASS}
               onClick={() => setEditing(true)}
             >
               Create revised offer
@@ -678,7 +687,7 @@ export function TaskWorkDetail({
             />
           ) : (
             <button
-              className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+              className={QUIET_BUTTON_CLASS}
               disabled={task.funding !== 'volunteer' && task.funding !== 'awaiting'}
               onClick={() => setEditing(true)}
             >
@@ -726,7 +735,7 @@ export function TaskWorkDetail({
       )}
       {canClaim(task) && (
         <button
-          className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+          className={QUIET_BUTTON_CLASS}
           disabled={action.pending}
           onClick={() => cmd('claim')}
         >
@@ -759,8 +768,31 @@ export function TaskWorkDetail({
       {canSubmit && terms.provenance && (
         <AccountHandoff task={task} id={terms.provenance.partnerId} purpose="run" />
       )}
-      {terms.reward && canReceiveReward(task) && (
+      {terms.reward && canReceiveReward(task) && !holdExpired && (
         <AccountHandoff task={task} id={terms.reward.partnerId} purpose="receive" />
+      )}
+      {unclaimedExpiredAward && (
+        <PartnerGroup title="Expired reward hold">
+          <p className="text-[13px]">
+            The reward hold expired on {new Date(terms.reward!.holdUntil).toLocaleString()} before a payout account was
+            confirmed. The unreleased reservation returns to the requester.
+          </p>
+          {canReturnExpiredAward && (
+            <button
+              className={QUIET_BUTTON_CLASS}
+              disabled={action.pending}
+              onClick={() =>
+                void action.run(
+                  ['return-expired', task.taskId, task.termsDigest],
+                  (k) => returnExpiredPartnerTaskReward(task, k),
+                  () => action.setNotice('Return requested from the reward custodian.'),
+                )
+              }
+            >
+              Return expired reward
+            </button>
+          )}
+        </PartnerGroup>
       )}
       <PartnerGroup title="Submissions">
         {task.submissions.length === 0 ? (
@@ -775,7 +807,7 @@ export function TaskWorkDetail({
                 <p className="whitespace-pre-wrap break-words">{s.text}</p>
                 {s.digest && (
                   <button
-                    className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+                    className={QUIET_BUTTON_CLASS}
                     disabled={action.pending}
                     onClick={() =>
                       void action.run(
@@ -804,12 +836,12 @@ export function TaskWorkDetail({
         )}
       </PartnerGroup>
       <div className="flex flex-wrap gap-2">
-        <button className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`} onClick={refresh}>
+        <button className={QUIET_BUTTON_CLASS} onClick={refresh}>
           Refresh task
         </button>
         {task.requester && ['draft', 'published'].includes(task.status) && (
           <button
-            className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+            className={QUIET_BUTTON_CLASS}
             onClick={() => setCancel(!cancel)}
           >
             Cancel task
@@ -820,7 +852,7 @@ export function TaskWorkDetail({
         <div className="space-y-1">
           <p>Close this task and request the return of any eligible held reward?</p>
           <button
-            className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+            className={QUIET_BUTTON_CLASS}
             disabled={action.pending}
             onClick={() => cmd('cancel')}
           >
@@ -872,7 +904,7 @@ function FundingStatusLine({ task, liveHolder }: { task: PartnerTaskView; liveHo
       )}
       {summary.awaitingHolder && (
         <button
-          className={`${SECONDARY_BUTTON_CLASS} mt-1 min-h-8 px-3 py-1 text-[13px]`}
+          className={`${QUIET_BUTTON_CLASS} mt-1`}
           onClick={() => refreshPartnerTask(task.projectId, task.taskId)}
         >
           Check status

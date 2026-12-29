@@ -26,7 +26,15 @@ test('an authenticated person can draft via MCP, replay through HTTP and publish
   const headers = await login()
   const path = '/projects/p-insights/task-drafts', pattern = '/projects/:id/task-drafts'
   const key = randomUUID(), body = { description: 'Review the volunteer guide.' }
-  assert.equal((await call('POST', path, body, { 'idempotency-key': key })).status, 401)
+  const prevGate = process.env.AUTH_GATE
+  process.env.AUTH_GATE = 'require'
+  try {
+    assert.equal((await call('POST', path, body, { 'idempotency-key': key })).status, 401)
+    assert.equal((await call('POST', path, body, { 'idempotency-key': key, 'x-user-id':'user-ada', 'x-tenant-id':'tenant-acme' })).status, 401)
+  } finally {
+    if (prevGate === undefined) delete process.env.AUTH_GATE
+    else process.env.AUTH_GATE = prevGate
+  }
   assert.equal((await call('POST', path, body, { 'idempotency-key': key, 'x-user-id':'user-ada', 'x-tenant-id':'tenant-acme' })).status, 401)
   const created = await mcp('POST', pattern, { id: 'p-insights', body, idempotencyKey: key }, headers)
   assert.equal(created.status, 201, JSON.stringify(created.body))
@@ -127,8 +135,15 @@ test('a signed-in organization can resume onboarding via MCP while private appli
   assert.equal(privateRead.status,200)
   assert.equal(privateRead.body.applicationId, applicationId)
   assert.equal(privateRead.body.viewer.canManage,true)
-  const unsignedRead=await call('GET','/task-partners/sandbox/applications/'+applicationId)
-  assert.equal(unsignedRead.status,401)
+  const prevGate = process.env.AUTH_GATE
+  process.env.AUTH_GATE = 'require'
+  try {
+    const unsignedRead=await call('GET','/task-partners/sandbox/applications/'+applicationId)
+    assert.equal(unsignedRead.status,401)
+  } finally {
+    if (prevGate === undefined) delete process.env.AUTH_GATE
+    else process.env.AUTH_GATE = prevGate
+  }
   const commands = await call('GET','/task-partners/sandbox/commands',undefined,headers)
   assert.ok([401,403].includes(commands.status))
   const decision = await call('POST','/task-partners/production/applications/'+applicationId+'/decisions',{action:'approve'},
@@ -205,4 +220,87 @@ test('an independent site operator can revoke a partner signing key over HTTP bu
   )
   assert.equal(revoked.status, 200, JSON.stringify(revoked.json))
   assert.equal(revoked.json.keys.find((k: { kid: string }) => k.kid === 'cedar-k1')?.state, 'revoked')
+})
+
+test('credential-less local desktop mode (authGate: false) admits default local principal while refusing header spoofing', async t => {
+  const prevGate = process.env.AUTH_GATE
+  const prevOrigin = process.env.TASK_PARTNER_SANDBOX_ORIGIN
+  delete process.env.AUTH_GATE
+  process.env.TASK_PARTNER_SANDBOX_ORIGIN = 'https://sandbox.commons.example'
+  t.after(() => {
+    if (prevGate === undefined) delete process.env.AUTH_GATE
+    else process.env.AUTH_GATE = prevGate
+    if (prevOrigin === undefined) delete process.env.TASK_PARTNER_SANDBOX_ORIGIN
+    else process.env.TASK_PARTNER_SANDBOX_ORIGIN = prevOrigin
+  })
+
+  assert.equal(store.capabilities().features.authGate, false)
+  const balance = await call('GET', '/task-partners/balance')
+  assert.equal(balance.status, 200)
+
+  const draft = await call(
+    'POST',
+    '/projects/p-insights/task-drafts',
+    { description: 'Local desktop task draft ' + randomUUID() },
+    { 'idempotency-key': randomUUID() },
+  )
+  assert.equal(draft.status, 201, JSON.stringify(draft.json))
+
+  // Impersonation headers remain rejected even when authGate is off.
+  const spoofed = await call(
+    'POST',
+    '/projects/p-insights/task-drafts',
+    { description: 'Header spoof attempt' },
+    { 'idempotency-key': randomUUID(), 'x-user-id': 'user-ada', 'x-tenant-id': 'tenant-acme' },
+  )
+  assert.equal(spoofed.status, 401)
+
+  const { kty, crv, x } = generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' })
+  const app = await call(
+    'POST',
+    '/task-partners/sandbox/applications',
+    {
+      displayName: 'Local Desktop Partner',
+      organization: 'Desktop Org',
+      organizationUrl: 'https://desktop-partner.example.com',
+      handoffUrl: 'https://desktop-partner.example.com/authorize',
+      contact: 'ops@desktop-partner.example.com',
+      recoveryContact: 'recover@desktop-partner.example.com',
+      capabilities: ['custodian'],
+      catalog: { models: [], rules: [], assets: [{ assetId: 'credit-voucher', unit: 'each' }] },
+      publicKey: { kid: 'desktop-k1', kty, crv, x },
+    },
+    { 'idempotency-key': randomUUID() },
+  )
+  assert.equal(app.status, 201, JSON.stringify(app.json))
+
+  const challenge = await call(
+    'POST',
+    '/task-partners/sandbox/applications/' + app.json.applicationId + '/domain-challenges',
+    { purpose: 'website', expectedRevision: app.json.revision },
+    { 'idempotency-key': randomUUID() },
+  )
+  assert.equal(challenge.status, 201, JSON.stringify(challenge.json))
+
+  const readBefore = await call(
+    'GET',
+    '/task-partners/sandbox/applications/' + app.json.applicationId + '/domain-challenges/' + challenge.json.challengeId,
+  )
+  assert.equal(readBefore.status, 200)
+  assert.equal(readBefore.json.state, 'pending')
+
+  const missingKey = await call(
+    'POST',
+    '/task-partners/sandbox/applications/' + app.json.applicationId + '/domain-challenges/' + challenge.json.challengeId + '/verify',
+    {},
+  )
+  assert.equal(missingKey.status, 400)
+
+  const badBody = await call(
+    'POST',
+    '/task-partners/sandbox/applications/' + app.json.applicationId + '/domain-challenges/' + challenge.json.challengeId + '/verify',
+    { unexpected: true },
+    { 'idempotency-key': randomUUID() },
+  )
+  assert.equal(badBody.status, 400)
 })
