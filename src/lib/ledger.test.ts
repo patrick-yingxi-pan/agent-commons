@@ -38,6 +38,7 @@ test('the ledger recipe is flat AND frameless — dividers only, no box, no rest
   // box has to exist and has to be a single edge — a rule with four sides is the
   // box coming back under a new name.
   assert.match(LEDGER_RULE_CLASS, /border-b/, 'the boundary is one stroke')
+  assert.match(LEDGER_RULE_CLASS, /\bborder-line(?!\/)/, 'the section boundary holds full border-line strength, never weaker than divide-line/80 row dividers')
   assert.doesNotMatch(LEDGER_RULE_CLASS, /rounded-|shadow|border-[tlr]/, 'and only one')
   // The sub-list head lost its panel FILL with the box: a filled band inside a
   // container is a header, and the same band with no container is a grey stripe

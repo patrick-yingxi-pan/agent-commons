@@ -85,23 +85,31 @@ awkward to assert is usually a rule whose logic wants to move.
   card, a COLLECTION renders as **hairline-divided rows with no inner item
   frame** (`ResourcePageSynopsisRow` + `LEDGER_LIST_CLASS = 'divide-y
   divide-line/80'`), preventing box-in-box chrome. Under the default
-  `data-theme-finish="atelier"` optical finish, section rules (`[data-theme-rule]`)
-  render a 28px accent keyline transitioning seamlessly into a 1px architectural
-  hairline, mirrored by the 28px × 2px editorial accent bar on page headers,
-  empty states, and auth/bootstrap screens. Balanced architectural radius scale:
+  `data-theme-finish="atelier"` optical finish, the lead open primary section
+  rule (`[data-theme-rule]`) renders a 28px accent keyline transitioning
+  seamlessly into a 1px architectural hairline — mirrored by the 28px × 2px
+  editorial accent bar on page headers, empty states, and auth/bootstrap screens
+  — while subsequent section boundaries, folded stubs, list partitions, and
+  nested sub-ledgers hold calm full-strength `border-line` architectural stone
+  seams (stronger than interior `divide-line/80` row dividers). Balanced
+  architectural radius scale:
   CONTROLS 6px (`rounded-md` — buttons via `src/lib/button.ts`, fields via
   `src/lib/formInput.ts`), quiet cards and rail rows 8px (`rounded-lg`),
   section surface slabs, composers, popovers, and dialogs 10px (`rounded-[10px]`).
   ELEVATION means floating: exactly four overlay surfaces cast shadows
   (`lib/popover`, `lib/dialog`, `Tooltip`, `AccountChip`). All of it ratcheted
   by `src/lib/ledger.test.ts` and `src/components/main-column-sections.test.ts`.
-- **Tonal default rail + Bindery duet chromatic anchors** (2026-12-26 redesign).
-  Classic presets default to `rail: 'tonal'`, deriving a dedicated Plane-0
-  `--color-sidebar` hex step (cooler/deeper than `--color-canvas` in both light
-  and dark modes), while `RailSplit` preserves `bg-sidebar` on the single or
-  focused rail view instead of painting `bg-canvas` over it. The Bindery duet
-  pairs crimson-claret VERBS (`--color-accent(-solid)`) with sapphire-Prussian
-  PLACES & RESPONSES (`--color-co(-solid/-tint)`):
+- **Plane-0 rail treatments + Bindery duet chromatic anchors** (2026-12-26 /
+  2026-12-29 Atelier calibration). All four rail treatments (`flush`, `tonal`,
+  `response`, `contrast`) derive Plane-0 `--color-sidebar` grounds strictly
+  deeper in luminance than Plane-2 `--color-surface` in both Light and Dark
+  modes (so active seats and `New session` always read as elevated slabs rather
+  than sunken dark cutouts on response-tinted or high-contrast dark rails),
+  while `SIDEBAR_HOVER` (`hover:bg-panel-2`) holds a calibrated perceptual step
+  off `--color-sidebar`, and `RailSplit` preserves `bg-sidebar` on the single or
+  focused rail view instead of painting `bg-canvas` over it. The duet pairs
+  action VERBS (`--color-accent(-solid)`) with PLACE & RESPONSE cues
+  (`--color-co(-solid/-tint)`):
   - **Primary page creation verbs** (`PageActionButton` / `PAGE_ACTION_BUTTON_CLASS`)
     wear `SOLID_BUTTON_CLASS` (`bg-accent-solid text-on-solid`) so each hub or
     index header has one confident chromatic focal point; paired secondary
@@ -109,9 +117,10 @@ awkward to assert is usually a rule whose logic wants to move.
   - **In-section & form affirmatives** keep `SOFT_BUTTON_CLASS` (`bg-accent-tint
     text-accent-strong`).
   - **Rail create launcher** (`SIDEBAR_CREATE_BUTTON`) sits on Plane-2 `bg-surface`
-    with `border-line-strong` and an accent `+` glyph (`text-accent`).
+    with `border-line-strong/90` and an accent `+` glyph (`text-accent`).
   - **Active rail location** (`SIDEBAR_ACTIVE`) elevates onto Plane-2 `bg-surface`
-    with a hairline ring and a 4px `--color-co` left location bar (`before:bg-co`),
+    with a hairline ring and a 2px `--color-co` left location bar (`before:w-[2px]
+    before:bg-co`),
     while `root` (`13px font-medium`, 32px), `group` (`11px font-semibold
     text-ink-faint`, 28px), and `item`/`view` (`12px`, 28px) differentiate
     hierarchy on one shared `px-2 gap-2` horizontal lead grid (`src/lib/sidebar.ts`).
@@ -278,9 +287,10 @@ enumerates the adopters and locks both the three text steps and the Agents
 detail-field boundary.
 
 A page or hub has one standing action vocabulary (UI-35). `PageActionButton`
-is the complete 32px role for New/Add verbs: the theme's `accent-tint` /
-`accent-strong` soft face, one icon gap, a quiet theme-colored inset edge and a
-stronger edge on keyboard focus. Projects, Artifacts, Contexts, Models,
+is the complete 32px role for New/Add verbs: the theme's `SOLID_BUTTON_CLASS`
+(`bg-accent-solid text-on-solid`) primary face (or `SECONDARY_BUTTON_CLASS`
+when paired beside a primary header verb), one icon gap, and a crisp focus-visible
+ring. Projects, Artifacts, Contexts, Models,
 Routines, Dispatch and Agent hub headers all use it; popover triggers keep the
 same face by passing `aria-haspopup` / `aria-expanded` through the component.
 `PageHeader` gives its identity group a growing 16rem basis and the action

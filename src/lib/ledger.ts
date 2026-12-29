@@ -63,14 +63,14 @@ export const LEDGER_LIST_CLASS = 'divide-y divide-line/80'
  *  the next one, and a page where half the sections drew it would read as
  *  broken rather than as quiet.
  *
- *  **`line-strong`, where the row dividers are `line`.** That ordering is the
- *  point and not a preference: after the boxes came off, a section boundary and
- *  a row separator were the same hairline, so a page of eight sections and
- *  thirty rows read as thirty-eight equal strokes with no hierarchy in them —
- *  quieter than the boxes and less legible, which is half of what was asked for
- *  and the wrong half. One step up is enough to rank them, and `line-strong` is
- *  the step the palette already defines in both modes (#d9cbc7 / #4c4143). */
-export const LEDGER_RULE_CLASS = 'border-b border-line/70'
+ *  **Full `border-line`, where interior row dividers are `divide-line/80`.**
+ *  A section boundary must never read weaker than the row separators inside it:
+ *  holding the section rule at full `--color-line` (e.g. `#e2daca` Champagne
+ *  Light / `#283e5c` Alpine Dark, with the lead open primary section accented
+ *  by the 28px editorial keyline under `[data-theme-finish="atelier"]`) keeps
+ *  section cadence crisper than interior `divide-line/80` list hairlines across
+ *  every optical finish. */
+export const LEDGER_RULE_CLASS = 'border-b border-line'
 
 /** A collection's own header row, where it has one that is not a page section's
  *  (a titled sub-list: "Recent runs", "Workflow", a project group's name).

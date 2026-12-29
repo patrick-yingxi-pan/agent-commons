@@ -222,22 +222,6 @@ export type ThemeSettings = { version: 1; preset: PaletteId; overrides: ThemeOve
 
 export const THEME_RECIPE_VERSION = 1 as const
 
-/** Compact validation specs so boot-time persistence keeps THEME_AXIS_GROUPS
- *  (labels, units, group headers) tree-shakeable into the lazy Customize chunk. */
-const AXIS_SPECS: ReadonlyArray<
-  readonly [NumericThemeAxis, number, number, number] | readonly [ChoiceThemeAxis, readonly string[]]
-> = [
-  ['groundHue', 0, 359, 1],
-  ['groundChroma', 0, 50, 1],
-  ['inkHue', 0, 359, 1],
-  ['actionHue', 0, 359, 1],
-  ['responseHue', 0, 359, 1],
-  ['energy', 18, 100, 1],
-  ['separation', 0, 12, 1],
-  ['rail', ['flush', 'tonal', 'response', 'contrast']],
-  ['tint', 6, 26, 1],
-  ['finish', ['atelier', 'flat', 'duotone', 'halo', 'hairline']],
-]
 export function paletteById(id: PaletteId) {
   return PALETTES.find((palette) => palette.id === id)!
 }
@@ -287,19 +271,18 @@ export function parsePalettePref(raw: string | null): PaletteId {
 }
 
 function normalizeAxis(
-  spec: (typeof AXIS_SPECS)[number],
+  axis: ThemeAxisDefinition,
   raw: unknown,
 ): ThemeRecipe[ThemeAxis] | undefined {
-  if (spec.length === 2) {
-    return typeof raw === 'string' && spec[1].includes(raw)
+  if (axis.kind === 'choice') {
+    return typeof raw === 'string' && axis.options.some((opt) => opt.value === raw)
       ? raw as ThemeRecipe[ThemeAxis]
       : undefined
   }
-  const [, min, max, step] = spec
+  const { min, max, step } = axis
   if (typeof raw !== 'number' || !Number.isFinite(raw)) return undefined
   const clipped = Math.min(max, Math.max(min, raw))
-  const stepped = min + Math.round((clipped - min) / step) * step
-  return stepped as ThemeRecipe[ThemeAxis]
+  return (min + Math.round((clipped - min) / step) * step) as ThemeRecipe[ThemeAxis]
 }
 
 /** Unknown versions/ids fall back; unknown keys are ignored; known values are
@@ -314,15 +297,17 @@ export function parseThemeSettings(raw: string | null, fallbackPreset: PaletteId
     }
     const preset = parsePalettePref(value.preset)
     if (preset !== value.preset) return themeSettingsForPreset(fallbackPreset)
+    const baseRecipe = paletteById(preset).recipe
     const overrides: ThemeOverrides = {}
     const writableOverrides = overrides as Record<string, unknown>
     if (value.overrides && typeof value.overrides === 'object' && !Array.isArray(value.overrides)) {
       const rawOverrides = value.overrides as Record<string, unknown>
-      for (const spec of AXIS_SPECS) {
-        const key = spec[0]
-        const normalized = normalizeAxis(spec, rawOverrides[key])
-        if (normalized === undefined || normalized === paletteById(preset).recipe[key]) continue
-        writableOverrides[key] = normalized
+      for (const group of THEME_AXIS_GROUPS) {
+        for (const axis of group.axes) {
+          const normalized = normalizeAxis(axis, rawOverrides[axis.key])
+          if (normalized === undefined || normalized === baseRecipe[axis.key]) continue
+          writableOverrides[axis.key] = normalized
+        }
       }
     }
     return { version: THEME_RECIPE_VERSION, preset, overrides }
@@ -456,12 +441,45 @@ function alphaBlend(fg: Rgb, bg: Rgb, alpha: number): Rgb {
 
 function readableLightness(hue: number, saturation: number, backgrounds: readonly Rgb[], mode: ResolvedTheme, target: number, start?: number): number {
   let lightness = start ?? (mode === 'light' ? 38 : 70)
-  const direction = mode === 'light' ? -1 : 1
+  const direction = mode === 'light' ? -0.5 : 0.5
   while (
     backgrounds.some((background) => ratio(hslToRgb(hue, saturation, lightness), background) < target) &&
     lightness > 6 && lightness < 95
   ) {
     lightness += direction
+  }
+  return lightness
+}
+
+/** Directional lightness stepper for structural planes and architectural lines:
+ *  guarantees both strict luminance polarity (darker than reference grounds in
+ *  Light mode, lighter in Dark mode) and a minimum perceptual contrast step. */
+function stepSurfaceLightness(
+  hue: number,
+  saturation: number,
+  startLightness: number,
+  referenceGrounds: readonly Rgb[],
+  isLight: boolean,
+  minRatio: number,
+  minLightness: number,
+  maxLightness: number,
+): number {
+  let lightness = clamp(startLightness, minLightness, maxLightness)
+  const step = isLight ? -0.5 : 0.5
+  while (
+    referenceGrounds.some((ground) => {
+      const candidate = hslToRgb(hue, saturation, lightness)
+      const ordered = isLight
+        ? luminance(candidate) < luminance(ground)
+        : luminance(candidate) > luminance(ground)
+      return !ordered || ratio(candidate, ground) < minRatio
+    }) &&
+    lightness > minLightness &&
+    lightness < maxLightness
+  ) {
+    const next = clamp(lightness + step, minLightness, maxLightness)
+    if (next === lightness) break
+    lightness = next
   }
   return lightness
 }
@@ -492,145 +510,182 @@ function warmDarkObsidianWeight(hue: number): number {
 }
 
 export function deriveThemeTokens(recipe: ThemeRecipe, mode: ResolvedTheme): ThemeTokenMap {
+  const { groundHue, groundChroma, inkHue, actionHue, responseHue, energy, separation, rail, tint } = recipe
   const isLight = mode === 'light'
-  const warmObsidian = isLight ? 0 : warmDarkObsidianWeight(recipe.groundHue)
-  // True chromatic presence in both modes — zero dull grey wash:
-  // • Light: high-luminance sunlit champagne silk / snow-white / glacier-ice /
-  //   celadon-ivory over pure `#ffffff` gallery cards, with crisp jet ink.
-  // • Dark: deep royal jewel grounds (midnight sapphire, racing emerald, velvet
-  //   burgundy, nocturnal cobalt) with full saturation preserved across surface
-  //   cards, or true jet obsidian lacquer when the ground hue is warm gold/amber.
-  const rawDarkSat = clamp(recipe.groundChroma * 1.32, 0, 62)
+  const warmObsidian = isLight ? 0 : warmDarkObsidianWeight(groundHue)
+  const warmResponseObsidian = isLight ? 0 : warmDarkObsidianWeight(responseHue)
   const groundSat = isLight
-    ? clamp(recipe.groundChroma * 1.85, 0, 86)
-    : rawDarkSat * (1 - 0.72 * warmObsidian)
+    ? clamp(groundChroma * 1.85, 0, 86)
+    : clamp(groundChroma * 1.32, 0, 62) * (1 - 0.72 * warmObsidian)
   const canvasLightness = isLight
-    ? clamp(99.3 - recipe.groundChroma * 0.036, 97.4, 99.5)
+    ? clamp(99.3 - groundChroma * 0.036, 97.4, 99.5)
     : 5.8 + groundSat * 0.048 - warmObsidian * 0.4
   const surfaceLightness = isLight
     ? 100
-    : canvasLightness + 3.0 + recipe.separation * 0.14
-  const tonalSidebarLightness = isLight
-    ? canvasLightness - 3.6 - recipe.separation * 0.14
-    : Math.max(3.8, canvasLightness - 2.3 - recipe.separation * 0.06)
-  const panelLightness = isLight
-    ? canvasLightness - 1.4 - recipe.separation * 0.24
-    : surfaceLightness + 1.8 + recipe.separation * 0.20
-  const panelTwoLightness = isLight
-    ? panelLightness - 1.7 - recipe.separation * 0.22
-    : Math.min(18.5 - warmObsidian * 3.2, panelLightness + 1.5 + recipe.separation * 0.20)
-  const lineLightness = isLight
-    ? canvasLightness - 8.2 - recipe.separation * 0.42
-    : surfaceLightness + 8.6 + recipe.separation * 0.38
-  const strongLineLightness = isLight ? lineLightness - 7.2 : lineLightness + 7.8
-  const tintSaturation = clamp(recipe.energy * 0.76, 18, 76)
-  const tintLightness = isLight ? 100 - recipe.tint * 0.44 : Math.min(19.5, surfaceLightness + recipe.tint * 0.46)
+    : canvasLightness + 3.6 + separation * 0.16
 
-  const surfaceRgb = hslToRgb(recipe.groundHue, isLight ? 0 : clamp(groundSat * 0.86, 0, 56), surfaceLightness)
-  const canvasRgb = hslToRgb(recipe.groundHue, groundSat, canvasLightness)
-  const tonalSidebarRgb = hslToRgb(recipe.groundHue, clamp(groundSat * 0.96, 0, 82), tonalSidebarLightness)
-  const panelRgb = hslToRgb(recipe.groundHue, clamp(groundSat * 0.88, 0, 74), panelLightness)
-  const panelTwoRgb = hslToRgb(recipe.groundHue, clamp(groundSat * 0.90, 0, 76), panelTwoLightness)
-  const accentTintRgb = hslToRgb(recipe.actionHue, tintSaturation, tintLightness)
-  const warmResponseObsidian = isLight ? 0 : warmDarkObsidianWeight(recipe.responseHue)
-  const userBubbleHue = !isLight && warmResponseObsidian > 0.5 ? recipe.groundHue : recipe.responseHue
-  const userBubbleDarkSat = !isLight && warmResponseObsidian > 0.5
-    ? clamp(groundSat * 0.92, 12, 54)
-    : clamp(tintSaturation * 0.55, 16, 42)
+  // Plane-0 rail lightness across all four treatments (`flush`, `tonal`,
+  // `response`, `contrast`) always sits below Plane-2 `surface` in luminance.
+  const tonalSidebarLightness = isLight
+    ? canvasLightness - 2.6 - separation * 0.11
+    : Math.max(3.4, canvasLightness - 2.2 - separation * 0.06)
+  const contrastSidebarLightness = isLight
+    ? canvasLightness - 4.0 - separation * 0.14
+    : Math.max(2.2, canvasLightness - 3.4 - separation * 0.08)
+
+  const tintSaturation = clamp(energy * 0.76, 18, 76)
+  const tintLightness = isLight ? 100 - tint * 0.44 : Math.min(19.5, surfaceLightness + tint * 0.46)
+
+  const surfaceRgb = hslToRgb(groundHue, isLight ? 0 : clamp(groundSat * 0.86, 0, 56), surfaceLightness)
+  const canvasRgb = hslToRgb(groundHue, groundSat, canvasLightness)
+  const tonalSidebarRgb = hslToRgb(groundHue, clamp(groundSat * 0.96, 0, 82), tonalSidebarLightness)
+  const contrastSidebarRgb = hslToRgb(groundHue, clamp(groundSat * 0.98, 0, 84), contrastSidebarLightness)
+  const responseSidebarSat = isLight
+    ? clamp(tintSaturation * 0.82, 20, 68)
+    : clamp(tintSaturation * 0.82, 22, 62) * (1 - 0.55 * warmResponseObsidian)
+  let responseSidebarLightness = isLight
+    ? canvasLightness - 2.8 - separation * 0.10
+    : clamp(canvasLightness - 0.4 - separation * 0.04, 3.8, surfaceLightness - 3.4)
+  if (isLight) {
+    const maxLightDrop = 1.11 + separation * 0.004
+    while (
+      ratio(surfaceRgb, hslToRgb(responseHue, responseSidebarSat, responseSidebarLightness)) > maxLightDrop &&
+      responseSidebarLightness < 97.2
+    ) {
+      responseSidebarLightness += 0.4
+    }
+  } else {
+    while (
+      luminance(hslToRgb(responseHue, responseSidebarSat, responseSidebarLightness)) >= luminance(surfaceRgb) * 0.62 &&
+      responseSidebarLightness > 3.0
+    ) {
+      responseSidebarLightness -= 0.4
+    }
+  }
+  const responseSidebarRgb = hslToRgb(responseHue, responseSidebarSat, responseSidebarLightness)
+
+  const activeSidebarRgb = rail === 'flush'
+    ? canvasRgb
+    : rail === 'tonal'
+      ? tonalSidebarRgb
+      : rail === 'response'
+        ? responseSidebarRgb
+        : contrastSidebarRgb
+
+  const panelSat = clamp(groundSat * 0.88, 0, 74)
+  const panelTwoSat = isLight ? clamp(groundSat * 0.68, 0, 54) : clamp(groundSat * 0.90, 0, 76)
+  const panelLightness = isLight
+    ? canvasLightness - 1.8 - separation * 0.22
+    : surfaceLightness + 2.0 + separation * 0.20
+  const basePanelTwoLightness = isLight
+    ? Math.min(panelLightness - 2.4 - separation * 0.20, tonalSidebarLightness - 3.0)
+    : Math.min(20.5 - warmObsidian * 2.4, panelLightness + 2.0 + separation * 0.20)
+  const panelTwoLightness = stepSurfaceLightness(
+    groundHue,
+    panelTwoSat,
+    basePanelTwoLightness,
+    [activeSidebarRgb, canvasRgb],
+    isLight,
+    isLight ? 1.072 : 1.15,
+    isLight ? 62 : 11,
+    isLight ? 95 : 24,
+  )
+
+  const panelRgb = hslToRgb(groundHue, panelSat, panelLightness)
+  const panelTwoRgb = hslToRgb(groundHue, panelTwoSat, panelTwoLightness)
+
+  const lineSat = isLight ? clamp(groundSat * 0.38, 6, 30) : clamp(groundSat * 0.65, 8, 52)
+  const strongLineSat = isLight ? clamp(groundSat * 0.32, 6, 26) : clamp(groundSat * 0.72, 10, 56)
+  const lineLightness = stepSurfaceLightness(
+    groundHue,
+    lineSat,
+    isLight ? canvasLightness - 9.5 - separation * 0.38 : surfaceLightness + 10.2 + separation * 0.38,
+    [surfaceRgb, canvasRgb],
+    isLight,
+    isLight ? 1.33 : 1.50,
+    isLight ? 62 : 16,
+    isLight ? 92 : 38,
+  )
+  const strongLineLightness = stepSurfaceLightness(
+    groundHue,
+    strongLineSat,
+    isLight ? lineLightness - 8.0 : lineLightness + 8.6,
+    [surfaceRgb, canvasRgb],
+    isLight,
+    isLight ? 1.74 : 1.86,
+    isLight ? 48 : 22,
+    isLight ? 86 : 50,
+  )
+
+  const accentTintRgb = hslToRgb(actionHue, tintSaturation, tintLightness)
   const responseTintRgb = hslToRgb(
-    recipe.responseHue,
+    responseHue,
     isLight ? tintSaturation : tintSaturation * (1 - 0.45 * warmResponseObsidian),
     tintLightness,
   )
-  const activeSidebarRgb = recipe.rail === 'response' ? responseTintRgb : tonalSidebarRgb
-  const neutralTextBackgrounds = [surfaceRgb, canvasRgb, activeSidebarRgb, panelRgb, panelTwoRgb]
+  const userBubbleHue = !isLight && warmResponseObsidian > 0.5 ? groundHue : responseHue
+  const userBubbleSat = isLight
+    ? clamp(tintSaturation * 0.68, 16, 48)
+    : warmResponseObsidian > 0.5
+      ? clamp(groundSat * 0.92, 12, 54)
+      : clamp(tintSaturation * 0.55, 16, 42)
+  const userBubbleRgb = hslToRgb(
+    userBubbleHue,
+    userBubbleSat,
+    isLight ? clamp(tintLightness + 1.0, 0, 98.5) : clamp(surfaceLightness + 3.4, 0, 20.5),
+  )
+
+  const neutralTextBackgrounds = [surfaceRgb, canvasRgb, activeSidebarRgb, panelRgb, panelTwoRgb, userBubbleRgb]
   const inkSaturation = clamp(8 + groundSat * 0.14, 6, 20)
   const faintInkSaturation = clamp(6 + groundSat * 0.12, 5, 16)
-  // Soft and faint are hierarchy seats, not permission to become unreadable.
-  // Derive both against every neutral surface across all three spatial planes.
-  const inkSoftLightness = readableLightness(
-    recipe.inkHue,
-    inkSaturation,
-    neutralTextBackgrounds,
-    mode,
-    6.1,
-    isLight ? 30 : 76,
-  )
-  const inkFaintLightness = readableLightness(
-    recipe.inkHue,
-    faintInkSaturation,
-    neutralTextBackgrounds,
-    mode,
-    4.62,
-    isLight ? 50 : 58,
-  )
-  // Text seats (`text-accent`, `text-co`) appear on badges and inline copy atop
-  // every neutral plane including `panel-2`, so hold them to full AA (4.5:1).
-  const accentLightness = readableLightness(recipe.actionHue, recipe.energy, neutralTextBackgrounds, mode, 4.62)
-  const responseLightness = readableLightness(recipe.responseHue, recipe.energy, neutralTextBackgrounds, mode, 4.62)
-  const accentRgb = hslToRgb(recipe.actionHue, recipe.energy, accentLightness)
-  const responseRgb = hslToRgb(recipe.responseHue, recipe.energy, responseLightness)
-  // Soft buttons (`bg-accent-tint text-accent-strong hover:bg-accent/20`) composite
-  // 20% accent over the underlying neutral plane on hover, so hold `*-strong` to
-  // AA against every neutral surface, its tint, and those 20% hover blends.
+  const inkSoftLightness = readableLightness(inkHue, inkSaturation, neutralTextBackgrounds, mode, 6.1, isLight ? 30 : 76)
+  const inkFaintLightness = readableLightness(inkHue, faintInkSaturation, neutralTextBackgrounds, mode, 4.65, isLight ? 50 : 58)
+  const accentLightness = readableLightness(actionHue, energy, neutralTextBackgrounds, mode, 4.65)
+  const responseLightness = readableLightness(responseHue, energy, neutralTextBackgrounds, mode, 4.65)
+  const accentRgb = hslToRgb(actionHue, energy, accentLightness)
+  const responseRgb = hslToRgb(responseHue, energy, responseLightness)
   const accentHoverBgs = neutralTextBackgrounds.map((bg) => alphaBlend(accentRgb, bg, 0.2))
   const responseHoverBgs = neutralTextBackgrounds.map((bg) => alphaBlend(responseRgb, bg, 0.2))
   const accentStrongLightness = readableLightness(
-    recipe.actionHue,
-    recipe.energy,
+    actionHue,
+    energy,
     [...neutralTextBackgrounds, accentTintRgb, ...accentHoverBgs],
     mode,
     4.65,
     isLight ? accentLightness - 4 : accentLightness + 6,
   )
   const responseStrongLightness = readableLightness(
-    recipe.responseHue,
-    recipe.energy,
+    responseHue,
+    energy,
     [...neutralTextBackgrounds, responseTintRgb, ...responseHoverBgs],
     mode,
     4.65,
     isLight ? responseLightness - 4 : responseLightness + 6,
   )
-  const accentSolidLightness = solidLightness(recipe.actionHue, recipe.energy, mode)
-  const responseSolidLightness = solidLightness(recipe.responseHue, recipe.energy, mode)
-
-  const canvas = rgbToHex(canvasRgb)
-  const surface = rgbToHex(surfaceRgb)
-  const panel = rgbToHex(panelRgb)
-  const panelTwo = rgbToHex(panelTwoRgb)
-  const accentTint = rgbToHex(accentTintRgb)
-  const responseTint = rgbToHex(responseTintRgb)
-  const sidebar = recipe.rail === 'flush'
-    ? 'var(--color-canvas)'
-    : recipe.rail === 'tonal'
-      ? rgbToHex(tonalSidebarRgb)
-      : recipe.rail === 'response'
-        ? 'var(--color-co-tint)'
-        : 'var(--color-panel-2)'
+  const accentSolidLightness = solidLightness(actionHue, energy, mode)
+  const responseSolidLightness = solidLightness(responseHue, energy, mode)
 
   return {
-    '--color-canvas': canvas,
-    '--color-sidebar': sidebar,
-    '--color-surface': surface,
-    '--color-panel': panel,
-    '--color-panel-2': panelTwo,
-    '--color-ink': color(recipe.inkHue, clamp(10 + groundSat * 0.16, 8, 22), isLight ? 8.0 : 95.5),
-    '--color-ink-soft': color(recipe.inkHue, inkSaturation, inkSoftLightness),
-    '--color-ink-faint': color(recipe.inkHue, faintInkSaturation, inkFaintLightness),
-    '--color-line': color(recipe.groundHue, clamp(groundSat * 0.65, 8, 52), lineLightness),
-    '--color-line-strong': color(recipe.groundHue, clamp(groundSat * 0.72, 10, 56), strongLineLightness),
-    '--color-accent': color(recipe.actionHue, recipe.energy, accentLightness),
-    '--color-accent-strong': color(recipe.actionHue, recipe.energy, accentStrongLightness),
-    '--color-accent-tint': accentTint,
-    '--color-accent-solid': color(recipe.actionHue, recipe.energy, accentSolidLightness),
-    '--color-accent-solid-strong': color(recipe.actionHue, recipe.energy, Math.max(10, accentSolidLightness - 6)),
-    '--color-co': color(recipe.responseHue, recipe.energy, responseLightness),
-    '--color-co-strong': color(recipe.responseHue, recipe.energy, responseStrongLightness),
-    '--color-co-tint': responseTint,
-    '--color-co-solid': color(recipe.responseHue, recipe.energy, responseSolidLightness),
-    '--color-userbubble': isLight
-      ? color(recipe.responseHue, clamp(tintSaturation * 0.68, 16, 48), clamp(tintLightness + 1.0, 0, 98.5))
-      : color(userBubbleHue, userBubbleDarkSat, clamp(surfaceLightness + 3.6, 0, 21)),
+    '--color-canvas': rgbToHex(canvasRgb),
+    '--color-sidebar': rail === 'flush' ? 'var(--color-canvas)' : rgbToHex(activeSidebarRgb),
+    '--color-surface': rgbToHex(surfaceRgb),
+    '--color-panel': rgbToHex(panelRgb),
+    '--color-panel-2': rgbToHex(panelTwoRgb),
+    '--color-ink': color(inkHue, clamp(10 + groundSat * 0.16, 8, 22), isLight ? 8.0 : 95.5),
+    '--color-ink-soft': color(inkHue, inkSaturation, inkSoftLightness),
+    '--color-ink-faint': color(inkHue, faintInkSaturation, inkFaintLightness),
+    '--color-line': color(groundHue, lineSat, lineLightness),
+    '--color-line-strong': color(groundHue, strongLineSat, strongLineLightness),
+    '--color-accent': color(actionHue, energy, accentLightness),
+    '--color-accent-strong': color(actionHue, energy, accentStrongLightness),
+    '--color-accent-tint': rgbToHex(accentTintRgb),
+    '--color-accent-solid': color(actionHue, energy, accentSolidLightness),
+    '--color-accent-solid-strong': color(actionHue, energy, Math.max(10, accentSolidLightness - 6)),
+    '--color-co': color(responseHue, energy, responseLightness),
+    '--color-co-strong': color(responseHue, energy, responseStrongLightness),
+    '--color-co-tint': rgbToHex(responseTintRgb),
+    '--color-co-solid': color(responseHue, energy, responseSolidLightness),
+    '--color-userbubble': rgbToHex(userBubbleRgb),
   }
 }
 

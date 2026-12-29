@@ -23,10 +23,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { ROOT, read, filesUnder, stripComments } from '../../tests/helpers/source.ts'
-import { PALETTES, PALETTE_TOKENS, THEME_AXIS_GROUPS, deriveThemeTokens, type ThemeRecipe } from './theme.ts'
+import { PALETTES, PALETTE_TOKENS, RAIL_TREATMENTS, THEME_AXIS_GROUPS, deriveThemeTokens, type ThemeRecipe } from './theme.ts'
 import { SOLID_BUTTON_CLASS, DANGER_BUTTON_CLASS } from './button.ts'
 import { CHECKBOX_BOX_ON_CLASS } from './checkbox.ts'
 import { searchResultSubtitleClass } from './searchResults.ts'
+import { SIDEBAR_ACTIVE, SIDEBAR_HOVER } from './sidebar.ts'
 
 const CSS = read(join(ROOT, 'src', 'index.css'))
 
@@ -221,18 +222,129 @@ test('UI-20: the text seat stays legible ON the canvas and panel-2, and soft but
 test('muted ink remains readable on every neutral surface in every palette and mode', () => {
   const failures: string[] = []
   let checked = 0
+  const neutralSurfaces = [
+    '--color-canvas',
+    '--color-sidebar',
+    '--color-surface',
+    '--color-panel',
+    '--color-panel-2',
+    '--color-userbubble',
+  ] as const
   for (const [palette, mode] of COMBOS) {
     const t = resolve(palette, mode)
-    for (const foreground of ['--color-ink-soft', '--color-ink-faint']) {
-      for (const background of ['--color-canvas', '--color-surface', '--color-panel', '--color-panel-2']) {
+    for (const foreground of ['--color-ink', '--color-ink-soft', '--color-ink-faint']) {
+      for (const background of neutralSurfaces) {
         const measured = contrast(t[foreground], t[background])
         checked++
         if (measured < 4.5) failures.push(`${palette}/${mode} ${foreground} on ${background} = ${measured.toFixed(2)}:1`)
       }
     }
   }
-  assert.equal(checked, COMBOS.length * 2 * 4, 'checked the full neutral text-seat matrix')
-  assert.deepEqual(failures, [], `muted ink below WCAG AA 4.5:1:\n  ${failures.join('\n  ')}`)
+  assert.equal(checked, COMBOS.length * 3 * neutralSurfaces.length, 'checked the full neutral text-seat matrix')
+  assert.deepEqual(failures, [], `neutral ink below WCAG AA 4.5:1:\n  ${failures.join('\n  ')}`)
+})
+
+test('userbubble holds WCAG 2.2 AA (>= 4.5:1) for ink, ink-soft, and ink-faint across all presets and modes', () => {
+  const failures: string[] = []
+  let checked = 0
+  for (const [palette, mode] of COMBOS) {
+    const t = resolve(palette, mode)
+    const bubble = t['--color-userbubble']
+    assert.ok(bubble, `${palette}/${mode} resolves --color-userbubble`)
+    for (const foreground of ['--color-ink', '--color-ink-soft', '--color-ink-faint'] as const) {
+      const measured = contrast(t[foreground], bubble)
+      checked++
+      if (measured < 4.5) failures.push(`${palette}/${mode} ${foreground} on --color-userbubble (${bubble}) = ${measured.toFixed(2)}:1`)
+    }
+  }
+  assert.equal(checked, COMBOS.length * 3, 'checked all three neutral ink tiers on --color-userbubble across 20x2 presets')
+  assert.deepEqual(failures, [], `userbubble text below WCAG AA 4.5:1:\n  ${failures.join('\n  ')}`)
+})
+
+test('rail active and hover seats preserve plane polarity, perceptual separation, and AA text contrast across all 4 rail modes', () => {
+  const activeTokenMatch = SIDEBAR_ACTIVE.match(/\bbg-([a-z0-9-]+)\b/)
+  assert.ok(activeTokenMatch, `SIDEBAR_ACTIVE declares a background token: "${SIDEBAR_ACTIVE}"`)
+  const activeToken = `--color-${activeTokenMatch[1]}`
+
+  const hoverMatch = SIDEBAR_HOVER.match(/\bhover:bg-([a-z0-9-]+)(?:\/(\d+))?\b/)
+  assert.ok(hoverMatch, `SIDEBAR_HOVER declares a hover background token: "${SIDEBAR_HOVER}"`)
+  const hoverToken = `--color-${hoverMatch[1]}`
+  const hoverAlpha = hoverMatch[2] ? Number(hoverMatch[2]) / 100 : 1
+
+  const failures: string[] = []
+  let checked = 0
+  for (const palette of PALETTES) {
+    for (const { value: rail } of RAIL_TREATMENTS) {
+      for (const mode of MODES) {
+        const t = deref({
+          ...BASE,
+          ...(mode === 'dark' ? DARK : {}),
+          ...deriveThemeTokens({ ...palette.recipe, rail }, mode),
+        })
+        const sidebarBg = t['--color-sidebar']
+        const activeBg = t[activeToken]
+        const hoverBg = hoverAlpha < 1 ? blendHex(t[hoverToken], sidebarBg, hoverAlpha) : t[hoverToken]
+        checked++
+
+        // Plane polarity: active seat (`bg-surface`) must always sit brighter/elevated
+        // above `--color-sidebar` — never an inverted dark hole on a lighter dark rail.
+        if (luminance(activeBg) <= luminance(sidebarBg)) {
+          failures.push(
+            `${palette.id}/${mode}/${rail} active (${activeBg}, L=${(luminance(activeBg) * 100).toFixed(2)}%) ` +
+              `is not elevated above sidebar (${sidebarBg}, L=${(luminance(sidebarBg) * 100).toFixed(2)}%)`,
+          )
+        }
+
+        // Hover distinctness: clean perceptible luminance step off `--color-sidebar`
+        // (>= 1.06:1 in Light, >= 1.12:1 in Dark) and distinct from the active seat.
+        const minHoverStep = mode === 'light' ? 1.06 : 1.12
+        const hoverStep = contrast(hoverBg, sidebarBg)
+        if (hoverStep < minHoverStep) {
+          failures.push(`${palette.id}/${mode}/${rail} hover (${hoverBg}) vs sidebar (${sidebarBg}) = ${hoverStep.toFixed(3)}:1 < ${minHoverStep}:1`)
+        }
+        if (hoverBg.toLowerCase() === activeBg.toLowerCase()) {
+          failures.push(`${palette.id}/${mode}/${rail} hover seat (${hoverBg}) collapses onto active seat (${activeBg})`)
+        }
+
+        // All rail text (`ink`, `ink-soft`, `ink-faint`) clears WCAG AA (>= 4.5:1)
+        // on resting `--color-sidebar`, active seat, and hover seat.
+        for (const fg of ['--color-ink', '--color-ink-soft', '--color-ink-faint'] as const) {
+          for (const [seatName, bg] of [['sidebar', sidebarBg], ['active', activeBg], ['hover', hoverBg]] as const) {
+            const measured = contrast(t[fg], bg)
+            if (measured < 4.5) {
+              failures.push(`${palette.id}/${mode}/${rail} ${fg} on ${seatName} (${bg}) = ${measured.toFixed(2)}:1`)
+            }
+          }
+        }
+      }
+    }
+  }
+  assert.equal(checked, PALETTES.length * RAIL_TREATMENTS.length * MODES.length, 'checked every preset x rail treatment x mode')
+  assert.deepEqual(failures, [], `rail polarity, hover distinctness, or text contrast failures:\n  ${failures.join('\n  ')}`)
+})
+
+test('architectural hairlines and control borders stay visible without vanishing across all presets and modes', () => {
+  const failures: string[] = []
+  let checked = 0
+  for (const [palette, mode] of COMBOS) {
+    const t = resolve(palette, mode)
+    for (const bg of ['--color-surface', '--color-canvas'] as const) {
+      const lineRatio = contrast(t['--color-line'], t[bg])
+      const strongRatio = contrast(t['--color-line-strong'], t[bg])
+      checked++
+      if (lineRatio < 1.30) {
+        failures.push(`${palette}/${mode} --color-line (${t['--color-line']}) on ${bg} = ${lineRatio.toFixed(2)}:1 < 1.30:1`)
+      }
+      if (strongRatio < 1.65) {
+        failures.push(`${palette}/${mode} --color-line-strong (${t['--color-line-strong']}) on ${bg} = ${strongRatio.toFixed(2)}:1 < 1.65:1`)
+      }
+      if (strongRatio <= lineRatio) {
+        failures.push(`${palette}/${mode} --color-line-strong (${strongRatio.toFixed(2)}:1) does not outrank --color-line (${lineRatio.toFixed(2)}:1) on ${bg}`)
+      }
+    }
+  }
+  assert.equal(checked, COMBOS.length * 2, 'checked line and line-strong visibility across surface and canvas')
+  assert.deepEqual(failures, [], `hairline or control border contrast below visibility floor:\n  ${failures.join('\n  ')}`)
 })
 
 test('semantic and capability text clears AA on its paired tint and neutral surfaces', () => {
@@ -274,15 +386,19 @@ test('semantic and capability text clears AA on its paired tint and neutral surf
  * every choice, plus the named recipes; derivation itself chooses lightness by
  * contrast and is therefore hue-independent. */
 test('UI-20: sampled customization extremes preserve the contrast contract', () => {
-  const seed: ThemeRecipe = { ...PALETTES[0].recipe }
+  const seeds = ['champagne', 'riviera', 'klein', 'acid-plum', 'night-bloom', 'kintsugi']
+    .map((id) => PALETTES.find((palette) => palette.id === id)!)
   const recipes: { label: string; recipe: ThemeRecipe }[] = PALETTES.map((palette) => ({ label: palette.id, recipe: palette.recipe }))
-  for (const axis of THEME_AXIS_GROUPS.flatMap((group) => group.axes)) {
-    if (axis.kind === 'range') {
-      recipes.push({ label: `${axis.key}=min`, recipe: { ...seed, [axis.key]: axis.min } })
-      recipes.push({ label: `${axis.key}=max`, recipe: { ...seed, [axis.key]: axis.max } })
-    } else {
-      for (const option of axis.options) {
-        recipes.push({ label: `${axis.key}=${option.value}`, recipe: { ...seed, [axis.key]: option.value } as ThemeRecipe })
+  for (const seedPalette of seeds) {
+    const seed: ThemeRecipe = { ...seedPalette.recipe }
+    for (const axis of THEME_AXIS_GROUPS.flatMap((group) => group.axes)) {
+      if (axis.kind === 'range') {
+        recipes.push({ label: `${seedPalette.id}:${axis.key}=min`, recipe: { ...seed, [axis.key]: axis.min } })
+        recipes.push({ label: `${seedPalette.id}:${axis.key}=max`, recipe: { ...seed, [axis.key]: axis.max } })
+      } else {
+        for (const option of axis.options) {
+          recipes.push({ label: `${seedPalette.id}:${axis.key}=${option.value}`, recipe: { ...seed, [axis.key]: option.value } as ThemeRecipe })
+        }
       }
     }
   }
@@ -295,10 +411,16 @@ test('UI-20: sampled customization extremes preserve the contrast contract', () 
         [`--color-${searchResultSubtitleClass(true).replace('text-', '')}`, '--color-accent-tint', 4.5],
         [`--color-${searchResultSubtitleClass(false).replace('text-', '')}`, '--color-surface', 4.5],
         ['--color-ink', '--color-canvas', 4.5],
+        ['--color-ink', '--color-sidebar', 4.5],
+        ['--color-ink', '--color-userbubble', 4.5],
         ['--color-ink-soft', '--color-canvas', 4.5],
+        ['--color-ink-soft', '--color-sidebar', 4.5],
         ['--color-ink-soft', '--color-panel-2', 4.5],
+        ['--color-ink-soft', '--color-userbubble', 4.5],
         ['--color-ink-faint', '--color-canvas', 4.5],
+        ['--color-ink-faint', '--color-sidebar', 4.5],
         ['--color-ink-faint', '--color-panel-2', 4.5],
+        ['--color-ink-faint', '--color-userbubble', 4.5],
         ['--color-accent', '--color-canvas', 3],
         ['--color-co', '--color-canvas', 3],
         ['--color-accent-strong', '--color-panel-2', 4.5],
@@ -311,6 +433,14 @@ test('UI-20: sampled customization extremes preserve the contrast contract', () 
       for (const [foreground, background, minimum] of pairs) {
         const measured = contrast(t[foreground], t[background])
         if (measured < minimum) failures.push(`${label}/${mode} ${foreground} on ${background} = ${measured.toFixed(2)}:1`)
+      }
+      if (luminance(t['--color-surface']) <= luminance(t['--color-sidebar'])) {
+        failures.push(`${label}/${mode} surface (${t['--color-surface']}) is not elevated above sidebar (${t['--color-sidebar']})`)
+      }
+      const minHover = mode === 'light' ? 1.06 : 1.12
+      const hoverRatio = contrast(t['--color-panel-2'], t['--color-sidebar'])
+      if (hoverRatio < minHover) {
+        failures.push(`${label}/${mode} rail hover panel-2 on sidebar = ${hoverRatio.toFixed(3)}:1 < ${minHover}:1`)
       }
     }
   }
