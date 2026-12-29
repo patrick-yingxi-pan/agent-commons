@@ -20,6 +20,8 @@ export const partnerPaths = {
     `/task-partners/${encodeURIComponent(env)}/applications/${encodeURIComponent(id)}/domain-challenges`,
   partnerDomain: (env: string, id: string, challenge: string) =>
     `/task-partners/${encodeURIComponent(env)}/applications/${encodeURIComponent(id)}/domain-challenges/${encodeURIComponent(challenge)}`,
+  partnerDomainVerify: (env: string, id: string, challenge: string) =>
+    `/task-partners/${encodeURIComponent(env)}/applications/${encodeURIComponent(id)}/domain-challenges/${encodeURIComponent(challenge)}/verify`,
   partnerSigningKeys: (env: string, id: string) =>
     `/task-partners/${encodeURIComponent(env)}/applications/${encodeURIComponent(id)}/keys`,
   partnerProof: (env: string, id: string) =>
@@ -52,4 +54,6 @@ export const partnerPaths = {
     `/projects/${encodeURIComponent(project)}/work/${encodeURIComponent(work)}/submissions`,
   partnerTaskCancel: (project: string, work: string) =>
     `/projects/${encodeURIComponent(project)}/work/${encodeURIComponent(work)}/cancel`,
+  partnerTaskReturn: (project: string, work: string) =>
+    `/projects/${encodeURIComponent(project)}/work/${encodeURIComponent(work)}/return`,
 }

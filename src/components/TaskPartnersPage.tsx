@@ -19,13 +19,13 @@ import {
   PartnerCatalogDetails,
   PartnerPagination,
   PartnerQueryStatus,
+  QUIET_BUTTON_CLASS,
 } from './PartnerFields'
 import { usePartnerAction } from '../controller/usePartnerAction'
 import { registerPartner } from '../api/commands'
 import { FORM_INPUT_CLASS } from '../lib/formInput'
-import { SECONDARY_BUTTON_CLASS, PAGE_ACTION_BUTTON_CLASS } from '../lib/button'
-import { SECTION_BODY_CLASS } from '../lib/foldHeader'
-import { LEDGER_LIST_CLASS } from '../lib/ledger'
+import { PAGE_ACTION_BUTTON_CLASS } from '../lib/button'
+import { LEDGER_LIST_CLASS, LEDGER_RULE_CLASS } from '../lib/ledger'
 import { AtomicResourcePage, CompositeResourcePage, ResourcePageEmpty, ResourcePageHeader } from './ResourcePage'
 import PartnerApplicationDetail from './PartnerApplicationDetail'
 import type { PartnerApplication, PartnerApplicationRequest } from '../../contract/taskPartners'
@@ -168,7 +168,7 @@ function RegistrationForm({ env, onOpen }: { env: PartnerEnvironment; onOpen: (a
               </div>
             ))}
             <button
-              className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+              className={QUIET_BUTTON_CLASS}
               type="button"
               onClick={() => add('models')}
             >
@@ -186,7 +186,7 @@ function RegistrationForm({ env, onOpen }: { env: PartnerEnvironment; onOpen: (a
               </div>
             ))}
             <button
-              className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+              className={QUIET_BUTTON_CLASS}
               type="button"
               onClick={() => add('assets')}
             >
@@ -218,7 +218,7 @@ function RegistrationForm({ env, onOpen }: { env: PartnerEnvironment; onOpen: (a
               </div>
             ))}
             <button
-              className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+              className={QUIET_BUTTON_CLASS}
               type="button"
               onClick={() => add('rules')}
             >
@@ -267,7 +267,7 @@ export function PartnerDirectory() {
   return (
     <section className="space-y-4">
       <form
-        className={`${SECTION_BODY_CLASS} grid gap-2.5 @lg:grid-cols-[minmax(160px,220px)_minmax(0,1fr)_auto] @lg:items-end`}
+        className={`grid gap-2.5 pb-4 @lg:grid-cols-[minmax(160px,220px)_minmax(0,1fr)_auto] @lg:items-end ${LEDGER_RULE_CLASS}`}
         onSubmit={(e) => {
           e.preventDefault()
           setCursors([])
@@ -306,7 +306,7 @@ export function PartnerDirectory() {
           }}
           maxLength={253}
         />
-        <button className={`${SECONDARY_BUTTON_CLASS} min-h-8 justify-self-start px-3 py-1.5 text-[13px]`}>Search partners</button>
+        <button className={`${QUIET_BUTTON_CLASS} justify-self-start`}>Search partners</button>
       </form>
       <PartnerQueryStatus query={found} retry={refreshPartnerRegistry} />
       {found.data && found.status !== 'error' && (
@@ -320,46 +320,44 @@ export function PartnerDirectory() {
               </ResourcePageEmpty>
             </div>
           ) : (
-            <div className={SECTION_BODY_CLASS}>
-              <ul className={LEDGER_LIST_CLASS}>
-                {found.data.items.map((p) => (
-                  <li key={p.partnerId} className="min-w-0 py-3">
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
-                      <PartnerProfileName
-                        origin={found.data?.webOrigin}
-                        path={p.identity.profilePath}
-                        name={p.displayName}
-                        domain={p.identity.domainAscii}
-                      />
-                      {p.trustedForActor && (
-                        <span className="text-[12px] font-medium text-ok-text">Previously confirmed by you</span>
-                      )}
-                    </div>
-                    <p className="mt-0.5 break-all font-mono text-[12px] text-ink-soft">
-                      <bdi dir="ltr">{p.identity.domainAscii}</bdi>
-                    </p>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                      <span className="inline-flex items-center gap-1 rounded-md border border-ok/35 bg-ok-tint px-2 py-0.5 font-mono text-[11px] font-medium text-ok-text">
-                        <ShieldCheck size={12} aria-hidden="true" />
-                        Ed25519 + DNS verified
-                      </span>
-                      {p.capabilities.map((c) => (
-                        <span key={c} className="rounded-md border border-line bg-panel px-2 py-0.5 text-[11px] text-ink-soft">
-                          {roleNames[c]}
-                        </span>
-                      ))}
-                      {p.demo && <span className="text-[11px] text-ink-faint">· Demo organization</span>}
-                    </div>
-                    {p.identity.collisionSignals.length > 0 && (
-                      <p className="mt-2 rounded-md border border-warn/40 bg-warn-tint px-2.5 py-1.5 text-[12px] text-warn-text">
-                        {partnerCollisionLabel(p.identity.collisionSignals)}. Check the full domain before choosing this partner.
-                      </p>
+            <ul className={LEDGER_LIST_CLASS}>
+              {found.data.items.map((p) => (
+                <li key={p.partnerId} className="min-w-0 py-3">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                    <PartnerProfileName
+                      origin={found.data?.webOrigin}
+                      path={p.identity.profilePath}
+                      name={p.displayName}
+                      domain={p.identity.domainAscii}
+                    />
+                    {p.trustedForActor && (
+                      <span className="text-[12px] font-medium text-ok-text">Previously confirmed by you</span>
                     )}
-                    <PartnerCatalogDetails title="Approved catalog" catalog={p.catalog} />
-                  </li>
-                ))}
-              </ul>
-            </div>
+                  </div>
+                  <p className="mt-0.5 break-all font-mono text-[12px] text-ink-soft">
+                    <bdi dir="ltr">{p.identity.domainAscii}</bdi>
+                  </p>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 rounded-md border border-ok/35 bg-ok-tint px-2 py-0.5 font-mono text-[11px] font-medium text-ok-text">
+                      <ShieldCheck size={12} aria-hidden="true" />
+                      Ed25519 + DNS verified
+                    </span>
+                    {p.capabilities.map((c) => (
+                      <span key={c} className="rounded-md border border-line bg-panel px-2 py-0.5 text-[11px] text-ink-soft">
+                        {roleNames[c]}
+                      </span>
+                    ))}
+                    {p.demo && <span className="text-[11px] text-ink-faint">· Demo organization</span>}
+                  </div>
+                  {p.identity.collisionSignals.length > 0 && (
+                    <p className="mt-2 rounded-md border border-warn/40 bg-warn-tint px-2.5 py-1.5 text-[12px] text-warn-text">
+                      {partnerCollisionLabel(p.identity.collisionSignals)}. Check the full domain before choosing this partner.
+                    </p>
+                  )}
+                  <PartnerCatalogDetails title="Approved catalog" catalog={p.catalog} />
+                </li>
+              ))}
+            </ul>
           )}
           <PartnerPagination next={found.data.nextCursor} cursors={cursors} set={setCursors} />
         </>

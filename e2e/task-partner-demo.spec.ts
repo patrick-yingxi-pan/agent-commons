@@ -230,6 +230,15 @@ test('a partner administrator applies for production and an independent site ope
   await expect(noor).toHaveURL(/\/task-partners\/applications\/production\//)
   await expect(main.getByRole('heading', { name: 'Production enrollment', exact: true })).toBeVisible()
   await expect(main.getByRole('list', { name: 'Enrollment steps' }).locator('[aria-current="step"]')).toContainText('Prove your signing key')
+  const websiteFieldset = main.locator('fieldset').filter({ hasText: 'Public website' })
+  await websiteFieldset.getByRole('button', { name: 'Get DNS instructions' }).click()
+  await expect(websiteFieldset.getByText('Domain proof · pending')).toBeVisible()
+  const verifyReq = noor.waitForRequest(
+    (r) => r.method() === 'POST' && /\/domain-challenges\/[^/]+\/verify$/.test(new URL(r.url()).pathname),
+  )
+  await websiteFieldset.getByRole('button', { name: 'Check DNS record' }).click()
+  await verifyReq
+  await expect(websiteFieldset.getByText('The DNS record is not verified yet.')).toBeVisible()
 
   const ada = await demo.page('ada')
   await ada.goto('/task-partners')

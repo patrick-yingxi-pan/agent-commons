@@ -492,3 +492,31 @@ test('sensitive selection examples resolve against the published identity, capab
   assert.deepEqual(results, new Set(['allowed', 'prior_pin', 'known_domain', 'identity_inactive', 'identity_mismatch',
     'identity_confirmation_required', 'stale_identity', 'capability_unavailable']))
 })
+
+test('live route catalog separates read-only domain challenge GET from mutating POST /verify and exposes expired-award POST /return', async () => {
+  const { buildRouter } = await import('../server/routes/index.ts')
+  const { catalogOf } = await import('../server/apiSurface.ts')
+  const catalog = catalogOf(buildRouter())
+  const readChallenge = catalog.find(
+    (op) =>
+      op.method === 'GET' &&
+      op.pattern === '/task-partners/:environment/applications/:applicationId/domain-challenges/:challengeId',
+  )
+  const verifyChallenge = catalog.find(
+    (op) =>
+      op.method === 'POST' &&
+      op.pattern === '/task-partners/:environment/applications/:applicationId/domain-challenges/:challengeId/verify',
+  )
+  const returnExpired = catalog.find(
+    (op) => op.method === 'POST' && op.pattern === '/projects/:id/work/:workId/return',
+  )
+  assert.ok(readChallenge, 'read-only domain challenge GET exists')
+  assert.ok(verifyChallenge, 'mutating domain challenge POST /verify exists')
+  assert.ok(returnExpired, 'expired-award POST /return exists')
+  assert.equal(readChallenge.name, 'get_task_partners_applications_domain_challenges_by_id')
+  assert.equal(verifyChallenge.name, 'post_task_partners_applications_domain_challenges_verify')
+  assert.equal(returnExpired.name, 'post_projects_work_return')
+  assert.equal(verifyChallenge.contract?.bodyRequired, false)
+  assert.equal(returnExpired.contract?.bodyRequired, true)
+  assert.deepEqual((returnExpired.contract?.body as { required?: string[] })?.required, ['termsVersion', 'termsDigest'])
+})

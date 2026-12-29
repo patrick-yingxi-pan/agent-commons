@@ -75,6 +75,7 @@ function protectedCommandInput(action: TaskAction): TaskArtifact[] {
   return action.kind === 'run' ? [action.input] : action.kind === 'verify' ? [action.submission, ...action.inputs] : []
 }
 const uploadTypes = new Set(['text/plain', 'application/json', 'application/octet-stream'])
+const RETURN_SETTLEMENT_WINDOW_MS = 86_400_000
 
 export class PartnerWorkService {
   private db: WorkStorage
@@ -532,11 +533,13 @@ export class PartnerWorkService {
       environment: 'production',
       issuedAt: iso(now),
       deadline:
-        action.kind === 'return' || action.kind === 'release'
-          ? task.terms.reward!.holdUntil
-          : action.kind === 'reserve'
-            ? action.holdUntil
-            : (task.terms.deadline ?? iso(now + 86_400_000)),
+        action.kind === 'return'
+          ? iso(Math.max(Date.parse(task.terms.reward!.holdUntil), now) + RETURN_SETTLEMENT_WINDOW_MS)
+          : action.kind === 'release'
+            ? task.terms.reward!.holdUntil
+            : action.kind === 'reserve'
+              ? action.holdUntil
+              : (task.terms.deadline ?? iso(now + 86_400_000)),
       state: 'requested',
       action,
     }
@@ -564,6 +567,42 @@ export class PartnerWorkService {
       return this.expose(actor, t)
     })
   }
+  private isExpiredUnclaimedAward(task: WorkTask, now = this.now()) {
+    const reward = task.terms.reward
+    if (
+      !reward ||
+      reward.partnerId === SITE_CUSTODIAN_ID ||
+      task.status !== 'closed' ||
+      !task.winnerId ||
+      task.funding !== 'held' ||
+      Date.parse(reward.holdUntil) > now ||
+      this.recoveryOpen(task)
+    )
+      return false
+    if (!task.payoutCommand) return true
+    const payout = this.db.get('commands', task.payoutCommand)?.view
+    return !!payout && payout.action.kind === 'release' && payout.state === 'failed'
+  }
+  returnExpiredAward(actor: WorkActor, projectId: string, taskId: string, body: unknown) {
+    const old = this.visible(actor, projectId, taskId),
+      who = actorRef(actor)
+    const winner = old.submissions.find((s) => s.submissionId === old.winnerId)
+    if (old.owner !== who && winner?.author !== who && !actor.operator)
+      fail(403, 'forbidden', 'Only the requester, winner or a site operator can return an expired reward hold.')
+    const row = fields(body, ['termsVersion', 'termsDigest'])
+    assertVersion(old, row)
+    if (old.winnerId && (old.funding === 'returning' || old.funding === 'returned'))
+      return this.expose(actor, old)
+    if (!old.winnerId) conflict('Cancel an unawarded task to return its held reward.')
+    if (old.terms.reward && Date.parse(old.terms.reward.holdUntil) > this.now())
+      conflict('The winner may still claim this reward until the hold expires.')
+    if (!this.isExpiredUnclaimedAward(old)) conflict('This reward is not eligible for expired-hold return.')
+    return this.db.transaction(() => {
+      const t = this.db.edit('tasks', taskId)
+      this.returnHold(t)
+      return this.expose(actor, t)
+    })
+  }
   private returnHold(t: WorkTask) {
     const reward = t.terms.reward!
     if (reward.partnerId === SITE_CUSTODIAN_ID) {
@@ -572,6 +611,7 @@ export class PartnerWorkService {
     }
     const original = this.db.get('commands', t.reserveCommand!)?.view.action
     if (original?.kind !== 'reserve') return conflict('Reconcile the original reservation before returning it.')
+    this.supersedeHandoffs(t.taskId, 'receive')
     const command = this.enqueue(t, reward.partnerId, {
       kind: 'return',
       reservationId: t.reservationId!,
@@ -1147,6 +1187,12 @@ export class PartnerWorkService {
         if (t.funding === 'held') this.returnHold(t)
         count++
       }
+      for (const task of this.db.all('tasks')) {
+        if (!this.isExpiredUnclaimedAward(task, now)) continue
+        const t = this.db.edit('tasks', task.taskId)
+        this.returnHold(t)
+        count++
+      }
       for (const a of this.db.all('artifacts')) {
         if (!a.uploadedFor || now - a.created < 86_400_000) continue
         const cmd = this.db.get('commands', a.uploadedFor)
@@ -1598,7 +1644,10 @@ export class PartnerWorkService {
             (cmd.action.kind !== 'release' ||
               t.payoutCommand !== cmd.commandId ||
               t.winnerId !== cmd.action.submissionId)) ||
-          (r.mode === 'return' && (cmd.action.kind !== 'return' || t.payoutCommand !== cmd.commandId || t.winnerId))
+          (r.mode === 'return' &&
+            (cmd.action.kind !== 'return' ||
+              t.payoutCommand !== cmd.commandId ||
+              Boolean(t.winnerId && (!t.terms.reward || Date.parse(t.terms.reward.holdUntil) > this.now()))))
         )
           conflict('The original settlement is no longer eligible.')
         r.authorizer = who

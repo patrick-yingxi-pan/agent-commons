@@ -20,12 +20,12 @@ import {
 import {
   renameTaskPartner,
   issuePartnerDomain,
-  readPartnerDomainChallenge,
   startPartnerConformance,
   provePartnerSigningKey,
   changePartnerKey,
   reviewPartner,
 } from '../api/commands'
+import { verifyPartnerDomainChallenge } from '../api/partnerActions'
 import { usePartnerAction } from '../controller/usePartnerAction'
 import {
   CopyPartnerValue,
@@ -34,14 +34,15 @@ import {
   PartnerGroup,
   PartnerNotice,
   PartnerQueryStatus,
+  QUIET_BUTTON_CLASS,
   applicationStates,
   applicationStateBadgeClass,
   environmentName,
   roleNames,
   PartnerSelect,
 } from './PartnerFields'
-import { FORM_INPUT_CLASS } from '../lib/formInput'
-import { SECONDARY_BUTTON_CLASS, PAGE_ACTION_BUTTON_CLASS } from '../lib/button'
+import { PAGE_ACTION_BUTTON_CLASS } from '../lib/button'
+import { LEDGER_LIST_CLASS, LEDGER_RULE_CLASS } from '../lib/ledger'
 import { ResourcePageHeader } from './ResourcePage'
 import { parsePartnerKey } from '../lib/partnerSigningKey'
 import { PartnerPagination } from './PartnerFields'
@@ -85,14 +86,13 @@ function DomainProof({ app, purpose }: { app: PartnerApplication; purpose: Partn
         <div className="flex flex-wrap gap-2">
           {current?.state === 'pending' && (
             <button
-              className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+              className={QUIET_BUTTON_CLASS}
               disabled={action.pending}
               onClick={() =>
                 void action.run(
-                  ['check', challenge],
-                  () => readPartnerDomainChallenge(app.environment, app.applicationId, current.challengeId),
+                  ['verify-domain', current.challengeId, app.revision],
+                  (key) => verifyPartnerDomainChallenge(app.environment, app.applicationId, current.challengeId, key),
                   (r) => {
-                    refreshPartnerRegistry()
                     action.setNotice(
                       r.state === 'verified' ? 'Domain verified.' : 'The DNS record is not verified yet.',
                     )
@@ -105,7 +105,7 @@ function DomainProof({ app, purpose }: { app: PartnerApplication; purpose: Partn
           )}
           {(!current || current.state !== 'pending') && (
             <button
-              className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+              className={QUIET_BUTTON_CLASS}
               disabled={action.pending || (!!challenge && !current)}
               onClick={() =>
                 void action.run(['domain', purpose, app.revision], (key) =>
@@ -119,10 +119,10 @@ function DomainProof({ app, purpose }: { app: PartnerApplication; purpose: Partn
         </div>
       )}
       {app.viewer?.canManage && (
-        <details>
-          <summary>Change verified address</summary>
+        <details className="text-[13px]">
+          <summary className="cursor-pointer font-medium text-ink-soft hover:text-ink">Change verified address</summary>
           <form
-            className="space-y-2"
+            className="mt-2 space-y-2 border-l border-line pl-3"
             onSubmit={(event) => {
               event.preventDefault()
               void action.run(
@@ -148,7 +148,7 @@ function DomainProof({ app, purpose }: { app: PartnerApplication; purpose: Partn
               A verified change requires fresh authorization for new work.
             </p>
             <button
-              className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+              className={QUIET_BUTTON_CLASS}
               disabled={action.pending}
             >
               Request replacement proof
@@ -211,7 +211,7 @@ function SigningKeys({ app }: { app: PartnerApplication }) {
             spellCheck={false}
           />
           <button
-            className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+            className={QUIET_BUTTON_CLASS}
             disabled={action.pending}
           >
             {candidate ? 'Request a new challenge' : 'Register and request proof'}
@@ -247,7 +247,7 @@ function SigningKeys({ app }: { app: PartnerApplication }) {
             spellCheck={false}
           />
           <button
-            className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+            className={QUIET_BUTTON_CLASS}
             disabled={action.pending}
           >
             Verify signing key
@@ -255,78 +255,82 @@ function SigningKeys({ app }: { app: PartnerApplication }) {
         </form>
       )}
       {(app.viewer?.canManage || app.viewer?.canReview) && (
-        <details>
-          <summary>{app.viewer?.canManage ? 'Manage signing keys' : 'Revoke signing key'}</summary>
-          {app.viewer?.canManage && (
+        <details className="text-[13px]">
+          <summary className="cursor-pointer font-medium text-ink-soft hover:text-ink">
+            {app.viewer?.canManage ? 'Manage signing keys' : 'Revoke signing key'}
+          </summary>
+          <div className="mt-2 space-y-3 border-l border-line pl-3">
+            {app.viewer?.canManage && (
+              <form
+                className="space-y-2"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void action.run(
+                    ['key', app.revision, keyJson],
+                    (k) =>
+                      changePartnerKey(
+                        app.environment,
+                        app,
+                        { action: 'register', publicKey: parsePartnerKey(keyJson) },
+                        k,
+                      ),
+                    () => setKeyJson(''),
+                  )
+                }}
+              >
+                <PartnerField
+                  label="Replacement public key (JWK)"
+                  value={keyJson}
+                  onChange={(e) => setKeyJson(e.target.value)}
+                  required
+                />
+                <button
+                  className={QUIET_BUTTON_CLASS}
+                  disabled={action.pending}
+                >
+                  Register and request proof
+                </button>
+              </form>
+            )}
             <form
-              className="my-3 space-y-2"
+              className="space-y-2"
               onSubmit={(e) => {
                 e.preventDefault()
                 void action.run(
-                  ['key', app.revision, keyJson],
-                  (k) =>
-                    changePartnerKey(
-                      app.environment,
-                      app,
-                      { action: 'register', publicKey: parsePartnerKey(keyJson) },
-                      k,
-                    ),
-                  () => setKeyJson(''),
+                  ['revoke', app.revision, revoke, reason],
+                  (k) => changePartnerKey(app.environment, app, { action: 'revoke', kid: revoke, reason }, k),
+                  () => {
+                    setRevoke('')
+                    setReason('')
+                  },
                 )
               }}
             >
+              <PartnerSelect label="Key to revoke" value={revoke} onChange={setRevoke} required>
+                <option value="">Choose a key</option>
+                {app.keys
+                  .filter((k) => k.state !== 'revoked')
+                  .map((k) => (
+                    <option value={k.kid} key={k.kid}>
+                      {k.kid} · {k.state}
+                    </option>
+                  ))}
+              </PartnerSelect>
               <PartnerField
-                label="Replacement public key (JWK)"
-                value={keyJson}
-                onChange={(e) => setKeyJson(e.target.value)}
+                label="Reason for revocation"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
                 required
+                maxLength={300}
               />
               <button
-                className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
-                disabled={action.pending}
+                className={QUIET_BUTTON_CLASS}
+                disabled={action.pending || !revoke}
               >
-                Register and request proof
+                Revoke selected key
               </button>
             </form>
-          )}
-          <form
-            className={app.viewer?.canManage ? 'space-y-2' : 'my-3 space-y-2'}
-            onSubmit={(e) => {
-              e.preventDefault()
-              void action.run(
-                ['revoke', app.revision, revoke, reason],
-                (k) => changePartnerKey(app.environment, app, { action: 'revoke', kid: revoke, reason }, k),
-                () => {
-                  setRevoke('')
-                  setReason('')
-                },
-              )
-            }}
-          >
-            <PartnerSelect label="Key to revoke" value={revoke} onChange={setRevoke} required>
-              <option value="">Choose a key</option>
-              {app.keys
-                .filter((k) => k.state !== 'revoked')
-                .map((k) => (
-                  <option value={k.kid} key={k.kid}>
-                    {k.kid} · {k.state}
-                  </option>
-                ))}
-            </PartnerSelect>
-            <PartnerField
-              label="Reason for revocation"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              required
-              maxLength={300}
-            />
-            <button
-              className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
-              disabled={action.pending || !revoke}
-            >
-              Revoke selected key
-            </button>
-          </form>
+          </div>
         </details>
       )}
       <PartnerNotice action={action} />
@@ -552,7 +556,7 @@ export default function PartnerApplicationDetail({
         }
         subtitle={`${environmentName(env)} · ${new URL(app.organizationUrl).hostname}`}
       />
-      <div className="mb-4 rounded-xl border border-line bg-surface px-4 py-3 text-[13px]">
+      <div className={`mb-4 pb-3 text-[13px] ${LEDGER_RULE_CLASS}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-ink-soft">
             {app.demo && 'Demo organization · '}
@@ -562,7 +566,7 @@ export default function PartnerApplicationDetail({
           <span className="font-mono text-[12px] text-ink-faint">Partner ID · {app.partnerId}</span>
         </div>
         {app.decisionReason && (
-          <p className="mt-1.5 border-t border-line/70 pt-1.5 text-[12px] text-ink-soft">
+          <p className="mt-1.5 text-[12px] text-ink-soft">
             Latest decision · {app.decisionReason}
           </p>
         )}
@@ -575,9 +579,9 @@ export default function PartnerApplicationDetail({
           {app.taskActivity.length === 0 ? (
             <p className="text-[13px] text-ink-faint">No task commands have been issued to this organization yet.</p>
           ) : (
-            <ol>
+            <ol className={LEDGER_LIST_CLASS}>
               {app.taskActivity.map((event) => (
-                <li key={event.commandId} className="py-1 text-[13px]">
+                <li key={event.commandId} className="py-2 text-[13px]">
                   <strong>{{ reserve: 'Reserve reward', run: 'Run model', verify: 'Verify result', release: 'Deliver reward', return: 'Return reward' }[event.kind]}</strong>
                   {' · '}{event.state.replaceAll('_', ' ')} ·{' '}
                   <time dateTime={event.issuedAt}>{new Date(event.issuedAt).toLocaleString()}</time>
@@ -592,7 +596,7 @@ export default function PartnerApplicationDetail({
         <details className="mt-3 text-[13px]">
           <summary className="cursor-pointer font-medium text-ink-soft hover:text-ink">Edit display name</summary>
           <form
-            className="mt-2 space-y-2 rounded-xl border border-line bg-surface p-3.5"
+            className="mt-2 space-y-2 border-l border-line pl-3"
             onSubmit={(e) => {
               e.preventDefault()
               const name = String(new FormData(e.currentTarget).get('displayName') ?? '').trim()
@@ -612,7 +616,7 @@ export default function PartnerApplicationDetail({
               defaultValue={app.displayName}
             />
             <button
-              className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+              className={QUIET_BUTTON_CLASS}
               disabled={action.pending}
             >
               Save display name
@@ -648,7 +652,7 @@ export default function PartnerApplicationDetail({
         )}
         {env === 'sandbox' && app.viewer?.canManage && (
           <button
-            className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+            className={QUIET_BUTTON_CLASS}
             disabled={
               action.pending ||
               app.state !== 'sandbox_testing' ||
@@ -668,7 +672,7 @@ export default function PartnerApplicationDetail({
           </button>
         )}
         <button
-          className={`${SECONDARY_BUTTON_CLASS} min-h-8 px-3 py-1 text-[13px]`}
+          className={QUIET_BUTTON_CLASS}
           onClick={refreshPartnerRegistry}
         >
           Refresh status
@@ -692,9 +696,9 @@ export default function PartnerApplicationDetail({
       )}
       <PartnerGroup title="Application history">
         <PartnerQueryStatus query={audit} retry={refreshPartnerRegistry} />
-        <ol>
+        <ol className={LEDGER_LIST_CLASS}>
           {audit.data?.items.map((v) => (
-            <li key={v.eventId} className="py-1 text-[13px]">
+            <li key={v.eventId} className="py-2 text-[13px]">
               <time dateTime={v.recordedAt}>{new Date(v.recordedAt).toLocaleString()}</time> ·{' '}
               {v.action.replaceAll('_', ' ')}
               {v.reason && <p>{v.reason}</p>}

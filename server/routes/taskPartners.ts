@@ -3,7 +3,7 @@ import { headerValue } from '../http/respond.ts'
 import { accounts } from '../accounts.ts'
 import type { Router } from '../http/router.ts'
 import { store } from '../store/index.ts'
-import { fail, record, tokenId } from '../taskPartners/protocol.ts'
+import { fail, fields, record, tokenId } from '../taskPartners/protocol.ts'
 import { bearer, environmentOf, jsonInput, listPage, partnerActor, requestKey, respond } from '../taskPartners/transport.ts'
 import type { PartnerEnvironment } from '../../contract/taskPartners.ts'
 import { registerPartnerHandoffPage } from './taskPartnerHandoffPage.ts'
@@ -23,7 +23,7 @@ export function registerTaskPartnerRoutes(router: Router, accountMatches: (req: 
   function current(ctx: Ctx): Info {
     const { params: p, url } = ctx
     const env = environmentOf(p.environment ?? 'production')
-    const actor = partnerActor(ctx.req, store.identity(ctx.req.headers))
+    const actor = partnerActor(ctx.req, store.identity(ctx.req.headers), store.capabilities().features.authGate)
     if (p.id && !store.grantSubjectVisible({ kind: 'project', id: p.id }, actor.tenantId)) fail(404, 'not_found', 'Project unavailable.')
     if (p.workId) work.view(actor, p.id!, p.workId)
     if (p.handoffId) work.handoff(actor, env, p.handoffId)
@@ -111,16 +111,47 @@ export function registerTaskPartnerRoutes(router: Router, accountMatches: (req: 
     if (!i.actor.freshAuth) return fail(403, 'fresh_auth_required', 'Sign in again before requesting domain proof.')
     return store.commitPartnerChange(() => registry.mutate(i.actor, env, challenges, ctx.url.pathname, key, body, () => registry.issueDomain(i.actor, env, application, body)))
   }))
-  router.get(challenges + '/:challengeId', ctx => respond(ctx, 200, async () => {
+  router.get(challenges + '/:challengeId', ctx => respond(ctx, 200, () => {
     const { environment, applicationId, challengeId } = ctx.params
     const env = environmentOf(environment)
-    if (headerValue(ctx.req.headers, 'authorization')?.startsWith('Bearer acp_')) return registry.workerDomainCheck(env, bearer(ctx.req), applicationId!, challengeId!)
+    if (headerValue(ctx.req.headers, 'authorization')?.startsWith('Bearer acp_')) {
+      return registry.workerReadDomainChallenge(env, bearer(ctx.req), applicationId!, challengeId!)
+    }
     if (!accountMatches(ctx.req, ctx.res)) return
     const i = current(ctx)
-    const result = await registry.checkDomain(i.actor, env, applicationId!, challengeId!)
+    return registry.readDomainChallenge(i.actor, env, applicationId!, challengeId!)
+  }))
+  const verifyChallenge = challenges + '/:challengeId/verify'
+  router.post(verifyChallenge, ctx => respond(ctx, 200, async () => {
+    const body = await jsonInput(ctx), key = requestKey(ctx.req)
+    fields(body, [])
+    const { environment, applicationId, challengeId } = ctx.params
+    const env = environmentOf(environment)
+    if (headerValue(ctx.req.headers, 'authorization')?.startsWith('Bearer acp_')) {
+      const token = bearer(ctx.req), worker = registry.authorizeWorker(env, token, 'domains:renew')
+      if (worker.applicationId !== applicationId) return fail(404, 'not_found', 'Application unavailable.')
+      const actor = { userId: worker.partnerId, tenantId: 'partner-worker', operator: false, organizationAdmin: false }
+      const cached = registry.replay(actor, env, verifyChallenge, ctx.url.pathname, key, body)
+      if (cached.hit) return cached.value
+      const { prepared } = registry.prepareWorkerDomainCheck(env, token, applicationId!, challengeId!)
+      const records = prepared.lookupName ? await registry.lookupDomainTxt(prepared.lookupName) : undefined
+      return store.commitPartnerChange(() =>
+        registry.mutate(actor, env, verifyChallenge, ctx.url.pathname, key, body, () =>
+          registry.commitWorkerDomainCheck(env, token, applicationId!, challengeId!, prepared, records)))
+    }
+    if (!accountMatches(ctx.req, ctx.res)) return
+    const i = current(ctx)
+    const { viewer } = registry.application(i.actor, env, applicationId!)
+    if (!viewer?.canManage) return fail(403, 'forbidden', 'An administrator of this organization must verify the challenge.')
+    const cached = registry.replay(i.actor, env, verifyChallenge, ctx.url.pathname, key, body)
+    if (cached.hit) return cached.value
+    const prepared = registry.prepareDomainCheck(i.actor, env, applicationId!, challengeId!)
+    const records = prepared.lookupName ? await registry.lookupDomainTxt(prepared.lookupName) : undefined
     if (!accountMatches(ctx.req, ctx.res)) return
     registry.application(current(ctx).actor, env, applicationId!)
-    return result
+    return store.commitPartnerChange(() =>
+      registry.mutate(i.actor, env, verifyChallenge, ctx.url.pathname, key, body, () =>
+        registry.commitDomainCheck(i.actor, env, applicationId!, challengeId!, prepared, records)))
   }))
   get(base + '/catalog', i => {
     const filter = (key: string) => i.url.searchParams.get(key) ?? undefined
@@ -169,6 +200,7 @@ export function registerTaskPartnerRoutes(router: Router, accountMatches: (req: 
     return work.submissionOutput(i.actor, i.p.id!, i.p.workId!, i.p.submissionId!, bounds)
   }, { offset: {type:'integer',minimum:0}, length: {type:'integer',minimum:1,maximum:65536} })
   post(task + 'cancel', 200, (i, b) => work.cancel(i.actor, i.p.id!, i.p.workId!, b))
+  post(task + 'return', 200, (i, b) => work.returnExpiredAward(i.actor, i.p.id!, i.p.workId!, b))
   const handoffs = base + '/handoffs'
   post(handoffs, 201, (i, b) => work.prepareHandoff(i.actor, i.env, b), (i, b) => {
     const input = record(b), taskId = tokenId(input.taskId)

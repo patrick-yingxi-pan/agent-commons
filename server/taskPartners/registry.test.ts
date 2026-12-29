@@ -293,7 +293,12 @@ test('an expired domain can be renewed by a scoped worker only at its previously
     replacementUrl:'https://someone.example.com'}),failure(400))
   const renewal=r.workerDomainIssue('sandbox',token,app.applicationId,{purpose:'website',expectedRevision:app.revision})
   w.txt.set(renewal.recordName+'.',[renewal.recordValue])
+  const revisionBeforeRead=r.application(owner,'sandbox',app.applicationId).revision
+  assert.equal(r.readDomainChallenge(owner,'sandbox',app.applicationId,renewal.challengeId).state,'pending')
+  assert.equal(r.workerReadDomainChallenge('sandbox',token,app.applicationId,renewal.challengeId).state,'pending')
+  assert.equal(r.application(owner,'sandbox',app.applicationId).revision,revisionBeforeRead)
   assert.equal((await r.workerDomainCheck('sandbox',token,app.applicationId,renewal.challengeId)).state,'verified')
+  assert.equal(r.workerReadDomainChallenge('sandbox',token,app.applicationId,renewal.challengeId).state,'verified')
   await r.recheckDue()
   assert.equal(r.machineEnrollment('sandbox',app.partnerId).identityRevision,1)
   w.advance(day/2)

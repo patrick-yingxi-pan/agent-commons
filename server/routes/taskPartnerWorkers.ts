@@ -18,7 +18,7 @@ export function isPartnerMachineRequest(path: string, req: IncomingMessage) {
   if (suffix === 'oauth/token') return true
   if (!/^Bearer acp_[A-Za-z0-9_-]+$/.test(headerValue(req.headers, 'authorization') ?? '')) return false
   return /^commands(?:\/|$)/.test(suffix) || /^handoffs\/[^/]+\/(?:exchange|attestations)$/.test(suffix) ||
-    /^applications\/[^/]+\/domain-challenges(?:\/[^/]+)?$/.test(suffix)
+    /^applications\/[^/]+\/domain-challenges(?:\/[^/]+(?:\/verify)?)?$/.test(suffix)
 }
 function rawInput(req: IncomingMessage, limit: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -57,11 +57,13 @@ export function registerPartnerWorkerRoutes(router: Router) {
     }
     const form = new URLSearchParams((await rawInput(ctx.req, 32768)).toString('utf8'))
     for (const name of form.keys()) if (form.getAll(name).length !== 1) return fail(400, 'bad_request', 'Duplicate token request field.')
-    return registry.issueToken(env, Object.fromEntries(form))
+    return store.commitPartnerChange(() => registry.issueToken(env, Object.fromEntries(form)))
   }))
   router.formGet(base + '/commands', machineReason, ctx => respond(ctx, 200, () => {
     const { worker, env } = authorize(ctx, 'commands:read')
-    const rows: { commandId: string }[] = env === 'sandbox' ? registry.sandboxCommands(worker.partnerId) : work.commands(worker, env)
+    const rows: { commandId: string }[] = env === 'sandbox'
+      ? registry.sandboxCommands(worker.partnerId)
+      : store.commitPartnerChange(() => { work.maintain(); return work.commands(worker, env) })
     return listPage(ctx.url, worker.partnerId + '/' + env, rows, c => c.commandId)
   }))
   router.formGet(command, machineReason, ctx => respond(ctx, 200, () => {
