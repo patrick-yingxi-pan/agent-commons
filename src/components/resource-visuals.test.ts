@@ -189,3 +189,130 @@ test('data-model conformance locks: UILIB-D2 topology resolution, upstream Bridg
   assert.match(titleBar, /data-fork-lineage-door[\s\S]*?Branched from/, 'SessionTitleBar surfaces forked conversation lineage')
   assert.match(message, /\{own \? 'You' : 'Author'\}/, 'Message distinguishes owner vs shared-visitor user turn attribution')
 })
+
+test('Wave 1F polish locks: Atelier Customize craft, embedded duet topology, @container Bezier geometry, quiet zero-states, WCAG ARIA, and dark-mode IdentityMark', () => {
+  const appearance = source('src', 'components', 'AppearanceCard.tsx')
+  const bridgesSection = source('src', 'components', 'BridgesSection.tsx')
+  const bridgeDiagram = source('src', 'components', 'BridgeTopologyDiagram.tsx')
+  const workspaceTopology = source('src', 'components', 'WorkspaceTopologyVisual.tsx')
+  const visuals = source('src', 'components', 'ResourceVisuals.tsx')
+  const deferredVisuals = source('src', 'components', 'DeferredResourceVisuals.tsx')
+  const publicFace = source('src', 'components', 'PublicFace.tsx')
+
+  // 1. AppearanceCard: 2-line Atelier blurbs, non-duplicated Atelier active row, and Plane-2 SubTabs track contrast
+  const checkAppearance = (src: string) => {
+    assert.match(
+      src,
+      /line-clamp-2 text-\[11px\] leading-snug text-ink-faint">\{option\.blurb\}/,
+      'Atelier cards render 2-line luxury material descriptions without single-line mid-word truncation',
+    )
+    assert.doesNotMatch(
+      src,
+      /truncate[^>]*>\{option\.blurb\}/,
+      'Atelier card descriptions must not use single-line truncate',
+    )
+    assert.match(
+      src,
+      /preset\.family === 'atelier'[\s\S]*?Classic &amp; Vivid archive/,
+      'Atelier selection avoids echoing the active preset title and blurb twice',
+    )
+    assert.match(
+      src,
+      /function SubTabs[\s\S]*?rounded-lg border border-line bg-panel-2\/70 p-1/,
+      'SubTabs seats its segmented track on bg-panel-2/70 so active bg-surface pills have crisp contrast',
+    )
+  }
+  checkAppearance(appearance)
+  assert.throws(
+    () => checkAppearance(appearance.replace('line-clamp-2 text-[11px] leading-snug text-ink-faint">{option.blurb}', 'truncate text-[11px]">{option.blurb}')),
+    /2-line luxury material descriptions/,
+  )
+
+  // 2. BridgesSection & BridgeTopologyDiagram: embedded FoldSection variant, Bindery duet tokens, and sr-only relationship list
+  const checkBridgeTopology = (sectionSrc: string, diagramSrc: string) => {
+    assert.match(
+      sectionSrc,
+      /<FoldSection[\s\S]*?title="Bridge fan-out"[\s\S]*?<BridgeTopologyDiagram[^>]*\bembedded\b/,
+      'Bridge detail FoldSection mounts the embedded frameless BridgeTopologyDiagram variant',
+    )
+    assert.match(diagramSrc, /var\(--color-co\)/, 'Layer-1 machine runtime signal wears --color-co')
+    assert.match(diagramSrc, /var\(--color-accent\)/, 'Layer-2 human-provisioned commitment wears --color-accent')
+    assert.match(diagramSrc, /aria-describedby=\{summaryId\}[\s\S]*?className="sr-only"/, 'BridgeTopologyDiagram exposes an sr-only topology summary')
+  }
+  checkBridgeTopology(bridgesSection, bridgeDiagram)
+  assert.throws(
+    () => checkBridgeTopology(bridgesSection.replace(/\bembedded\b/g, ''), bridgeDiagram),
+    /embedded frameless BridgeTopologyDiagram/,
+  )
+
+  // 3. WorkspaceTopologyVisual: @container root, @md responsive switch, widened Bezier gutters, +N more matrix overflow, and sr-only edge summary
+  const checkWorkspaceTopology = (topoSrc: string) => {
+    assert.match(
+      topoSrc,
+      /data-workspace-topology[\s\S]*?className="@container\b/,
+      'WorkspaceTopologyVisual roots its own @container for split-pane responsiveness',
+    )
+    assert.match(
+      topoSrc,
+      /@md:grid-cols-3 @md:gap-x-9 @xl:gap-x-12/,
+      'WorkspaceTopologyVisual switches at @md and widens horizontal Bezier gutters',
+    )
+    assert.match(topoSrc, /data-workspace-topology-summary/, 'WorkspaceTopologyVisual provides an sr-only edge summary')
+    assert.match(topoSrc, /data-matrix-overflow-agents/, 'Commission Matrix surfaces +N more agent overflow instead of silently truncating')
+  }
+  checkWorkspaceTopology(workspaceTopology)
+  assert.throws(
+    () => checkWorkspaceTopology(workspaceTopology.replace('@md:gap-x-9 @xl:gap-x-12', '@xl:gap-5')),
+    /widens horizontal Bezier gutters/,
+  )
+
+  // 4. Quiet zero-states & WCAG 2.2 AA ARIA roles/labels
+  const checkVisualsAndAria = (visSrc: string, defSrc: string) => {
+    assert.match(defSrc, /data-project-pulse="quiet"/, 'ProjectPulseBand collapses zero-activity projects into a single-line quiet status strip')
+    assert.match(visSrc, /if \(!centerLabel \|\| !hasConnections\) return null/, 'ConnectedResourcesEgoStrip collapses when 0 resources are connected')
+    assert.match(visSrc, /if \(total === 0\) return null[\s\S]*?data-mcp-admission-visual="quiet"/, 'McpAdmissionWafer collapses on 0 discovered tools and quiets on 0 admitted tools')
+    assert.match(
+      visSrc,
+      /<div\s+role="img"\s+aria-label=\{`Sub-goal lease/,
+      'SubGoalLeaseHorizonBar pairs aria-label with valid role="img"',
+    )
+    assert.match(
+      visSrc,
+      /<span\s+data-routine-run-glyphs\s+role="img"\s+aria-label=/,
+      'RoutineRowRunGlyphs pairs aria-label with valid role="img"',
+    )
+    assert.match(
+      visSrc,
+      /aria-label=\{`\$\{channelLabel\} — \$\{o\.label\}: \$\{count\}/,
+      'AuditContingencyMatrix cell filter buttons announce channel, outcome, and count',
+    )
+  }
+  checkVisualsAndAria(visuals, deferredVisuals)
+  assert.throws(
+    () => checkVisualsAndAria(visuals.replace('role="img"', ''), deferredVisuals),
+    /SubGoalLeaseHorizonBar pairs aria-label with valid role="img"/,
+  )
+
+  // 5. Dark-mode-adaptive IdentityMark contrast >= 4.5:1 across all 360 hues in both Light and Dark modes
+  const match = publicFace.match(
+    /backgroundColor:\s*`light-dark\(hsl\(\$\{hue\}\s+(\d+)%\s+(\d+)%\),\s*hsl\(\$\{hue\}\s+(\d+)%\s+(\d+)%\)\)`[\s\S]*?color:\s*`light-dark\(hsl\(\$\{hue\}\s+(\d+)%\s+(\d+)%\),\s*hsl\(\$\{hue\}\s+(\d+)%\s+(\d+)%\)\)`/,
+  )
+  assert.ok(match, 'IdentityMark uses CSS light-dark() HSL ramps for Light and Dark modes')
+  const [, lBgS, lBgL, dBgS, dBgL, lFgS, lFgL, dFgS, dFgL] = match.map(Number)
+  const hslLum = (h: number, sPct: number, lPct: number) => {
+    const s = sPct / 100
+    const l = lPct / 100
+    const k = (n: number) => (n + h / 30) % 12
+    const a = s * Math.min(l, 1 - l)
+    const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)))
+    const [r, g, b] = [f(0), f(8), f(4)].map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+  }
+  const cr = (l1: number, l2: number) => (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
+  for (let hue = 0; hue < 360; hue += 1) {
+    const lightContrast = cr(hslLum(hue, lBgS!, lBgL!), hslLum(hue, lFgS!, lFgL!))
+    const darkContrast = cr(hslLum(hue, dBgS!, dBgL!), hslLum(hue, dFgS!, dFgL!))
+    assert.ok(lightContrast >= 4.5, `IdentityMark light contrast at hue ${hue} clears 4.5:1 (got ${lightContrast.toFixed(2)})`)
+    assert.ok(darkContrast >= 4.5, `IdentityMark dark contrast at hue ${hue} clears 4.5:1 (got ${darkContrast.toFixed(2)})`)
+  }
+})

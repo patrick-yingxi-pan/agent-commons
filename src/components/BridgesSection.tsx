@@ -693,6 +693,7 @@ function BridgeDetailPage({
         <BridgeTopologyDiagram
           bridges={[bridge]}
           focusedBridgeId={bridge.id}
+          embedded
           onOpenLayer2={onOpenLayer2}
         />
       </FoldSection>

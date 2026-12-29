@@ -27,13 +27,13 @@ export function IdentityMark({ name, size = 13 }: { name?: string; size?: number
         width: size,
         height: size,
         fontSize: Math.max(8, Math.round(size * 0.55)),
-        backgroundColor: `hsl(${hue} 50% 88%)`,
-        color: `hsl(${hue} 45% 32%)`,
+        backgroundColor: `light-dark(hsl(${hue} 48% 89%), hsl(${hue} 42% 22%))`,
+        color: `light-dark(hsl(${hue} 52% 24%), hsl(${hue} 68% 84%))`,
       }}
       // The initial is PAINT, not text (CSS content from data-initial): a real text
       // node would leak into text selection ("Pby Personal" on copy) and into
       // text-matching assertions — the letter is texture, exactly like the color.
-      className="inline-flex shrink-0 select-none items-center justify-center rounded-full font-semibold leading-none before:content-[attr(data-initial)]"
+      className="inline-flex shrink-0 select-none items-center justify-center rounded-full font-semibold leading-none ring-1 ring-inset ring-current/15 before:content-[attr(data-initial)]"
     />
   )
 }
