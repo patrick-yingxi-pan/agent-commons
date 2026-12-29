@@ -56,6 +56,8 @@ export interface ContextUsage {
   /** The breakdown rows, in display order: the loaded categories, then Free
    *  space (when the window is known), then the deferred categories. */
   segments: ContextSegment[]
+  /** Estimated tokens from attached file/folder/artifact/discussion snapshots. */
+  attachmentTokens?: number
 }
 
 /** One rolling plan-limit window (a 5-hour bucket, the weekly cap, …). */
@@ -88,6 +90,14 @@ export interface UsageModelRef {
   modelLabel?: string
 }
 
+/** Cumulative per-provider token accounting for one tenant, plus live in-flight
+ *  pre-turn reservations on that provider. */
+export interface ProviderUsageBreakdownEntry {
+  inputTokens: number
+  outputTokens: number
+  reservedTokens?: number
+}
+
 /** Partial selected-model context plus caller-tenant app limits. The indicator
  * renders context only; details list local windows by stable key. This snapshot
  * contains no provider account quota, balance, rate-limit or billing data. */
@@ -96,7 +106,13 @@ export interface UsageSnapshot {
   limits: UsageWindow[]
   /** What cognition the context figures are measured against (see UsageModelRef). */
   model?: UsageModelRef
+  /** Total tokens currently reserved by in-flight model turns/holds for this tenant. */
+  reservedTokens?: number
+  /** Per-provider input/output/reserved token breakdown for this tenant. */
+  byProvider?: Record<string, ProviderUsageBreakdownEntry>
 }
+
+export type UsageSummary = UsageSnapshot
 
 // ── Pure metering helpers (shared by server + client) ────────────────────────
 // Kept here, with the types, so the server's meter and the client's live context
@@ -149,14 +165,21 @@ const seg = (s: SegmentSpec, pct?: number): ContextSegment => ({
  *  header. `windowTokens` undefined = no capacity in the model catalog —
  *  percentages and Free space are uncomputable, so the rows carry token counts
  *  only (the honest degradation, not a fabricated capacity). */
-function finalize(loaded: SegmentSpec[], windowTokens?: number, deferred: SegmentSpec[] = []): ContextUsage {
+function finalize(
+  loaded: SegmentSpec[],
+  windowTokens?: number,
+  deferred: SegmentSpec[] = [],
+  attachmentTokens?: number,
+): ContextUsage {
   const usedTokens = loaded.reduce((n, s) => n + s.rawTokens, 0)
+  const attachmentField = attachmentTokens !== undefined ? { attachmentTokens } : {}
   if (windowTokens === undefined) {
     return {
       used: formatTokens(usedTokens),
       total: '—',
       pct: 0,
       segments: [...loaded.map((s) => seg(s)), ...deferred.map((s) => seg(s))],
+      ...attachmentField,
     }
   }
   const pctOf = (raw: number) => Math.round((raw / windowTokens) * 1000) / 10
@@ -172,6 +195,7 @@ function finalize(loaded: SegmentSpec[], windowTokens?: number, deferred: Segmen
     pct: Math.min(100, Math.round((usedTokens / windowTokens) * 100)),
     windowTokens,
     segments,
+    ...attachmentField,
   }
 }
 
@@ -184,6 +208,8 @@ export interface ContextParts {
   systemToolsTokens: number
   /** Base system framing, excluding per-turn additions. */
   systemPromptTokens: number
+  /** Served file/folder/artifact/discussion snapshot text estimate. */
+  attachmentTokens?: number
 }
 
 /** A partial context estimate against the resolved model's
@@ -191,13 +217,19 @@ export interface ContextParts {
  *  unknown-capacity mode). Only the supplied categories make up `used`; the
  *  remainder is estimated Free space. No category or collection count is seeded. */
 export function contextBreakdown(parts: ContextParts, windowTokens?: number): ContextUsage {
+  const attachmentTokens = Math.max(0, parts.attachmentTokens ?? 0)
   return finalize(
     [
       { id: 'messages', label: 'Messages', rawTokens: Math.max(0, parts.messageTokens), tone: 'messages' },
+      ...(attachmentTokens > 0
+        ? [{ id: 'attachments', label: 'Attachments', rawTokens: attachmentTokens, tone: 'memory' as const }]
+        : []),
       { id: 'systemTools', label: 'System tools', rawTokens: parts.systemToolsTokens, tone: 'systemTools' },
       { id: 'systemPrompt', label: 'System prompt', rawTokens: parts.systemPromptTokens, tone: 'systemPrompt' },
     ],
     windowTokens,
+    [],
+    parts.attachmentTokens !== undefined || attachmentTokens > 0 ? attachmentTokens : undefined,
   )
 }
 
@@ -219,5 +251,7 @@ export function withLiveMessages(context: ContextUsage, messageTokens: number, o
     .filter((s) => s.deferred)
     .map(({ id, label, rawTokens, tone, count, deferred }) => ({ id, label, rawTokens, tone, count, deferred }))
   // No segments yet (first paint before the snapshot loads) — nothing to derive.
-  return loaded.length ? finalize(loaded, opts ? opts.window : context.windowTokens, deferred) : context
+  return loaded.length
+    ? finalize(loaded, opts ? opts.window : context.windowTokens, deferred, context.attachmentTokens)
+    : context
 }

@@ -1,6 +1,6 @@
 /** Tenant-owned rolling usage. Only counters and period anchors are durable;
  * subscription ceilings remain code-owned, never imported from a backup. */
-import type { Budget } from '../contract/index.ts'
+import type { Budget, ProviderUsageBreakdownEntry } from '../contract/index.ts'
 import {
   BudgetError, createUsageMeter, MAX_USAGE_STATE_START, parseUsageMeterState, USAGE_WINDOW_DEFINITIONS,
   type UsageMeter, type UsageMeterState,
@@ -93,9 +93,34 @@ export function parseUsageMeterEntries(value: unknown): UsageMeterEntries {
   return entries
 }
 
+export interface TurnUsageReservationHandle {
+  readonly id: string
+  readonly tenantId: string
+  readonly providerId?: string
+  readonly estimatedTokens: number
+  release(): void
+  settle(actual?: { inputTokens: number; outputTokens: number }): void
+}
+
+interface TurnUsageReservationEntry {
+  id: string
+  tenantId: string
+  providerId?: string
+  remaining: number
+}
+
+function parseHardCapEnv(raw: string | undefined): number | undefined {
+  if (typeof raw !== 'string' || !raw.trim()) return undefined
+  const parsed = Number(raw.trim())
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined
+}
+
 export class UsageRegistry {
   private meters = new Map<string, UsageMeter>()
   private reservations = new Map<string, UsageReservationState>()
+  private providerTotals = new Map<string, Map<string, { inputTokens: number; outputTokens: number }>>()
+  private turnReservations = new Map<string, TurnUsageReservationEntry>()
+  private turnReservationSeq = 0
   private readonly now: () => number
   private readonly defaultTenantId: () => string
 
@@ -105,12 +130,143 @@ export class UsageRegistry {
     this.meters.set(defaultTenantId(), createUsageMeter(now))
   }
 
-  record(inputTokens: number, outputTokens: number, tenantId = this.defaultTenantId()): void {
+  record(inputTokens: number, outputTokens: number, tenantId = this.defaultTenantId(), providerId?: string): void {
     if (!tenantKey(tenantId)) throw new Error('The usage tenant is invalid.')
+    if (providerId !== undefined && !tenantKey(providerId)) throw new Error('The usage provider is invalid.')
+    if (providerId !== undefined) {
+      const prev = this.providerTotals.get(tenantId)?.get(providerId)
+      if (prev && (prev.inputTokens > Number.MAX_SAFE_INTEGER - inputTokens || prev.outputTokens > Number.MAX_SAFE_INTEGER - outputTokens)) {
+        throw new RangeError('Usage token counts exceed the safe integer range.')
+      }
+    }
     const meter = this.meters.get(tenantId) ?? createUsageMeter(this.now, false)
     // A rejected first report must not retain even an empty tenant/period.
     meter.record(inputTokens, outputTokens)
     this.meters.set(tenantId, meter)
+    if (providerId !== undefined) {
+      let byProvider = this.providerTotals.get(tenantId)
+      if (!byProvider) {
+        byProvider = new Map()
+        this.providerTotals.set(tenantId, byProvider)
+      }
+      const prev = byProvider.get(providerId) ?? { inputTokens: 0, outputTokens: 0 }
+      byProvider.set(providerId, {
+        inputTokens: prev.inputTokens + inputTokens,
+        outputTokens: prev.outputTokens + outputTokens,
+      })
+    }
+  }
+
+  /** Atomic pre-turn in-flight token reservation. Checks `used + reserved + estimated <= limit`
+   *  against configured hard caps (`USAGE_DAILY_LIMIT` / `USAGE_WEEKLY_LIMIT` / `USAGE_PROVIDER_LIMIT`
+   *  and applicable rolling/provider budgets) before admitting concurrent turn work. */
+  reserveTurnUsage(
+    tenantId: string,
+    providerId: string | undefined,
+    estimatedTokens: number,
+    budgets: readonly (Budget | undefined)[] = [],
+  ): TurnUsageReservationHandle {
+    if (!tenantKey(tenantId) || (providerId !== undefined && !tenantKey(providerId)) ||
+        !Number.isSafeInteger(estimatedTokens) || estimatedTokens < 0) {
+      throw new UsageReservationError('invalid')
+    }
+    const labels = USAGE_WINDOW_DEFINITIONS.map(window => window.label)
+    if (overBudget(budgets, labels)) throw new UsageReservationError('invalid')
+    if (this.reservations.size + this.turnReservations.size >= MAX_RESERVATIONS) {
+      throw new UsageReservationError('limit')
+    }
+
+    const meter = this.meters.get(tenantId) ?? createUsageMeter(this.now, false)
+    const meterState = meter.snapshot()
+    const baseCeilings = meter.planCeilings()
+    const now = this.now()
+    const dailyEnvCap = parseHardCapEnv(process.env.USAGE_DAILY_LIMIT)
+    const weeklyEnvCap = parseHardCapEnv(process.env.USAGE_WEEKLY_LIMIT)
+    const providerEnvCap = parseHardCapEnv(process.env.USAGE_PROVIDER_LIMIT)
+
+    for (const window of USAGE_WINDOW_DEFINITIONS) {
+      const base = baseCeilings.find(row => row.label === window.label)!
+      let ceiling = this.effectiveCeiling(base, window.label, budgets)
+      if (window.key === 'fiveHour' && dailyEnvCap !== undefined) ceiling = Math.min(ceiling, dailyEnvCap)
+      if (window.key === 'weekly' && weeklyEnvCap !== undefined) ceiling = Math.min(ceiling, weeklyEnvCap)
+      const used = meterState[window.key].consumed
+      const reserved = this.reservedFor(tenantId, window.label, now)
+      if (used + reserved + estimatedTokens > ceiling) {
+        throw new UsageReservationError('limit')
+      }
+    }
+
+    if (providerEnvCap !== undefined && providerId !== undefined) {
+      const provTotals = this.providerTotals.get(tenantId)?.get(providerId)
+      const provUsed = (provTotals?.inputTokens ?? 0) + (provTotals?.outputTokens ?? 0)
+      const provReserved = this.turnReservedForProvider(tenantId, providerId)
+      if (provUsed + provReserved + estimatedTokens > providerEnvCap) {
+        throw new UsageReservationError('limit')
+      }
+    }
+
+    const id = `turn-hold-${++this.turnReservationSeq}`
+    if (estimatedTokens > 0) {
+      this.turnReservations.set(id, {
+        id,
+        tenantId,
+        ...(providerId ? { providerId } : {}),
+        remaining: estimatedTokens,
+      })
+    }
+    const release = (): void => {
+      this.turnReservations.delete(id)
+    }
+    const settle = (actual?: { inputTokens: number; outputTokens: number }): void => {
+      const entry = this.turnReservations.get(id)
+      if (!entry) return
+      if (!actual) {
+        this.turnReservations.delete(id)
+        return
+      }
+      const spent =
+        (Number.isSafeInteger(actual.inputTokens) && actual.inputTokens > 0 ? actual.inputTokens : 0) +
+        (Number.isSafeInteger(actual.outputTokens) && actual.outputTokens > 0 ? actual.outputTokens : 0)
+      entry.remaining = Math.max(0, entry.remaining - spent)
+      if (entry.remaining === 0) this.turnReservations.delete(id)
+    }
+    return {
+      id,
+      tenantId,
+      ...(providerId ? { providerId } : {}),
+      estimatedTokens,
+      release,
+      settle,
+    }
+  }
+
+  providerBreakdown(tenantId = this.defaultTenantId()): Record<string, ProviderUsageBreakdownEntry> {
+    if (!tenantKey(tenantId)) throw new Error('The usage tenant is invalid.')
+    const out: Record<string, ProviderUsageBreakdownEntry> = {}
+    const recorded = this.providerTotals.get(tenantId)
+    if (recorded) {
+      for (const [providerId, counts] of recorded) {
+        out[providerId] = {
+          inputTokens: counts.inputTokens,
+          outputTokens: counts.outputTokens,
+          reservedTokens: 0,
+        }
+      }
+    }
+    for (const hold of this.turnReservations.values()) {
+      if (hold.tenantId !== tenantId || !hold.providerId || hold.remaining <= 0) continue
+      const existing = out[hold.providerId]
+      if (existing) {
+        existing.reservedTokens = (existing.reservedTokens ?? 0) + hold.remaining
+      } else {
+        out[hold.providerId] = {
+          inputTokens: 0,
+          outputTokens: 0,
+          reservedTokens: hold.remaining,
+        }
+      }
+    }
+    return out
   }
 
   /** Reserve one bounded model response before I/O. True means newly reserved;
@@ -173,9 +329,10 @@ export class UsageRegistry {
 
   reserved(tenantId = this.defaultTenantId()): number {
     if (!tenantKey(tenantId)) throw new UsageReservationError('invalid')
-    return this.activeRows(tenantId).reduce((sum, row) => {
+    const durable = this.activeRows(tenantId).reduce((sum, row) => {
       return sum + (this.hasLiveHold(row) ? this.remaining(row) : 0)
     }, 0)
+    return durable + this.turnReservedForTenant(tenantId)
   }
 
   snapshotReservations(): UsageReservationState[] {
@@ -251,6 +408,8 @@ export class UsageRegistry {
     if (entries === undefined) next.set(this.defaultTenantId(), createUsageMeter(this.now, demoWorld))
     else for (const [id, state] of entries) next.set(id, createUsageMeter(this.now, false, state))
     this.meters = next
+    this.providerTotals.clear()
+    this.turnReservations.clear()
   }
 
   /** Intersect every applicable ceiling per window, including existing holds.
@@ -263,9 +422,13 @@ export class UsageRegistry {
     const state = meter.snapshot()
     const baseWindows = meter.planCeilings()
     const now = this.now()
+    const dailyEnvCap = parseHardCapEnv(process.env.USAGE_DAILY_LIMIT)
+    const weeklyEnvCap = parseHardCapEnv(process.env.USAGE_WEEKLY_LIMIT)
     for (const window of USAGE_WINDOW_DEFINITIONS) {
       const base = baseWindows.find(row => row.label === window.label)!
-      const ceiling = this.effectiveCeiling(base, window.label, budgets)
+      let ceiling = this.effectiveCeiling(base, window.label, budgets)
+      if (window.key === 'fiveHour' && dailyEnvCap !== undefined) ceiling = Math.min(ceiling, dailyEnvCap)
+      if (window.key === 'weekly' && weeklyEnvCap !== undefined) ceiling = Math.min(ceiling, weeklyEnvCap)
       const usageWindow = state[window.key]
       const occupancy = usageWindow.consumed + this.reservedFor(tenantId, window.label, now)
       if (occupancy >= ceiling) return { label: window.label, ceiling }
@@ -288,7 +451,7 @@ export class UsageRegistry {
   }
 
   private reservedFor(tenantId: string, label: string, now = this.now()): number {
-    return this.activeRows(tenantId).reduce((sum, row) => {
+    const durable = this.activeRows(tenantId).reduce((sum, row) => {
       if (row.status === 'active') return sum + this.remaining(row)
       const start = label === USAGE_WINDOW_DEFINITIONS[0].label ? row.fiveHourStart : row.weeklyStart
       const definition = USAGE_WINDOW_DEFINITIONS.find(window => window.label === label)!
@@ -297,6 +460,23 @@ export class UsageRegistry {
       if (now >= start && now - start >= definition.windowMs) return sum
       return sum + this.remaining(row)
     }, 0)
+    return durable + this.turnReservedForTenant(tenantId)
+  }
+
+  private turnReservedForTenant(tenantId: string): number {
+    let total = 0
+    for (const hold of this.turnReservations.values()) {
+      if (hold.tenantId === tenantId && hold.remaining > 0) total += hold.remaining
+    }
+    return total
+  }
+
+  private turnReservedForProvider(tenantId: string, providerId: string): number {
+    let total = 0
+    for (const hold of this.turnReservations.values()) {
+      if (hold.tenantId === tenantId && hold.providerId === providerId && hold.remaining > 0) total += hold.remaining
+    }
+    return total
   }
 
   private hasLiveHold(row: UsageReservationState): boolean {

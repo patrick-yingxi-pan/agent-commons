@@ -9,14 +9,16 @@
  *  proposal tools are withheld because an unattended turn cannot ask for fresh
  *  consent, while connector contexts authored into the routine carry standing
  *  approval. */
-import type { Agent, Message, ModelProvider, ScheduledRun, ScheduledTask } from '../contract/index.ts'
+import type { Agent, Budget, Message, ModelProvider, ScheduledRun, ScheduledTask } from '../contract/index.ts'
 import type { ScheduledArtifactSpec } from '../contract/scheduledArtifact.ts'
 import { createRoutineArtifactCapture } from './routineArtifact.ts'
-import { generateReply, resolvedModelId, type ReplyResult } from './generate.ts'
+import { generateReply, resolvedModelId, systemPrompt, type ReplyResult } from './generate.ts'
 import { positiveNumberEnv } from './env.ts'
 import { UsageRecordingError } from './modelUsage.ts'
 import { PersistenceWriteError } from './persistence/persist.ts'
 import { store, type RoutineExecutionContext } from './store/index.ts'
+import { estimateTokens } from './usage.ts'
+import { UsageReservationError, type TurnUsageReservationHandle } from './usageRegistry.ts'
 
 export interface RoutineRunStore {
   pendingScheduleRuns(): Array<{ taskId: string; runId: string; nextAttemptAt: number }>
@@ -42,7 +44,13 @@ export interface RoutineRunStore {
     finishedAt?: number,
   ): ScheduledRun | undefined
   modelSpendLimit(agent: Agent, provider: ModelProvider, tenantId: string): { label: string; ceiling: number } | null
-  recordUsage(inputTokens: number, outputTokens: number, tenantId?: string): void
+  reserveTurnUsage?(
+    tenantId: string,
+    providerId: string | undefined,
+    estimatedTokens: number,
+    budgets?: readonly (Budget | undefined)[],
+  ): TurnUsageReservationHandle
+  recordUsage(inputTokens: number, outputTokens: number, tenantId?: string, providerId?: string): void
   recordGenerationOutcome(outcome: 'ok' | 'fallback' | 'aborted' | 'error'): void
 }
 
@@ -288,17 +296,48 @@ export function createRoutineRunner(
       return
     }
 
+    const promptText = executionPrompt(ctx.task, output)
+    const workerAgent = headlessAgent(ctx.agent)
+    const estimatedTokens = Math.max(
+      1,
+      estimateTokens(promptText) +
+        estimateTokens(systemPrompt({ id: ctx.sessionId, title: ctx.task.name }, workerAgent)),
+    )
+    let reservation: TurnUsageReservationHandle | undefined
+    if (runStore.reserveTurnUsage) {
+      try {
+        reservation = runStore.reserveTurnUsage(ctx.tenantId, ctx.provider.id, estimatedTokens, [
+          ctx.agent.budget,
+          ctx.provider.plan,
+        ])
+      } catch (error) {
+        if (error instanceof UsageReservationError && error.code === 'limit') {
+          retryOrFail(
+            ctx,
+            'budget_exceeded',
+            'Plan limit reached while in-flight token reservations are active — this run was refused. Try again after active turns settle or the window resets.',
+            false,
+          )
+          return
+        }
+        throw error
+      }
+    }
+
     try {
       const routineArtifact = output && output.kind !== 'doc' ? createRoutineArtifactCapture(output) : undefined
       const providerConfig = { ...ctx.providerConfig, ...(ctx.modelId ? { model: ctx.modelId } : {}) }
       const result = await generate(
         { id: ctx.sessionId, title: ctx.task.name },
-        headlessAgent(ctx.agent),
-        executionPrompt(ctx.task, output),
+        workerAgent,
+        promptText,
         {
           onStart: () => {},
           onDelta: () => {},
-          onUsage: (usage) => runStore.recordUsage(usage.inputTokens, usage.outputTokens, ctx.tenantId),
+          onUsage: (usage) => {
+            runStore.recordUsage(usage.inputTokens, usage.outputTokens, ctx.tenantId, ctx.provider.id)
+            reservation?.settle(usage)
+          },
         },
         controller.signal,
         providerConfig,
@@ -364,6 +403,8 @@ export function createRoutineRunner(
         error instanceof Error ? `Routine execution failed: ${error.message}` : 'Routine execution failed unexpectedly.',
         retryable,
       )
+    } finally {
+      reservation?.release()
     }
   }
 

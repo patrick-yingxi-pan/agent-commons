@@ -204,6 +204,7 @@ import {
   parseCadence,
   seedGraph,
   FOLLOW_ROSTER_CAP,
+  MAX_GRANT_NOTE_CHARS,
   canonicalGrantNote,
   PROPOSABLE_SCHEDULE_FIELDS,
   SHARE_TIERS,
@@ -221,7 +222,7 @@ import {
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { fsReader, type FsReader } from '../fs.ts'
-import { attachmentImageRef, attachmentSnapshotId, isAttachmentInput } from '../../contract/attachmentInput.ts'
+import { attachmentImageRef, attachmentSnapshotId, attachmentText, isAttachmentInput, planAttachmentInput, workspaceInputAttachments } from '../../contract/attachmentInput.ts'
 import { buildDiscussionSnapshot, discussionIdFromContextId } from '../../contract/discussionSnapshot.ts'
 import { artifactIdFromContextId, buildArtifactSnapshot } from '../../contract/artifactSnapshot.ts'
 import type {
@@ -242,14 +243,14 @@ import type {
   RotatedBridgeSecretResponse,
   UpdateBridgeRequest,
 } from '../../contract/index.ts'
-import { fsRecentKey, parseBridgeFsSourceId, parseFsRecentKey, docBlockText, MAX_ARTIFACT_BLOCK_CHARS, withDocBlockText } from '../../contract/index.ts'
+import { fsRecentKey, parseBridgeFsSourceId, parseFsRecentKey, docBlockText, MAX_ARTIFACT_BLOCK_CHARS, sheetCellSource, withDocBlockText } from '../../contract/index.ts'
 import { resolveIdentity, ANONYMOUS_IDENTITY, LOCAL_IDENTITY } from '../identity.ts'
 import { nonNegativeIntEnv } from '../env.ts'
 import { SAVED_CONTEXTS, CONNECTED_CONNECTOR_IDS, CONNECTED_MCP_IDS } from '../data/savedContexts.ts'
 import { connectorDetail } from '../data/connectorDetails.ts'
 import { ARTIFACT_CONTENT } from '../data/artifactContent.ts'
 import { estimateTokens, mintBudget } from '../usage.ts'
-import { UsageRegistry } from '../usageRegistry.ts'
+import { UsageRegistry, type TurnUsageReservationHandle } from '../usageRegistry.ts'
 import { providerUsage } from '../providerUsage.ts'
 // Transient observations from a replaced world cannot become current again,
 // even when the restored snapshot contains the same ids and revisions.
@@ -461,6 +462,16 @@ function defaultTenantId(): string {
  *  authority stays strict.) */
 function seedVisibleTo(tenantId: string): boolean {
   return tenantId === defaultTenantId() || tenantId === 'tenant-acme'
+}
+
+/** Unstamped co-located Bridges (`bridge-local`) belong to the local machine /
+ *  default owner namespace. On ungated native/mock boots (`NATIVE && !authGate`),
+ *  local workspace switches still belong to the device owner; on hosted web or
+ *  behind `AUTH_GATE=require`, foreign tenants must never see or read host `/fs/*`. */
+function unstampedBridgeVisibleTo(viewerTenantId?: string): boolean {
+  if (!viewerTenantId) return true
+  if (seedVisibleTo(viewerTenantId)) return true
+  return NATIVE && process.env.AUTH_GATE !== 'require'
 }
 
 /** FWD-6 O-D5 — member access is a UNION at the walls, never a switched world:
@@ -2301,7 +2312,10 @@ const exactProviderById = (id?: string, viewerTenantId?: string): ModelProvider 
   const stored = MODEL_PROVIDERS.get(id)
   if (stored) return viewerTenantId && !registryVisible(stored, viewerTenantId) ? undefined : stored
   if (id.startsWith('bridge-provider-')) {
-    return bridges.projectedProviders(viewerTenantId).find((p) => p.id === id)
+    return bridges
+      .projectedProviders(viewerTenantId)
+      .filter((p) => p.tenantId !== undefined || unstampedBridgeVisibleTo(viewerTenantId))
+      .find((p) => p.id === id)
   }
   return undefined
 }
@@ -3108,6 +3122,7 @@ const sessionContextBindings = new Map<string, SessionContext[]>([
 // fields on first read (server/workspace.ts), then replaced by the client's
 // write-through as context attaches/detaches. Persisted to disk (see persist.ts).
 const sessionWorkspaces = new Map<string, SessionWorkspace>()
+const sessionWorkspaceRevisions = new Map<string, number>()
 let imageAssets = new ImageAssetRegistry()
 
 /** A session title from its first message — the leading words, trimmed to a row-
@@ -3470,14 +3485,19 @@ function summarizeBridgeDaemonToolOutput(output: unknown, fallbackLabel: string)
 registerBridgeConnectorDetailResolver((contextId, tenantId) => {
   const resolved = bridges.resolveProjectedContext(contextId, tenantId)
   if (!resolved) return undefined
-  if (resolved.bridge.tenantId && resolved.bridge.tenantId !== tenantId) return undefined
+  if (resolved.bridge.tenantId ? resolved.bridge.tenantId !== tenantId : !unstampedBridgeVisibleTo(tenantId)) return undefined
   return bridges.projectedConnectorDetail(contextId, tenantId)
 })
 
 registerBridgeConnectorExecutor(async (invocation, env) => {
   if (!invocation.connectorId.startsWith('bridge-context-')) return undefined
   const resolved = bridges.resolveProjectedContext(invocation.connectorId, invocation.tenantId)
-  if (!resolved || (resolved.bridge.tenantId && resolved.bridge.tenantId !== invocation.tenantId)) {
+  if (
+    !resolved ||
+    (resolved.bridge.tenantId
+      ? resolved.bridge.tenantId !== invocation.tenantId
+      : !unstampedBridgeVisibleTo(invocation.tenantId))
+  ) {
     return {
       ok: false,
       message: 'This Bridge context is no longer provisioned. Check its status in Bridges.',
@@ -3671,7 +3691,7 @@ function resolveFsReader(
   const parsed = parseBridgeFsSourceId(sourceId)
   if (!parsed) return undefined
   const bridge = bridges.get(parsed.bridgeId, viewerTenantId)
-  if (!bridge || bridge.status !== 'online') return undefined
+  if (!bridge || (bridge.tenantId === undefined && !unstampedBridgeVisibleTo(viewerTenantId)) || bridge.status !== 'online') return undefined
   if (!bridges.fsOfferingProvisioned(parsed.bridgeId, parsed.offeringId, viewerTenantId)) return undefined
   const mapped = bridgeFs(bridge)
   if (!mapped?.supports(capability)) return undefined
@@ -3689,7 +3709,7 @@ function resolveDaemonFsReader(
   const parsed = parseBridgeFsSourceId(sourceId)
   if (!parsed) return undefined
   const bridge = bridges.get(parsed.bridgeId, viewerTenantId)
-  if (!bridge || bridge.status !== 'online') return undefined
+  if (!bridge || (bridge.tenantId === undefined && !unstampedBridgeVisibleTo(viewerTenantId)) || bridge.status !== 'online') return undefined
   if (!bridges.fsOfferingProvisioned(parsed.bridgeId, parsed.offeringId, viewerTenantId)) return undefined
   if (bridgeFs(bridge) || !bridges.hasActiveDaemon(bridge.id)) return undefined
   const daemonFs = daemonBridgeFs(bridge, parsed.offeringId, (cmd) =>
@@ -3711,7 +3731,7 @@ function folderSnapshotStillPermitted(snapshot: ServedFolderSnapshot, viewerTena
   const parsed = parseBridgeFsSourceId(snapshot.sourceId)
   if (!parsed) return false
   const bridge = bridges.get(parsed.bridgeId, viewerTenantId)
-  if (!bridge || bridge.status !== 'online') return false
+  if (!bridge || (bridge.tenantId === undefined && !unstampedBridgeVisibleTo(viewerTenantId)) || bridge.status !== 'online') return false
   if (!bridges.fsOfferingProvisioned(parsed.bridgeId, parsed.offeringId, viewerTenantId)) return false
   const mapped = bridgeFs(bridge)
   if (mapped) return mapped.permitsFolderSnapshot(snapshot.path, snapshot.files)
@@ -3723,7 +3743,12 @@ function folderSnapshotStillPermitted(snapshot: ServedFolderSnapshot, viewerTena
  *  backend's cloud storage, plus any online, provisioned Bridge advertising fs
  *  access that the broker can read. The client prepends its own `ui-host` source. */
 function fsSourceList(viewerTenantId?: string): FsSource[] {
-  return [CLOUD_SOURCE, ...bridges.projectedFsSources(viewerTenantId)]
+  const bridgedSources = bridges.projectedFsSources(viewerTenantId).filter((s) => {
+    if (!s.bridgeId) return true
+    const b = bridges.get(s.bridgeId, viewerTenantId)
+    return !!b && (b.tenantId !== undefined || unstampedBridgeVisibleTo(viewerTenantId))
+  })
+  return [CLOUD_SOURCE, ...bridgedSources]
 }
 
 // The delegated-cognition relay runtime (docs/delegated-cognition-provider.md) —
@@ -4386,6 +4411,7 @@ function rehydrate(s: PersistedState): boolean {
   sessionContextBindings.clear()
   for (const [k, v] of s.bindings) sessionContextBindings.set(k, v)
   sessionWorkspaces.clear()
+  sessionWorkspaceRevisions.clear()
   for (const [k, v] of s.workspaces) sessionWorkspaces.set(k, v)
   imageAssets = rehydrateImageAssets(s.imageAssets)
   // The Agent Commons registries (D6/D9/D10/D7). Each is replaced only when the
@@ -4501,7 +4527,7 @@ function rehydrate(s: PersistedState): boolean {
       apiTokenMintReceipts: s.apiTokenMintReceipts,
       seq: { user: s.seq.user, tenant: s.seq.tenant, orgInvite: s.seq.orgInvite },
     },
-    { demoSeeds: demoWorld, localSeed: demoWorld || NATIVE },
+    { demoSeeds: demoWorld, localSeed: NATIVE },
   )
   // The leaf persistence format can enforce owner equality for stamped Sessions,
   // but legacy rows without tenantId inherit this store's runtime default. Resolve
@@ -5035,7 +5061,19 @@ function commitSessionContextState(
   refreshLocalGitFolderId?: string,
   captureTenantId?: string,
   actorUserId?: string,
+  expectedWorkspaceRevision?: number,
 ): SessionContextState {
+  const currentRevision = sessionWorkspaceRevisions.get(sessionId) ?? 0
+  if (expectedWorkspaceRevision !== undefined) {
+    if (!Number.isSafeInteger(expectedWorkspaceRevision) || expectedWorkspaceRevision < 0) {
+      throw new ValidationError('expectedWorkspaceRevision must be a non-negative safe integer.')
+    }
+    if (expectedWorkspaceRevision !== currentRevision) {
+      throw new ConflictError(
+        'This conversation workspace changed in another tab or device. Reload the latest context state and try again.',
+      )
+    }
+  }
   let contexts = sessionContextBindings.get(sessionId) ?? []
   const originalContextIds = new Set(contexts.filter((context) => context.type === 'mcp').map((context) => context.id))
   const session = SESSIONS.find((candidate) => candidate.id === sessionId)
@@ -5045,7 +5083,12 @@ function commitSessionContextState(
     const contextId = operation.action === 'attach' ? operation.context.id : operation.contextId
     if (operation.action === 'attach' && contextId.startsWith('bridge-context-')) {
       const resolvedBridgeCtx = bridges.resolveProjectedContext(contextId, tenantId)
-      if (!resolvedBridgeCtx || (resolvedBridgeCtx.bridge.tenantId && resolvedBridgeCtx.bridge.tenantId !== tenantId)) {
+      if (
+        !resolvedBridgeCtx ||
+        (resolvedBridgeCtx.bridge.tenantId
+          ? resolvedBridgeCtx.bridge.tenantId !== tenantId
+          : !unstampedBridgeVisibleTo(tenantId))
+      ) {
         throw new ValidationError('This Bridge context is unavailable or not provisioned.')
       }
     }
@@ -5092,14 +5135,16 @@ function commitSessionContextState(
     }
     contexts = [...contexts.filter((candidate) => candidate.id !== context.id), context]
   }
+  const nextRevision = currentRevision + 1
   sessionContextBindings.set(sessionId, contexts)
   sessionWorkspaces.set(sessionId, committedWorkspace)
+  sessionWorkspaceRevisions.set(sessionId, nextRevision)
   pruneSessionPreferences(sessionId, committedWorkspace)
   emit({ type: 'session.contexts.changed', sessionId })
   const updatedSession = SESSIONS.find((candidate) => candidate.id === sessionId)
   if (updatedSession) emit({ type: 'session.updated', session: updatedSession })
   persist()
-  return { contexts, workspace: committedWorkspace }
+  return { contexts, workspace: committedWorkspace, workspaceRevision: nextRevision }
 }
 
 export const store = {
@@ -5492,7 +5537,7 @@ export const store = {
     const parsed = parseBridgeFsSourceId(sourceId)
     if (!parsed) return false
     const bridge = bridges.get(parsed.bridgeId, tenantId)
-    if (!bridge || bridge.status !== 'online') return false
+    if (!bridge || (bridge.tenantId === undefined && !unstampedBridgeVisibleTo(tenantId)) || bridge.status !== 'online') return false
     if (!bridges.fsOfferingProvisioned(parsed.bridgeId, parsed.offeringId, tenantId)) return false
     const mapped = bridgeFs(bridge)
     if (mapped) return mapped.supports('fs.read') && mapped.permitsRead(path)
@@ -5567,7 +5612,7 @@ export const store = {
     if (!folder || !address || address.sourceId === 'ui-host' || !binding || !matchesBinding()) {
       throw new ConflictError('This served folder is no longer attached. Reopen the conversation before refreshing.')
     }
-    if (folder.snapshot?.snapshotId === request.requestId) return { contexts: store.sessionContexts(sessionId), workspace }
+    if (folder.snapshot?.snapshotId === request.requestId) return { contexts: store.sessionContexts(sessionId), workspace, workspaceRevision: sessionWorkspaceRevisions.get(sessionId) ?? 0 }
     if ((folder.snapshot?.snapshotId ?? null) !== request.expectedSnapshotId) {
       throw new ConflictError('This saved folder changed. Reopen it before refreshing again.')
     }
@@ -5590,7 +5635,7 @@ export const store = {
     const current = currentContainer && workspaceFolders(currentContainer).find((item) => item.id === folderId)
     if (!current || (current.snapshot?.snapshotId ?? null) !== request.expectedSnapshotId) {
       // Another identical request may have committed during capture.
-      if (current?.snapshot?.snapshotId === request.requestId) return { contexts: store.sessionContexts(sessionId), workspace: latest }
+      if (current?.snapshot?.snapshotId === request.requestId) return { contexts: store.sessionContexts(sessionId), workspace: latest, workspaceRevision: sessionWorkspaceRevisions.get(sessionId) ?? 0 }
       throw new ConflictError('The attached folder changed while reading. The saved copy is unchanged.')
     }
     return commitSessionContextState(sessionId, [], {
@@ -5626,7 +5671,7 @@ export const store = {
       if (!sameLocalFolderCapture(folder.localSnapshot, request.snapshot)) {
         throw new ConflictError('This local folder refresh key was already used for different bytes.')
       }
-      return { contexts: store.sessionContexts(sessionId), workspace }
+      return { contexts: store.sessionContexts(sessionId), workspace, workspaceRevision: sessionWorkspaceRevisions.get(sessionId) ?? 0 }
     }
     if ((folder.localSnapshot?.snapshotId ?? null) !== request.expectedSnapshotId) {
       throw new ConflictError('This saved local folder changed. Reopen it before refreshing again.')
@@ -5643,7 +5688,7 @@ export const store = {
       // Replaying a committed id is valid only while the same folder binding is
       // still attached; a detached/reincarnated target never revives a receipt.
       if (owned() && matchesBinding() && current?.localSnapshot?.snapshotId === request.requestId &&
-          sameLocalFolderCapture(current.localSnapshot, snapshot)) return { contexts: store.sessionContexts(sessionId), workspace: latest }
+          sameLocalFolderCapture(current.localSnapshot, snapshot)) return { contexts: store.sessionContexts(sessionId), workspace: latest, workspaceRevision: sessionWorkspaceRevisions.get(sessionId) ?? 0 }
       throw new ConflictError('The attached local folder changed. The saved copy is unchanged.')
     }
     return commitSessionContextState(sessionId, [], {
@@ -5678,7 +5723,7 @@ export const store = {
     }
     if (folder.gitSnapshot?.snapshotId === request.requestId) {
       if (!sameLocalGitCapture(folder.gitSnapshot, request.snapshot)) throw new ConflictError('This local Git refresh key was already used for different bytes.')
-      return { contexts: store.sessionContexts(sessionId), workspace }
+      return { contexts: store.sessionContexts(sessionId), workspace, workspaceRevision: sessionWorkspaceRevisions.get(sessionId) ?? 0 }
     }
     if ((folder.gitSnapshot?.snapshotId ?? null) !== request.expectedSnapshotId) {
       throw new ConflictError('This saved Git snapshot changed. Reopen it before refreshing again.')
@@ -5690,7 +5735,7 @@ export const store = {
     if (!owned() || !matchesBinding() || !currentContainer || !current ||
         (current.gitSnapshot?.snapshotId ?? null) !== request.expectedSnapshotId) {
       if (owned() && matchesBinding() && current?.gitSnapshot?.snapshotId === request.requestId &&
-          sameLocalGitCapture(current.gitSnapshot, snapshot)) return { contexts: store.sessionContexts(sessionId), workspace: latest }
+          sameLocalGitCapture(current.gitSnapshot, snapshot)) return { contexts: store.sessionContexts(sessionId), workspace: latest, workspaceRevision: sessionWorkspaceRevisions.get(sessionId) ?? 0 }
       throw new ConflictError('The attached Git snapshot changed. The saved copy is unchanged.')
     }
     return commitSessionContextState(sessionId, [], {
@@ -5708,7 +5753,7 @@ export const store = {
       const saved = attachment.discussionSnapshot
       if (!saved) throw new ConflictError('This discussion has no saved copy to refresh.')
       // Recover the exact acknowledged copy before requiring source access again.
-      if (saved.snapshotId === request.requestId) return { contexts: store.sessionContexts(sessionId), workspace }
+      if (saved.snapshotId === request.requestId) return { contexts: store.sessionContexts(sessionId), workspace, workspaceRevision: sessionWorkspaceRevisions.get(sessionId) ?? 0 }
       if (saved.snapshotId !== request.expectedSnapshotId) throw new ConflictError('This saved discussion changed. Reopen it before refreshing again.')
       const refreshed = captureDiscussionContext(sessionId, attachmentId, request.requestId, requesterTenantId)
       return commitSessionContextState(sessionId, [], {
@@ -5720,7 +5765,7 @@ export const store = {
       if ('snapshot' in request || 'imageSnapshot' in request) throw new ValidationError('Artifact copies are captured by the server; supplied file or image content is not accepted.')
       const saved = attachment.artifactSnapshot
       if (!saved) throw new ConflictError('This Artifact has no saved copy to refresh.')
-      if (saved.snapshotId === request.requestId) return { contexts: store.sessionContexts(sessionId), workspace }
+      if (saved.snapshotId === request.requestId) return { contexts: store.sessionContexts(sessionId), workspace, workspaceRevision: sessionWorkspaceRevisions.get(sessionId) ?? 0 }
       if (saved.snapshotId !== request.expectedSnapshotId) throw new ConflictError('This saved Artifact changed. Reopen the conversation before refreshing again.')
       const refreshed = captureArtifactContext(sessionId, attachmentId, request.requestId, requesterTenantId)
       return commitSessionContextState(sessionId, [], {
@@ -5760,7 +5805,7 @@ export const store = {
       if (!frozenImage && !frozenText && !attachment.textSnapshot) {
         throw new ConflictError('This served-file refresh key belongs to a different saved snapshot.')
       }
-      return { contexts: store.sessionContexts(sessionId), workspace }
+      return { contexts: store.sessionContexts(sessionId), workspace, workspaceRevision: sessionWorkspaceRevisions.get(sessionId) ?? 0 }
     }
     if ((representedId ?? null) !== request.expectedSnapshotId) {
       throw new ConflictError('This saved copy changed. Reopen it before refreshing again.')
@@ -6100,8 +6145,8 @@ export const store = {
       case 'bridge.changed':
       case 'bridge.effect':
         // Private paired/service Bridges stay strictly in their owner tenant.
-        // Unstamped co-located Bridge changes refresh workspace readers.
-        return e.tenantId ? e.tenantId === tenantId : true
+        // Unstamped co-located Bridge changes refresh only authorized host readers.
+        return e.tenantId ? e.tenantId === tenantId : unstampedBridgeVisibleTo(tenantId)
       case 'systemprompt.changed':
         // Same registry visibility as providers: private definitions and
         // viewer-default pointers stay owner-scoped; shared infrastructure
@@ -7276,7 +7321,9 @@ export const store = {
               execution: endpointExecution(config),
             }
       })
-    const bridged = bridges.projectedProviders(tenantId)
+    const bridged = bridges
+      .projectedProviders(tenantId)
+      .filter((p) => p.tenantId !== undefined || unstampedBridgeVisibleTo(tenantId))
     const ordered = [
       ...standalone.filter((p) => !p.tenantId),
       ...bridged.filter((p) => !p.tenantId),
@@ -7668,13 +7715,15 @@ export const store = {
 
   // ── Layer-1 Bridges CRUD & Daemon Rendezvous ──
   listBridges(tenantId?: string): Bridge[] {
-    return bridges.list(tenantId)
+    return bridges.list(tenantId).filter((b) => b.tenantId !== undefined || unstampedBridgeVisibleTo(tenantId))
   },
   getBridge(id: string, tenantId?: string): Bridge | undefined {
-    return bridges.get(id, tenantId)
+    const b = bridges.get(id, tenantId)
+    if (!b || (b.tenantId === undefined && !unstampedBridgeVisibleTo(tenantId))) return undefined
+    return b
   },
   listBridgeEffects(id: string, tenantId?: string, since = 0): CapabilityEffect[] | undefined {
-    if (!bridges.get(id, tenantId)) return undefined
+    if (!this.getBridge(id, tenantId)) return undefined
     return journal.log(id, since, tenantId)
   },
   createBridge(
@@ -8570,6 +8619,7 @@ export const store = {
     }
     sessionContextBindings.delete(id)
     sessionWorkspaces.delete(id)
+    sessionWorkspaceRevisions.delete(id)
     removeSessionPreferences(id)
     if (Object.prototype.hasOwnProperty.call(graph.sessionProject, id)) {
       const sessionProject = { ...graph.sessionProject }
@@ -8606,7 +8656,12 @@ export const store = {
     return (sessionContextBindings.get(sessionId) ?? []).filter(context => {
       if (context.id.startsWith('bridge-context-')) {
         const resolved = bridges.resolveProjectedContext(context.id, tenantId)
-        return !!resolved && (!resolved.bridge.tenantId || resolved.bridge.tenantId === tenantId)
+        return (
+          !!resolved &&
+          (resolved.bridge.tenantId
+            ? resolved.bridge.tenantId === tenantId
+            : unstampedBridgeVisibleTo(tenantId))
+        )
       }
       if (!isExternalMcpId(context.id)) return true
       const owner = connection.connections.find(row => row.id === context.id && row.tenantId === tenantId)?.ownerUserId ??
@@ -8627,7 +8682,12 @@ export const store = {
       const session = SESSIONS.find((candidate) => candidate.id === sessionId)
       const tenantId = session?.tenantId ?? defaultTenantId()
       const resolved = bridges.resolveProjectedContext(ctx.id, tenantId)
-      if (!resolved || (resolved.bridge.tenantId && resolved.bridge.tenantId !== tenantId)) {
+      if (
+        !resolved ||
+        (resolved.bridge.tenantId
+          ? resolved.bridge.tenantId !== tenantId
+          : !unstampedBridgeVisibleTo(tenantId))
+      ) {
         throw new ValidationError('This Bridge context is unavailable or not provisioned.')
       }
     }
@@ -8669,14 +8729,43 @@ export const store = {
    * the acknowledgement. Validation happens at the route boundary before this
    * mutator touches either map; observers therefore see both new values or
    * neither, and persistence snapshots them together. */
+  sessionWorkspaceRevision(sessionId: string): number {
+    return sessionWorkspaceRevisions.get(sessionId) ?? 0
+  },
   updateSessionContextState(
     sessionId: string,
     operations: SessionContextOperation[],
     workspace: SessionWorkspace,
-    captureTenantId?: string,
+    captureTenantId?: string | number | { captureTenantId?: string; actorUserId?: string; expectedWorkspaceRevision?: number },
     actorUserId?: string,
+    expectedWorkspaceRevision?: number,
   ): SessionContextState {
-    return commitSessionContextState(sessionId, operations, workspace, undefined, undefined, undefined, undefined, captureTenantId, actorUserId)
+    let resolvedCaptureTenantId: string | undefined
+    let resolvedActorUserId = actorUserId
+    let resolvedExpectedRevision = expectedWorkspaceRevision
+    if (typeof captureTenantId === 'string') {
+      resolvedCaptureTenantId = captureTenantId
+    } else if (typeof captureTenantId === 'number') {
+      resolvedExpectedRevision = captureTenantId
+    } else if (captureTenantId && typeof captureTenantId === 'object') {
+      if (typeof captureTenantId.captureTenantId === 'string') resolvedCaptureTenantId = captureTenantId.captureTenantId
+      if (typeof captureTenantId.actorUserId === 'string') resolvedActorUserId = captureTenantId.actorUserId
+      if (captureTenantId.expectedWorkspaceRevision !== undefined) {
+        resolvedExpectedRevision = captureTenantId.expectedWorkspaceRevision
+      }
+    }
+    return commitSessionContextState(
+      sessionId,
+      operations,
+      workspace,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      resolvedCaptureTenantId,
+      resolvedActorUserId,
+      resolvedExpectedRevision,
+    )
   },
 
   // ── Dispatch ──
@@ -8851,7 +8940,11 @@ export const store = {
   savedContexts(tenantId: string = defaultTenantId(), actorUserId?: string): SavedContextsSnapshot {
     const base = contextRegistry.snapshot(tenantId)
     const external = mcpConnectionRegistry.savedContexts(tenantId, activeMcpActor(tenantId, actorUserId))
-    const bridged = bridges.projectedSavedContexts(tenantId)
+    const bridged = bridges.projectedSavedContexts(tenantId).filter((c) => {
+      if (!c.bridge?.id) return true
+      const b = bridges.get(c.bridge.id, tenantId)
+      return !!b && (b.tenantId !== undefined || unstampedBridgeVisibleTo(tenantId))
+    })
     const contexts = [
       ...base.contexts.filter((context) => !isExternalMcpId(context.id) && !context.id.startsWith('bridge-context-')),
       ...external,
@@ -9271,11 +9364,22 @@ export const store = {
 
   // ── Usage (partial context estimate + local account-wide limits) ──
   /** Record a completed call's normalized input/output counts (provider reports,
-   *  development fixtures or relay estimates) in local rolling account windows.
-   *  Callers record before tools/acknowledgement, including ephemeral turns. */
-  recordUsage(inputTokens: number, outputTokens: number, tenantId?: string): void {
-    usageRegistry.record(inputTokens, outputTokens, tenantId)
+   *  development fixtures or relay estimates) in local rolling account windows
+   *  and per-provider tenant breakdowns. Callers record before tools/acknowledgement. */
+  recordUsage(inputTokens: number, outputTokens: number, tenantId?: string, providerId?: string): void {
+    usageRegistry.record(inputTokens, outputTokens, tenantId, providerId)
     persist()
+  },
+  /** Reserve in-flight estimated tokens at the start of an interactive or Routine
+   *  turn so concurrent requests observe active capacity holds immediately. */
+  reserveTurnUsage(
+    tenantId: string,
+    providerId: string | undefined,
+    estimatedTokens: number,
+    budgets: readonly (Budget | undefined)[] = [],
+  ): TurnUsageReservationHandle {
+    const provider = providerId ? exactProviderById(providerId, tenantId) ?? MODEL_PROVIDERS.get(providerId) : undefined
+    return usageRegistry.reserveTurnUsage(tenantId, providerId, estimatedTokens, [...budgets, provider?.plan])
   },
   /** Count one turn's outcome (F6 PD31 observability). Called by the message route after
    *  every turn so a degraded model path shows up in `/metrics` instead of being silent. */
@@ -9414,8 +9518,17 @@ export const store = {
     let messageTokens = 0
     const session = sessionId ? SESSIONS.find((s) => s.id === sessionId) : undefined
     for (const m of session?.messages ?? []) messageTokens += estimateTokens(messageHistoryText(m))
-    // The context estimate includes the eagerly injected base tools and prompt.
-    // Dynamic API/connector/routine tools and attachment payloads are not counted.
+    let attachmentChars = 0
+    if (session) {
+      const ws = sessionWorkspaces.get(session.id) ?? workspaceFromSeed(session)
+      for (const item of planAttachmentInput(workspaceInputAttachments(ws))) {
+        if (item.status !== 'ready') continue
+        attachmentChars += (attachmentText(item.attachment) ?? '').length
+      }
+    }
+    const attachmentTokens = Math.ceil(attachmentChars / 4)
+    // The context estimate includes the eagerly injected base tools, prompt, and
+    // served/captured attachment snapshots.
     const agent = resolveAgent(session?.agentId)
     const systemPromptTokens = estimateTokens(systemPrompt({ id: sessionId ?? '', title: session?.title ?? '' }, agent))
     // The context figures are measured against the session's RESOLVED cognition —
@@ -9438,8 +9551,9 @@ export const store = {
     const opaque = provider.kind === 'session'
     const modelId = opaque ? undefined : session?.modelId ?? provider.defaultModelId ?? resolvedModelId(execConfig)
     const model = modelId ? provider.models?.find((m) => m.id === modelId) : undefined
+    const effectiveTenant = tenantId ?? defaultTenantId()
     return {
-      context: contextBreakdown({ messageTokens, systemToolsTokens, systemPromptTokens }, model?.contextWindow),
+      context: contextBreakdown({ messageTokens, systemToolsTokens, systemPromptTokens, attachmentTokens }, model?.contextWindow),
       limits: meterFor(tenantId).planLimits(), // per-tenant plan windows (F2/PD9)
       model: {
         providerId: provider.id,
@@ -9447,6 +9561,8 @@ export const store = {
         ...(modelId ? { modelId } : {}),
         ...(model ? { modelLabel: model.label } : {}),
       },
+      reservedTokens: usageRegistry.reserved(effectiveTenant),
+      byProvider: usageRegistry.providerBreakdown(effectiveTenant),
     }
   },
 
@@ -11785,6 +11901,7 @@ export const store = {
     }
     const audienceTenant = req.audience.kind === 'principal' ? req.audience.principalId : req.audience.orgId
     if (!audienceTenant || !accounts.tenants.has(audienceTenant)) return 'invalid'
+    if (audienceTenant === 'tenant-personal' && (!NATIVE || this.capabilities().features.authGate)) return 'invalid'
     if (tenantReadsAs(tenantId, audienceTenant)) return 'invalid' // sharing to yourself/your own seat is a no-op ask
     const rows = grants.filter((g) => g.subject.kind === req.subject.kind && g.subject.id === req.subject.id)
     if (rows.length >= MAX_GRANTS_PER_SUBJECT) return 'capped'
@@ -11874,6 +11991,174 @@ export const store = {
       persist()
     }
     return { subject: { ...g.subject }, tier: g.tier }
+  },
+  /** Stateless read-only projection for an anonymous capability-bearing share link
+   *  (`SOCIAL-10`). Verifies the link token and underlying resource are still live,
+   *  never mutates `redeemedBy` or emits events, and strips internal tenant IDs,
+   *  secrets, and private operational fields. */
+  anonymousSharedLinkView(token: string): {
+    subject: { kind: SocialEntityKind; id: string }
+    name: string
+    kindLabel: string
+    grantedBy: string
+    grantedAt: number
+    tier: 'view'
+    note?: string
+    summary?: string
+    excerpts?: string[]
+  } | undefined {
+    if (typeof token !== 'string' || !token.trim()) return undefined
+    const g = grants.find((x) => x.audience.kind === 'link' && x.audience.token === token)
+    if (!g) return undefined
+    if (socialSubjectSuspended(g.subject)) return undefined
+    const row = this.grantSubjectRow(g.subject)
+    if (row === undefined || row === 'unsupported') return undefined
+
+    if (g.subject.kind === 'discussion') {
+      const d = discussions.find((x) => x.id === g.subject.id)
+      if (!d) return undefined
+      if (d.anchor.ref.kind === 'principal' && !isWallThread(d)) return undefined
+      if (d.anchor.ref.kind !== 'principal') {
+        const anchorRow = this.grantSubjectRow(d.anchor.ref)
+        if (anchorRow === undefined || anchorRow === 'unsupported') return undefined
+      }
+    }
+
+    const sanitizeText = (raw: string | undefined, max = 220): string | undefined => {
+      if (typeof raw !== 'string') return undefined
+      const scrubbed = raw
+        .replace(/\btenant-[a-z0-9_-]+\b/gi, '[redacted]')
+        .replace(/\b(?:br_live|rv_live|sk-ant|sk-proj)_[A-Za-z0-9_-]+\b/g, '[redacted]')
+        .replace(/\s+/g, ' ')
+        .trim()
+      if (!scrubbed) return undefined
+      return scrubbed.length > max ? `${scrubbed.slice(0, max - 1).trimEnd()}…` : scrubbed
+    }
+
+    const collectExcerpts = (lines: Array<string | undefined>): string[] | undefined => {
+      const out: string[] = []
+      for (const line of lines) {
+        const clean = sanitizeText(line)
+        if (!clean) continue
+        out.push(clean)
+        if (out.length >= 5) break
+      }
+      return out.length > 0 ? out : undefined
+    }
+
+    const face = this.commonsSubjectFace(g.subject)
+    const kindLabels: Record<SocialEntityKind, string> = {
+      project: 'Project',
+      session: 'Conversation',
+      artifact: 'Artifact',
+      schedule: 'Routine',
+      discussion: 'Discussion',
+      proposal: 'Proposal',
+      context: 'Context',
+      principal: 'Profile',
+    }
+
+    let summary: string | undefined
+    let excerpts: string[] | undefined
+
+    switch (g.subject.kind) {
+      case 'project': {
+        const p = findProject(g.subject.id)
+        summary = sanitizeText(p?.description)
+        const projectArtifacts = [...baseArtifacts(), ...graph.extraArtifacts]
+          .filter((a) => !artifactIsTrashed(a.id) && ((graph.artifactProject[a.id] ?? a.projectId) === g.subject.id))
+          .slice(0, 3)
+          .map((a) => `Artifact: ${artifactWithMetadata(a).name}`)
+        const openItems = openSubGoals
+          .filter((item) => item.projectId === g.subject.id && item.status === 'open')
+          .slice(0, 2)
+          .map((item) => `Open work: ${item.subGoal}`)
+        excerpts = collectExcerpts([p?.description, ...projectArtifacts, ...openItems])
+        break
+      }
+      case 'session': {
+        const s = SESSIONS.find((x) => x.id === g.subject.id)
+        summary = sanitizeText(s?.preview)
+        const recentMessages = (s?.messages ?? [])
+          .filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content.trim().length > 0)
+          .slice(-3)
+          .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content}`)
+        excerpts = collectExcerpts(recentMessages)
+        break
+      }
+      case 'artifact': {
+        const a = findArtifact(g.subject.id)
+        const body = artifactBodyOf(g.subject.id)
+        summary = sanitizeText(a?.excerpt)
+        const lines: Array<string | undefined> = []
+        if (body?.type === 'doc') {
+          for (const block of body.blocks) {
+            if ('h' in block) lines.push(block.h)
+            else if ('p' in block) lines.push(block.p)
+            else if ('ul' in block) lines.push(block.ul.join(' · '))
+            else if ('code' in block) lines.push(block.code.join(' '))
+            else if ('email' in block) lines.push(`Subject: ${block.email.subject}`)
+            if (lines.length >= 5) break
+          }
+        } else if (body?.type === 'sheet') {
+          lines.push(body.columns.join(' | '))
+          for (const r of body.rows.slice(0, 4)) {
+            lines.push(r.map((cell) => sheetCellSource(cell)).join(' | '))
+          }
+        } else if (body?.type === 'workbook') {
+          for (const sheet of body.sheets.slice(0, 5)) {
+            lines.push(`${sheet.name}: ${sheet.columns.join(' | ')}`)
+          }
+        } else if (body?.type === 'slides') {
+          for (const slide of body.slides.slice(0, 5)) {
+            lines.push(slide.bullets.length ? `${slide.title} — ${slide.bullets[0]}` : slide.title)
+          }
+        } else if (body?.type === 'figure') {
+          lines.push(body.headline, body.caption)
+        }
+        excerpts = collectExcerpts(lines)
+        break
+      }
+      case 'schedule': {
+        const t = schedules.find((x) => x.id === g.subject.id)
+        summary = sanitizeText([t?.cadence, t?.subtitle].filter(Boolean).join(' · '))
+        excerpts = collectExcerpts([
+          t?.subtitle,
+          t?.prompt,
+          ...(t?.steps ?? []).slice(0, 3).map((step, idx) => `${idx + 1}. ${step.action}`),
+        ])
+        break
+      }
+      case 'discussion': {
+        const d = discussions.find((x) => x.id === g.subject.id)
+        summary = sanitizeText(d?.posts[0]?.body)
+        excerpts = collectExcerpts((d?.posts ?? []).slice(0, 5).map((p) => `${p.author}: ${p.body}`))
+        break
+      }
+      case 'proposal': {
+        const p = socialProposals.find((x) => x.id === g.subject.id)
+        summary = sanitizeText(p?.delta.kind === 'suggestion' ? p.delta.text : `Proposed ${p?.delta.kind ?? 'change'}`)
+        const review = p ? discussions.find((d) => d.id === p.discussionId) : undefined
+        excerpts = collectExcerpts((review?.posts ?? []).slice(0, 5).map((post) => `${post.author}: ${post.body}`))
+        break
+      }
+      default:
+        break
+    }
+
+    const grantedBy = accounts.tenants.has(g.granterTenant) ? tenantName(g.granterTenant) : g.grantedBy
+    const cleanNote = sanitizeText(g.note, MAX_GRANT_NOTE_CHARS)
+    return {
+      subject: { kind: g.subject.kind, id: g.subject.id },
+      name: sanitizeText(face.name, 200) ?? face.name,
+      kindLabel: kindLabels[g.subject.kind],
+      grantedBy,
+      grantedAt: g.grantedAt,
+      tier: 'view',
+      ...(cleanNote !== undefined ? { note: cleanNote } : {}),
+      ...(summary !== undefined ? { summary } : {}),
+      ...(excerpts !== undefined ? { excerpts } : {}),
+    }
   },
 
   // ── Social-layer proposals (S3) ─────────────────────────────────────────────
@@ -13079,7 +13364,7 @@ export const store = {
         try {
           result = await generateDelegatedJudgment(frozen, config, (usage) => {
             if (activeDelegatedJudgments.get(logicalId) !== fence) throw new Error('Judgment execution was replaced.')
-            this.recordUsage(usage.inputTokens, usage.outputTokens, tenantId)
+            this.recordUsage(usage.inputTokens, usage.outputTokens, tenantId, provider.id)
           })
         } catch (error) {
           if (error instanceof UsageRecordingError) throw error.cause ?? error
@@ -13189,7 +13474,7 @@ export const store = {
         result = await generateContributionReview(frozenVersion, frozenAgent, config, (usage) => {
           // A restore fences callbacks from the replaced world as well as its verdict.
           if (activeContributionReviews.get(logicalId) !== fence) throw new Error('Review execution was replaced.')
-          this.recordUsage(usage.inputTokens, usage.outputTokens, tenantId)
+          this.recordUsage(usage.inputTokens, usage.outputTokens, tenantId, provider.id)
         })
       } catch (error) {
         if (error instanceof UsageRecordingError) throw error.cause ?? error
@@ -15191,6 +15476,7 @@ export const store = {
         discardMcpActivityAuthorities(session.id)
         sessionContextBindings.delete(session.id)
         sessionWorkspaces.delete(session.id)
+        sessionWorkspaceRevisions.delete(session.id)
         removeSessionPreferences(session.id)
       }
 

@@ -5,13 +5,15 @@
  */
 import type { Agent, Message, ModelInfo, ReplyStreamEvent, Session } from '../contract/index.ts'
 import type { ProviderConfig } from './data/providers.ts'
-import { generateReply, type ReplyHistoryTurn, type ReplySession } from './generate.ts'
+import { generateReply, systemPrompt, type ReplyHistoryTurn, type ReplySession } from './generate.ts'
 import { relayReply } from './relay.ts'
 import type { SseChannel } from './http/sse.ts'
 import type { ApiToolRuntime } from './model/apiTools.ts'
 import { conversationContext } from './conversationContext.ts'
 import { store, type GenerationOutcome } from './store/index.ts'
 import { turns } from './turns.ts'
+import { estimateTokens } from './usage.ts'
+import type { TurnUsageReservationHandle } from './usageRegistry.ts'
 
 export interface ConversationTurnResult {
   outcome: GenerationOutcome
@@ -58,7 +60,15 @@ export function startConversationTurn(input: ConversationTurnInput) {
   if (!active) return undefined
 
   let channel: SseChannel | undefined
+  let reservation: TurnUsageReservationHandle | undefined
+  const estimatedTokens = Math.max(
+    1,
+    estimateTokens(text) +
+      estimateTokens(systemPrompt(session, agent)) +
+      input.history.reduce((sum, turn) => sum + estimateTokens(turn.text), 0),
+  )
   try {
+    reservation = store.reserveTurnUsage(tenantId, providerId, estimatedTokens, [agent.budget])
     if (persist && !input.reusePersistedUser) {
       store.appendMessage(session.id, { id: store.mintMessageId('user'), role: 'user', content: text },
         actorUserId ? { actorUserId } : undefined)
@@ -67,6 +77,7 @@ export function startConversationTurn(input: ConversationTurnInput) {
     }
     channel = input.openView?.()
   } catch (error) {
+    reservation?.release()
     turns.finish(active.id)
     throw error
   }
@@ -90,7 +101,10 @@ export function startConversationTurn(input: ConversationTurnInput) {
     if (persist && message) turns.markPersisted(active.id, message.id)
   }
   const handlers = {
-    onUsage: (usage: { inputTokens: number; outputTokens: number }) => store.recordUsage(usage.inputTokens, usage.outputTokens, tenantId),
+    onUsage: (usage: { inputTokens: number; outputTokens: number }) => {
+      store.recordUsage(usage.inputTokens, usage.outputTokens, tenantId, providerId)
+      reservation?.settle(usage)
+    },
     onStart: (id: string) => {
       messageId = id
       emit({ type: 'message.start', sessionId: session.id, turnId: active.id, message: { id, role: 'assistant', content: '' } })
@@ -136,6 +150,7 @@ export function startConversationTurn(input: ConversationTurnInput) {
         commit()
         store.recordGenerationOutcome(outcome)
       } finally {
+        reservation?.release()
         turns.finish(active.id)
         channel?.close()
       }
