@@ -13,6 +13,7 @@ import type {
   TokenMintRecovery,
   TokenMintRequest,
 } from '../../contract/index.ts'
+import { isValidEmailShape } from '../../contract/index.ts'
 import { accountCreationIds } from '../accountCreationIdentity.ts'
 import { accounts } from '../accounts.ts'
 import {
@@ -144,19 +145,6 @@ export function registerAuthAndOrgsRoutes(deps: RouterDeps): void {
   })
 
   // ── Onboarding (multi-account P7 — real, persisted accounts) ────────────────
-  function isValidEmailShape(value: unknown): value is string {
-    if (typeof value !== 'string') return false
-    const trimmed = value.trim()
-    if (trimmed.length < 3 || trimmed.length > 254) return false
-    for (let i = 0; i < trimmed.length; i += 1) {
-      const code = trimmed.charCodeAt(i)
-      if (code <= 0x20 || code === 0x7f) return false
-    }
-    const at = trimmed.indexOf('@')
-    if (at <= 0 || at !== trimmed.lastIndexOf('@')) return false
-    const dot = trimmed.indexOf('.', at + 2)
-    return dot > at + 1 && dot < trimmed.length - 1 && !trimmed.endsWith('.')
-  }
   r.uiRemoteMcpFormPost('/auth/signup', 'credential entry and account creation occur before an authenticated product session', async ({ req, res, body }) => {
     if (!accountTransitionSourceMatches(req, res)) return
     const { name, email, password, transport: transportRaw } = await body<SignUpRequest>()

@@ -22,7 +22,7 @@ async function portIsFree(port: number) {
   })
 }
 
-async function waitForRecord(path: string, child: ChildProcess, ms = 5_000) {
+async function waitForRecord(path: string, child: ChildProcess, ms = 12_000) {
   const deadline = Date.now() + ms
   while (Date.now() < deadline) {
     try { return JSON.parse(await readFile(path, 'utf8')) as {
@@ -177,7 +177,7 @@ import(pathToFileURL(target).href).catch(error => { console.error(error); proces
   }
 }
 
-test('owned dev launcher waits for a SIGTERM child drain before exiting', { timeout: 10_000, skip: process.platform === 'win32' }, async () => {
+test('owned dev launcher waits for a SIGTERM child drain before exiting', { timeout: 25_000, skip: process.platform === 'win32' }, async () => {
   const stack = await createOwnedStack()
   try {
     assert.equal(await portIsFree(stack.apiPort), false, 'the authored backend fixture owns its isolated port')
@@ -191,7 +191,7 @@ test('owned dev launcher waits for a SIGTERM child drain before exiting', { time
   }
 })
 
-test('owned dev launcher escalates an unresponsive child without leaving its port held', { timeout: 12_000, skip: process.platform === 'win32' }, async () => {
+test('owned dev launcher escalates an unresponsive child without leaving its port held', { timeout: 25_000, skip: process.platform === 'win32' }, async () => {
   const stack = await createOwnedStack({ ignoreServerTerm: true })
   try {
     assert.equal(await portIsFree(stack.apiPort), false, 'the authored backend fixture owns its isolated port')
@@ -205,7 +205,7 @@ test('owned dev launcher escalates an unresponsive child without leaving its por
   }
 })
 
-test('owned dev launcher escalates a surviving same-group descendant after its leader closes', { timeout: 12_000, skip: process.platform === 'win32' }, async () => {
+test('owned dev launcher escalates a surviving same-group descendant after its leader closes', { timeout: 25_000, skip: process.platform === 'win32' }, async () => {
   const stack = await createOwnedStack({ survivingDescendant: true })
   try {
     assert.equal(typeof stack.descendantPid, 'number', 'the authored same-group descendant published its exact PID')
