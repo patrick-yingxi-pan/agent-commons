@@ -56,11 +56,11 @@ export function EmptyState({
       )
     }
     return (
-      <div className="flex flex-col items-center px-4 pb-3 pt-6 text-center">
+      <div className="flex flex-col items-center px-4 pb-2 pt-5 text-center">
         <div className="max-w-lg">
-          <div aria-hidden="true" className="mx-auto mb-3.5 h-[2px] w-7 bg-accent" />
+          <div aria-hidden="true" className="mx-auto mb-3 h-[2px] w-7 bg-accent" />
           <h2 className="font-serif text-xl font-semibold tracking-[-0.015em] text-ink">What should we work on?</h2>
-          <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+          <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
             {live && onNewSessionWith && (
               // Pre-attached entry shortcuts (FWD-1): start this thread already holding a
               // repo / folder / connector — the old per-mode "New Code/Cowork" entries as
@@ -89,7 +89,7 @@ export function EmptyState({
                     type="button"
                     aria-label={`Open ${label}`}
                     onClick={() => onOpenSection(section)}
-                    className="inline-flex min-h-6 items-center gap-1 rounded-md border border-transparent px-2 py-0.5 text-[12px] text-ink-soft transition hover:border-line hover:bg-surface hover:text-ink"
+                    className="inline-flex min-h-6 items-center gap-1 rounded-md px-2 py-0.5 text-[12px] text-ink-soft ring-1 ring-inset ring-transparent transition hover:bg-surface hover:text-ink hover:ring-line"
                   >
                     <Icon size={12} aria-hidden="true" className="shrink-0 text-ink-faint" />
                     {label}
