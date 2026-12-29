@@ -5,9 +5,10 @@
  *  hover:opacity-90`, the former page-header button included) beside the claret solids the
  *  consent cards wore — plus a third spelling on the destructive confirm
  *  (`bg-removed`, the DIFF hue, where the token contract says destructive is
- *  the danger ramp). Under the Claret direction the affirmative solid is the
- *  accent: solid claret means "go", solid signal-red means "danger", and the
- *  two never share a surface at the same weight (src/index.css).
+ *  the danger ramp). Under the Atelier duet token system, the affirmative solid
+ *  is `--color-accent-solid` ("go"), the destructive solid is
+ *  `--color-danger-solid` ("danger"), and the two never share a surface at the
+ *  same weight (src/index.css).
  *
  *  The cue owns COLOR, WEIGHT, RADIUS and the hover (state change by ramp, not
  *  opacity — an opacity hover washes the label too). Radius is rounded-md: a
@@ -20,12 +21,12 @@
  *  Plain strings so the DOM-less runner can scan — src/lib/button.test.ts locks
  *  the recipe and forbids the dead spellings tree-wide. */
 
-/** The affirmative solid: claret, deepening on hover through the accent ramp's
- *  SOLID seat. The fill is `*-solid`, not `accent`, because it carries
- *  `on-solid` text: `accent` is tuned to be READ on the canvas, which in dark
- *  mode makes it far too light to sit white text on (this button shipped at
- *  2.20:1 on Forest dark, 1.74:1 on hover). Invariant UI-20, locked by
- *  src/lib/contrast.test.ts. */
+/** The affirmative solid: `--color-accent-solid`, deepening on hover through the
+ *  accent ramp's SOLID seat. The fill is `*-solid`, not `accent`, because it
+ *  carries `on-solid` text: `accent` is tuned to be READ on the canvas, which in
+ *  dark mode makes it far too light to sit white text on (this button once
+ *  shipped at 2.20:1 on Forest dark, 1.74:1 on hover). Invariant UI-20, locked
+ *  by src/lib/contrast.test.ts. */
 export const SOLID_BUTTON_CLASS =
   'rounded-md bg-accent-solid font-medium tracking-[0.01em] text-on-solid transition hover:bg-accent-solid-strong'
 
@@ -35,11 +36,12 @@ export const DANGER_BUTTON_CLASS =
   'rounded-md bg-danger-solid font-medium text-on-solid transition hover:bg-danger-solid-strong'
 
 /** The SOFT verb — an affirmative action below the CTA tier (owner directive
- *  2026-08-03: the opaque claret read heavy at app scale). Approve on a consent
- *  card, Save/Post/Apply in forms and dialogs: same claret voice at a third of
- *  the weight — tinted fill, strong text, the fill deepening (never lifting)
- *  on hover. TRUE solids remain only where a surface has ONE defining act: the
- *  rail's New session, the auth Sign in, and the danger confirms. */
+ *  2026-08-03: opaque solid fills read heavy when repeated inside cards and
+ *  forms). Approve on a consent card, Save/Post/Apply in forms and dialogs:
+ *  same action voice at a third of the weight — tinted fill, strong text, the
+ *  fill deepening (never lifting) on hover. TRUE solids remain reserved for a
+ *  surface's primary standing act (`PAGE_ACTION_BUTTON_CLASS`), the auth Sign
+ *  in, and danger confirms. */
 export const SOFT_BUTTON_CLASS =
   'rounded-md bg-accent-tint font-medium text-accent-strong transition hover:bg-accent/20'
 

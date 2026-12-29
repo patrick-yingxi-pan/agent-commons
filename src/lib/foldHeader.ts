@@ -7,14 +7,13 @@
  *  instead of the cue drifting between copy-pasted copies.
  *
  *  These hovers used to differ from the left rail's on purpose, because the rail
- *  sat a step darker than the page: one tint cannot read on two grounds, so the
- *  page darkened and the rail lightened toward white. The FLUSH rail (owner
- *  directive 2026-08-10) killed that premise — `--color-sidebar` IS
- *  `--color-canvas`, so there is one ground and one cue, `panel-2`, the neutral
- *  step off it (darker in light mode and LIGHTER in dark; the promise is
- *  separation from the ground, never a direction). The lock moved with the rule
- *  rather than outliving it — `src/lib/foldHeader.test.ts` now asserts the two
- *  hovers AGREE, and fails a cue painted in the ground's own colour.
+ *  lightened toward white while the page darkened. Under the Atelier token
+ *  architecture (`src/lib/theme.ts`), `--color-panel-2` is perceptually stepped
+ *  off both `--color-canvas` and `--color-sidebar` (deeper silk/stone in Light
+ *  mode, lifted jewel/obsidian in Dark mode; the promise is separation from the
+ *  ground, never a direction). Both surfaces therefore share the `panel-2`
+ *  hover family (`hover:bg-panel-2/70` on the brighter Plane-1 page canvas,
+ *  `hover:bg-panel-2` on the Plane-0 rail), locked in `src/lib/foldHeader.test.ts`.
  *
  *  Plain strings (no JSX, no imports) so the DOM-less Node test runner can import
  *  and assert them — see src/lib/foldHeader.test.ts, which locks that every surface

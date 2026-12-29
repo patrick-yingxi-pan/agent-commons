@@ -22,19 +22,19 @@
      luminous champagne ivory canvas (Plane 1) → pure white gallery surface
      cards & composer (Plane 2). Customize can opt into flush, response, or
      high-contrast rails. */
-  --color-sidebar: #fcf2e0;
+  --color-sidebar: #fcf5e5;
   --color-surface: #ffffff;
-  --color-panel: #fcf5e8;
-  --color-panel-2: #faefda;
+  --color-panel: #fbf4e7;
+  --color-panel-2: #f4ecdb;
 
   --color-ink: #191510;
   --color-ink-soft: #5c4e3d;
-  --color-ink-faint: #766756;
+  --color-ink-faint: #756655;
 
-  --color-line: #efe3cc;
-  --color-line-strong: #e8d5ae;
+  --color-line: #e2daca;
+  --color-line-strong: #ccc0a8;
 
-  --color-accent: #177854;
+  --color-accent: #167653;
   --color-accent-strong: #136345;
   --color-accent-tint: #e7f7f1;
 
@@ -53,7 +53,7 @@
 
   /* The CO-COLOR — the duet's second voice (Parisian Champagne Light): antique
      champagne gold leaf places & transient responses against emerald verbs. */
-  --color-co: #8d631b;
+  --color-co: #89601a;
   --color-co-strong: #745116;
   --color-co-tint: #f7f1e7;
   /* The co family's solid seat — the checked checkbox, the toggled-on pill. */
@@ -145,10 +145,11 @@
    variants anywhere (invariant INV-1). This block must redefine EVERY
    `--color-*` token `@theme` declares (even the theme-invariant ones, stated
    explicitly) — completeness is locked by tests/spec-conformance.test.ts.
-   Palette: the same warm Claret cast, inverted — wine-leather charcoals,
-   parchment ink, the claret accent lifted toward rose so it reads on dark
-   ground (canvas/surface merged here too); cap/status hues lightened to keep
-   contrast on dark ground. */
+   Default Dark fallback matches Alpine & Midnight (`alpine` in src/lib/theme.ts):
+   abyssal Prussian rail (`#070e19`), deep royal midnight sapphire canvas
+   (`#091424`), and elevated sapphire gallery surfaces (`#101f34`) with glacier
+   sapphire verbs and Tiffany ice-aqua places; cap/status hues lift to hold AA
+   contrast on dark grounds. */
 :root[data-theme="dark"] {
   color-scheme: dark;
 
@@ -156,21 +157,21 @@
   /* Three architectural planes in dark mode (Alpine & Midnight default):
      abyssal Prussian sidebar (Plane 0) → deep royal midnight sapphire canvas
      (Plane 1) → polished sapphire gallery slab (Plane 2). */
-  --color-sidebar: #060e18;
-  --color-surface: #0f1e31;
-  --color-panel: #12253d;
-  --color-panel-2: #152b48;
+  --color-sidebar: #070e19;
+  --color-surface: #101f34;
+  --color-panel: #142740;
+  --color-panel-2: #172f4e;
 
   --color-ink: #f1f3f6;
   --color-ink-soft: #b8bfcc;
-  --color-ink-faint: #8b95a7;
+  --color-ink-faint: #9099aa;
 
-  --color-line: #243953;
-  --color-line-strong: #2d4b72;
+  --color-line: #283e5c;
+  --color-line-strong: #31527e;
 
   --color-accent: #7eace7;
   --color-accent-strong: #98bceb;
-  --color-accent-tint: #172d49;
+  --color-accent-tint: #182e4b;
 
   /* The solid seat does NOT follow the accent up into the light (UI-20): the
      glacier sapphire lifts so it reads cleanly on deep midnight ground, while
@@ -182,10 +183,10 @@
      counterpointing glacier sapphire. */
   --color-co: #7ed2e7;
   --color-co-strong: #98dbeb;
-  --color-co-tint: #173f49;
+  --color-co-tint: #18414b;
   --color-co-solid: #1d7e96;
 
-  --color-userbubble: #1d3035;
+  --color-userbubble: #1e3237;
 
   --color-cap-chat: #a09c8f;
   --color-cap-workspace: #d9a45c;
@@ -238,9 +239,10 @@
 /* ---- Runtime palette recipes -----------------------------------------------
    Named themes and sparse user tuning are resolved by src/lib/theme.ts, which
    writes only PALETTE_TOKENS on the root element. Keeping recipes out of CSS
-   prevents a second, non-composable theme registry; these Claret declarations
-   remain solely as the no-script and pre-initialization fallback. Semantic
-   status, diff, and capability tokens stay in this sheet and never vary.
+   prevents a second, non-composable theme registry; these Parisian Champagne
+   (Light) and Alpine & Midnight (Dark) declarations remain solely as the
+   no-script and pre-initialization fallback. Semantic status, diff, and
+   capability tokens stay in this sheet and never vary.
    ------------------------------------------------------------------------- */
 
 html,
@@ -390,6 +392,23 @@ body {
   animation: panel-morph-in 0.28s ease-out;
 }
 
+/* Global reduced-motion contract (WCAG 2.3.3): disable panel morphing and
+   collapse non-essential CSS motion transitions for motion-sensitive users. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+
+  .panel-morph {
+    animation: none !important;
+    transform: none !important;
+  }
+}
+
 /* Keyboard focus ring. Tailwind's preflight strips the default outline; this
    restores one on-brand focus-visible ring for every interactive element.
    Inputs/textarea opt out (they use `outline-none` + a focus border instead),
@@ -423,12 +442,19 @@ body {
   }
 }
 
-/* Atelier architectural finish: a razor-sharp 28px accent keyline transitions
-   cleanly into the 1px architectural stone seam across every section rule. */
-:root[data-theme-finish="atelier"] [data-theme-rule] {
+/* Atelier architectural finish: a razor-sharp 28px accent keyline graces the
+   lead open primary section boundary of a page (complementing the page header's
+   28px × 2px overline), while subsequent section rules, folded stubs, static
+   list-partition sub-headings, and nested sub-ledgers hold calm 1px
+   architectural stone seams (LEDGER_RULE_CLASS). */
+:root[data-theme-finish="atelier"]
+  [data-resource-page-section]:not([data-resource-page-section] ~ [data-resource-page-section]):not([data-resource-page-section] *)
+  > [data-theme-rule]:has(> button[aria-expanded="true"]) {
   border-image: linear-gradient(90deg, var(--color-accent) 0 28px, var(--color-line) 28px 100%) 1;
 }
 
-:root[data-theme-finish="hairline"] [data-theme-rule] {
+:root[data-theme-finish="hairline"]
+  [data-resource-page-section]:not([data-resource-page-section] *)
+  > [data-theme-rule] {
   border-image: linear-gradient(90deg, var(--color-accent), var(--color-co), var(--color-line)) 1;
 }

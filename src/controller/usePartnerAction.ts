@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ApiRequestError } from '../api/client'
 import { peek } from '../api/cache'
 import { keys } from '../api/keys'
+import { canUseTaskPartnerIdentity } from '../api/taskPartners'
 import type { Identity } from '../../contract/identity'
 
 /** Persist the key, never the payload. An interrupted acknowledgement can be retried
@@ -43,7 +44,7 @@ export function usePartnerAction() {
     }
     try {
       const actor = peek<Identity>(keys.me)
-      if (!actor || actor.via !== 'session') {
+      if (!canUseTaskPartnerIdentity(actor)) {
         setSignInRequired(true)
         throw new Error('Sign in to continue.')
       }

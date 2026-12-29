@@ -14,19 +14,21 @@ export function environmentOf(value: unknown): PartnerEnvironment {
   return fail(404, 'not_found', 'Unknown task partner environment.')
 }
 
-export function partnerActor(req: IncomingMessage, who: Identity): PartnerActor & WorkActor {
-  if (who.via !== 'session') return fail(401, 'unauthorized', 'Sign in to use task partners.')
+export function partnerActor(req: IncomingMessage, who: Identity, authGate = true): PartnerActor & WorkActor {
+  const localDesktop = !authGate && who.via === 'default' && who.local
+  if (who.via !== 'session' && !localDesktop) return fail(401, 'unauthorized', 'Sign in to use task partners.')
   const claims = verifySession(parseCookies(headerValue(req.headers, 'cookie'))[SESSION_COOKIE]) ??
     verifySession(/^Bearer (.+)$/i.exec(headerValue(req.headers, 'authorization') ?? '')?.[1])
   const authTime = claims?.authenticatedAt
-  const freshAuth = !!claims && claims.userId === who.user.id && claims.tenantId === who.tenant.id &&
-    who.via === 'session' && typeof authTime === 'number' && authTime <= Date.now() && Date.now() - authTime < 5 * 60_000
+  const freshAuth = localDesktop || (!!claims && claims.userId === who.user.id && claims.tenantId === who.tenant.id &&
+    who.via === 'session' && typeof authTime === 'number' && authTime <= Date.now() && Date.now() - authTime < 5 * 60_000)
+  const operator = localDesktop || !!who.instanceAdmin
   const member = (name: string) => (process.env[name] ?? '').split(',').some(id => id.trim() === who.user.id)
   const incident = member('TASK_PARTNER_INCIDENT_OPERATORS')
   const settlement = member('TASK_PARTNER_SETTLEMENT_OPERATORS')
-  return { userId: who.user.id, tenantId: who.tenant.id, operator: !!who.instanceAdmin,
-    organizationAdmin: who.role === 'owner' || who.role === 'admin', freshAuth,
-    ...(who.instanceAdmin && incident !== settlement ? { recoveryRole: incident ? 'incident' : 'settlement' } : {}) }
+  return { userId: who.user.id, tenantId: who.tenant.id, operator,
+    organizationAdmin: localDesktop || who.role === 'owner' || who.role === 'admin', freshAuth,
+    ...(operator && incident !== settlement ? { recoveryRole: incident ? 'incident' : 'settlement' } : {}) }
 }
 
 export async function respond(ctx: Ctx, status: number, run: () => unknown | Promise<unknown>) {

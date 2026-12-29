@@ -109,10 +109,18 @@ test('formula source survives create, CAS edit, history restore, model snapshot 
   assert.equal(exported.status, 200, JSON.stringify(exported.json))
   assert.equal(exported.json.revision, 2)
   const files = await zipFiles(exported.json.content)
+  const sheetXml = files['xl/worksheets/sheet1.xml']!
   assert.ok(files['xl/sharedStrings.xml'])
-  assert.doesNotMatch(Object.values(files).join('\n'), /<f(?:\s|>)/, 'formula source never becomes an executable XLSX formula node')
-  for (const expected of ['5', '10', '9', '-1', '=SUM(A1:B1)', '=1+1', '#DIV/0!', '#REF!']) {
-    assert.ok(files['xl/sharedStrings.xml']!.includes(expected), `values-only XLSX includes ${expected}`)
+  assert.match(sheetXml, /<f>SUM\(A1:B1\)<\/f>/, 'authored formula cells export live OOXML formula nodes')
+  assert.doesNotMatch(sheetXml, /<f>1\+1<\/f>/, 'literal formula-looking text never becomes an executable XLSX formula node')
+  for (const numeric of ['5', '10', '9', '-1']) {
+    assert.ok(sheetXml.includes(`<v>${numeric}</v>`), `typed XLSX worksheet includes cached value ${numeric}`)
+  }
+  for (const literal of ['=SUM(A1:B1)', '=1+1']) {
+    assert.ok(files['xl/sharedStrings.xml']!.includes(literal), `literal text ${literal} stays in sharedStrings`)
+  }
+  for (const errCode of ['#DIV/0!', '#REF!']) {
+    assert.ok(sheetXml.includes(`<v>${errCode}</v>`) || files['xl/sharedStrings.xml']!.includes(errCode), `XLSX export includes error ${errCode}`)
   }
   const readerExport = await call('GET', `/artifacts/${artifact.id}/export?format=xlsx`, undefined, headers(READER))
   assert.deepEqual(readerExport.json, exported.json, 'granted reader receives the same calculated export')
@@ -152,8 +160,10 @@ test('formula evaluator returns stable explicit errors and leaves legacy formula
   assert.equal(exported.status, 200)
   const files = await zipFiles(exported.json.content)
   const shared = files['xl/sharedStrings.xml']!
+  const sheetXml = files['xl/worksheets/sheet1.xml']!
+  const combined = `${sheetXml}\n${shared}`
   for (const error of ['#DIV/0!', '#VALUE!', '#UNSUPPORTED!', '#REF!', '#FORMULA!', '#NUM!', '#CYCLE!', '#LIMIT!']) {
-    assert.ok(shared.includes(error), `${error} is a visible calculated value`)
+    assert.ok(combined.includes(error), `${error} is a visible calculated value`)
   }
   for (const literal of ['=A1/0', '=SUM(A1:A2)', '=UNKNOWN(A1)', '=A99', '=A1+', '=1/0', '=B9', '=B8', '=A10+1', '=SUM(A1:A1000000)']) {
     assert.ok(shared.includes(literal), `${literal} remains literal text without an explicit formula object`)
@@ -208,9 +218,12 @@ test('named workbook formulas are calculated from the whole saved body and keep 
   const exported = await call('GET', `/artifacts/${artifact.id}/export?format=xlsx`, undefined, headers(OWNER))
   assert.equal(exported.status, 200, JSON.stringify(exported.json))
   const files = await zipFiles(exported.json.content)
-  assert.ok(files['xl/sharedStrings.xml']!.includes('42'))
-  assert.ok(files['xl/sharedStrings.xml']!.includes('#CYCLE!'))
-  assert.doesNotMatch(Object.values(files).join('\n'), /<f(?:\s|>)/, 'values-only export does not emit executable formulas')
+  const allXml = Object.values(files).join('\n')
+  assert.ok(allXml.includes('<v>42</v>'))
+  assert.ok(allXml.includes('#CYCLE!'))
+  assert.match(files['xl/worksheets/sheet1.xml']!, /<f>'detail TAB'!A1\*2<\/f>/, 'authored cross-sheet formula exports live OOXML <f>')
+  assert.ok(files['xl/sharedStrings.xml']!.includes('=A1'), 'untagged =A1 string stays literal sharedString')
+  assert.doesNotMatch(files['xl/worksheets/sheet1.xml']!, /<f>A1<\/f>/, 'untagged =A1 never becomes an executable formula')
   const readerExport = await call('GET', `/artifacts/${artifact.id}/export?format=xlsx`, undefined, headers(READER))
   assert.deepEqual(readerExport.json, exported.json, 'a granted reader receives the same calculated values')
   assert.equal((await call('GET', `/artifacts/${artifact.id}/export?format=xlsx`, undefined, headers(FOREIGN))).status, 404)

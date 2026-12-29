@@ -25,6 +25,8 @@ export interface ConnectorToolInvocation {
   connector: string
   kind: ToolActivity['kind']
   input: Record<string, unknown>
+  /** Owning tenant scope for multi-tenant Bridge-backed connectors. */
+  tenantId?: string
   /** Adapters must stop cancellable I/O when aborted. Combined with
    * invocationId, this bounds late completion without trusting cancellation as
    * the sole exactly-once mechanism. */
@@ -82,10 +84,36 @@ export const unconfiguredConnectorRuntime: ConnectorToolRuntime = {
   },
 }
 
+export type BridgeConnectorExecutor = (
+  invocation: ConnectorToolInvocation,
+  env: Record<string, string | undefined>,
+) => Promise<ConnectorExecutionResult | undefined>
+
+let bridgeConnectorExecutor: BridgeConnectorExecutor | undefined
+
+/** Register the live Bridge connector/MCP executor so `bridge-context-*` tool
+ *  invocations dispatch `mcp.call` / `connector.call` over active paired daemons. */
+export function registerBridgeConnectorExecutor(executor: BridgeConnectorExecutor | undefined): void {
+  bridgeConnectorExecutor = executor
+}
+
 /** Resolved per call so test/operator posture changes do not require a restart;
  * release launchers still pin it before server modules evaluate. */
 export function connectorToolRuntime(env: Record<string, string | undefined> = process.env): ConnectorToolRuntime {
-  return connectorRuntimeMode(env) === 'fixture' ? fixtureConnectorRuntime : unconfiguredConnectorRuntime
+  const mode = connectorRuntimeMode(env)
+  const fallback = mode === 'fixture' ? fixtureConnectorRuntime : unconfiguredConnectorRuntime
+  if (!bridgeConnectorExecutor) return fallback
+  const execBridge = bridgeConnectorExecutor
+  return {
+    mode: 'adapter',
+    async execute(invocation) {
+      if (invocation.connectorId.startsWith('bridge-context-')) {
+        const handled = await execBridge(invocation, env)
+        if (handled) return handled
+      }
+      return fallback.execute(invocation)
+    },
+  }
 }
 
 function boundedText(value: unknown, limit: number): string {
@@ -165,7 +193,7 @@ export async function invokeConnectorRuntime(
 export function executeConnectorActivity(
   activity: ToolActivity,
   runtime: ConnectorToolRuntime = connectorToolRuntime(),
-  options: { timeoutMs?: number } = {},
+  options: { timeoutMs?: number; tenantId?: string } = {},
 ): Promise<ConnectorExecutionResult> {
   const acceptedInput = acceptConnectorInput(activity.input ?? {})
   if (!acceptedInput.ok) return Promise.resolve(acceptedInput.result)
@@ -192,6 +220,7 @@ export function executeConnectorActivity(
       connector: activity.connector,
       kind: activity.kind,
       input: acceptedInput.input,
+      ...(options.tenantId !== undefined ? { tenantId: options.tenantId } : {}),
       signal: controller.signal,
     }))
     .catch((): ConnectorExecutionResult => controller.signal.aborted

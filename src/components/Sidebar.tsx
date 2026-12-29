@@ -861,6 +861,9 @@ export function PaneActionButtons({
   closeTarget?: string
   compact?: boolean
 }) {
+  const soloMainView = closeTarget === 'main:'
+  const closeTitle = soloMainView ? 'Close current view' : 'Close pane'
+  const closeScope = soloMainView ? 'view' : 'pane'
   const organizeItems: RowMenuItem[] = []
   if (onFoldAll) {
     organizeItems.push({
@@ -924,9 +927,10 @@ export function PaneActionButtons({
         {onCloseView && (
           <button
             onClick={onCloseView}
-            title="Close pane"
+            title={closeTitle}
             aria-label="Close pane"
             data-close-view
+            data-close-scope={closeScope}
             data-close-target={closeTarget}
             className={SIDEBAR_TOOLBAR_BUTTON}
           >
@@ -965,9 +969,10 @@ export function PaneActionButtons({
       {onCloseView && (
         <button
           onClick={onCloseView}
-          title="Close pane"
+          title={closeTitle}
           aria-label="Close pane"
           data-close-view
+          data-close-scope={closeScope}
           data-close-target={closeTarget}
           className={SIDEBAR_ICON_BUTTON}
         >

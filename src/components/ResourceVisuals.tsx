@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from 'react'
-import { ArrowRight, Check, Lock, Radio, Terminal } from 'lucide-react'
+import { ArrowRight, Check, Lock, Play, Radio, Terminal } from 'lucide-react'
 import type {
   Agent,
   AgentRequestView,
+  AttentionLedger,
   AuditChannel,
   AuditEntry,
   AuditOutcome,
@@ -33,6 +34,7 @@ import {
   type PartnerCollisionSignal,
   type PartnerOnboardingStep,
 } from '../../contract/taskPartners.ts'
+import { SOFT_BUTTON_CLASS } from '../lib/button.ts'
 import { STANDING_DOOR_CLASS } from '../lib/textDoor.ts'
 
 /* ── S2 · Sub-Goal Lease Horizon & Coordination Pool Strip ───────────────── */
@@ -57,7 +59,11 @@ export function SubGoalLeaseHorizonBar({
     remaining === 0 ? 'bg-line-strong' : expiringSoon ? 'bg-warn' : status === 'committed' ? 'bg-accent' : 'bg-ok'
 
   return (
-    <div className="mt-1.5 flex max-w-xs items-center gap-2" aria-label={`Sub-goal lease ${pct}% remaining`}>
+    <div
+      role="img"
+      aria-label={`Sub-goal lease ${remaining === 0 ? 'lapsed' : `${pct}% remaining`}`}
+      className="mt-1.5 flex max-w-xs items-center gap-2"
+    >
       <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-panel-2">
         <div style={{ width: `${pct}%` }} className={`h-full rounded-full ${barTone}`} />
       </div>
@@ -143,6 +149,7 @@ export function RoutineRowRunGlyphs({ runs }: { runs: readonly ScheduledRun[] })
   return (
     <span
       data-routine-run-glyphs
+      role="img"
       aria-label={`Recent ${recent.length} run outcomes`}
       className="hidden items-center gap-1 @lg:inline-flex"
     >
@@ -685,37 +692,42 @@ export function AuditContingencyMatrix({
             </div>
           ))}
 
-          {AUDIT_CHANNELS.map((ch) => (
-            <div key={ch} className="contents">
-              <div className="truncate font-medium text-ink">{AUDIT_CHANNEL_LABEL[ch]}</div>
-              {OUTCOMES.map((o) => {
-                const count = entries.filter((e) => e.channel === ch && e.outcome === o.id).length
-                const isSelected = selectedCell?.channel === ch && selectedCell?.outcome === o.id
-                return count === 0 ? (
-                  <div
-                    key={o.id}
-                    className="rounded border border-transparent py-1 text-center font-mono text-ink-faint"
-                  >
-                    ·
-                  </div>
-                ) : (
-                  <button
-                    key={o.id}
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() =>
-                      onSelectCell(isSelected ? null : { channel: ch, outcome: o.id })
-                    }
-                    className={`rounded border py-1 text-center font-mono tabular-nums transition ${o.activeTone} ${
-                      isSelected ? 'ring-2 ring-co/50' : 'hover:opacity-90'
-                    }`}
-                  >
-                    {count}
-                  </button>
-                )
-              })}
-            </div>
-          ))}
+          {AUDIT_CHANNELS.map((ch) => {
+            const channelLabel = AUDIT_CHANNEL_LABEL[ch]
+            return (
+              <div key={ch} className="contents">
+                <div className="truncate font-medium text-ink">{channelLabel}</div>
+                {OUTCOMES.map((o) => {
+                  const count = entries.filter((e) => e.channel === ch && e.outcome === o.id).length
+                  const isSelected = selectedCell?.channel === ch && selectedCell?.outcome === o.id
+                  return count === 0 ? (
+                    <div
+                      key={o.id}
+                      className="rounded border border-transparent py-1 text-center font-mono text-ink-faint"
+                    >
+                      <span aria-hidden="true">·</span>
+                      <span className="sr-only">{`${channelLabel} — ${o.label}: 0 events`}</span>
+                    </div>
+                  ) : (
+                    <button
+                      key={o.id}
+                      type="button"
+                      aria-label={`${channelLabel} — ${o.label}: ${count} ${count === 1 ? 'event' : 'events'}`}
+                      aria-pressed={isSelected}
+                      onClick={() =>
+                        onSelectCell(isSelected ? null : { channel: ch, outcome: o.id })
+                      }
+                      className={`min-h-6 rounded border py-1 text-center font-mono tabular-nums transition ${o.activeTone} ${
+                        isSelected ? 'ring-2 ring-co/50' : 'hover:opacity-90'
+                      }`}
+                    >
+                      {count}
+                    </button>
+                  )
+                })}
+              </div>
+            )
+          })}
         </div>
       </div>
     </div>
@@ -875,8 +887,38 @@ export function McpAdmissionWafer({
     )
   }
 
+  if (total === 0) return null
+
   const slots = Math.min(16, total)
-  const admittedSlots = total > 0 ? Math.round((admitted / total) * slots) : 0
+  const admittedSlots = Math.round((admitted / total) * slots)
+
+  if (admitted === 0) {
+    return (
+      <div
+        data-mcp-admission-visual="quiet"
+        className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-panel/45 px-3 py-2 text-[12px]"
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium text-ink">MCP Schema Admission</span>
+          <span
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+              isStdio
+                ? 'border-warn/40 bg-warn-tint text-warn-text'
+                : 'border-line bg-panel text-ink-soft'
+            }`}
+          >
+            {isStdio ? <Terminal size={11} aria-hidden="true" /> : null}
+            {isStdio
+              ? 'Local stdio · Unsandboxed OS process'
+              : `Remote HTTP · ${connection.authentication}`}
+          </span>
+        </div>
+        <span className="font-mono text-[11px] tabular-nums text-ink-faint">
+          0 of {total} discovered {total === 1 ? 'tool' : 'tools'} admitted
+        </span>
+      </div>
+    )
+  }
 
   return (
     <div data-mcp-admission-visual className="mb-4 space-y-2 rounded-xl border border-line bg-surface p-3.5 text-[12px]">
@@ -901,18 +943,16 @@ export function McpAdmissionWafer({
         </span>
       </div>
 
-      {total > 0 && (
-        <div className="flex gap-1" role="img" aria-label={`${admitted} of ${total} discovered MCP tools admitted`}>
-          {Array.from({ length: slots }, (_, idx) => (
-            <span
-              key={idx}
-              className={`h-2 flex-1 rounded-sm ${
-                idx < admittedSlots ? 'bg-ok' : 'bg-panel-2'
-              }`}
-            />
-          ))}
-        </div>
-      )}
+      <div className="flex gap-1" role="img" aria-label={`${admitted} of ${total} discovered MCP tools admitted`}>
+        {Array.from({ length: slots }, (_, idx) => (
+          <span
+            key={idx}
+            className={`h-2 flex-1 rounded-sm ${
+              idx < admittedSlots ? 'bg-ok' : 'bg-panel-2'
+            }`}
+          />
+        ))}
+      </div>
     </div>
   )
 }
@@ -946,7 +986,8 @@ export function ConnectedResourcesEgoStrip({
   downstreamLabel: string
   downstreamItems: { key: string; label: string; meta?: string; onClick?: () => void }[]
 }) {
-  if (!centerLabel) return null
+  const hasConnections = (upstreamItems?.length ?? 0) > 0 || downstreamItems.length > 0
+  if (!centerLabel || !hasConnections) return null
   const renderPill = (item: { key: string; label: string; meta?: string; onClick?: () => void }) =>
     item.onClick ? (
       <button
@@ -1255,6 +1296,129 @@ export function PartnerMilestoneHandoffRail({
           )}
         </div>
       )}
+    </div>
+  )
+}
+
+export function ProjectPulseBandActive({
+  openWorkCount,
+  inReviewCount,
+  landedCount,
+  sessionCount,
+  guarded,
+  own,
+  ledger,
+  onStartSession,
+  onJumpToSection,
+}: {
+  openWorkCount: number
+  inReviewCount: number
+  landedCount: number
+  sessionCount: number
+  guarded: boolean
+  own: boolean
+  ledger?: AttentionLedger
+  onStartSession?: () => void
+  onJumpToSection?: (sectionTitle: string) => void
+}) {
+  const asksCount = ledger?.asks.length ?? 0
+  const humanActs = ledger?.humanActs ?? 0
+  const delegatedActs = ledger?.delegatedActs ?? 0
+  const machineActs = ledger?.machineActs ?? 0
+  const escalations = ledger?.escalations ?? 0
+  const govTotal = humanActs + delegatedActs + machineActs
+  const humanPct = govTotal > 0 ? Math.round((humanActs / govTotal) * 100) : 0
+  const delegatedPct = govTotal > 0 ? Math.round((delegatedActs / govTotal) * 100) : 0
+  const machinePct = govTotal > 0 ? Math.max(0, 100 - humanPct - delegatedPct) : 0
+  const pills: readonly [string, number, string, string, string?][] = [
+    [
+      'Attention',
+      asksCount,
+      'needs you',
+      asksCount > 0
+        ? 'border-warn/40 bg-warn-tint font-medium text-warn-text hover:border-warn'
+        : 'border-line bg-panel/40 text-ink-soft hover:border-line-strong',
+      asksCount > 0 ? 'bg-warn' : 'bg-line-strong',
+    ],
+    ['Open work', openWorkCount, 'open work', 'border-line bg-panel/60 text-ink hover:border-line-strong', openWorkCount > 0 ? 'bg-co' : 'bg-line-strong'],
+    ['Changes', inReviewCount, 'in review', 'border-line bg-panel/60 text-ink hover:border-line-strong', inReviewCount > 0 ? 'bg-accent' : 'bg-line-strong'],
+    ['Changes', landedCount, 'landed', 'border-line bg-panel/30 text-ink-soft hover:border-line-strong hover:text-ink'],
+  ]
+
+  return (
+    <div data-project-pulse className="mb-6 space-y-3 rounded-xl border border-line bg-surface p-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {pills.map(([target, count, text, cls, dotTone]) => (
+            <button
+              key={text}
+              type="button"
+              onClick={() => onJumpToSection?.(target)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] transition ${cls}`}
+            >
+              {dotTone && <span className={`h-2 w-2 rounded-full ${dotTone}`} aria-hidden="true" />}
+              <span className={`font-semibold tabular-nums ${!dotTone ? 'text-ok-text' : ''}`}>{count}</span>
+              <span>{text}</span>
+            </button>
+          ))}
+          <span className="inline-flex items-center gap-1 rounded-lg border border-line px-2.5 py-1.5 text-[12px] text-ink-soft">
+            <Lock size={12} className={guarded ? 'text-ok-text' : 'text-ink-faint'} aria-hidden="true" />
+            {guarded ? 'Guarded' : 'Unguarded'}
+          </span>
+        </div>
+        {own && onStartSession && (
+          <button
+            type="button"
+            onClick={onStartSession}
+            className={`${SOFT_BUTTON_CLASS} inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px]`}
+          >
+            <Play size={12} aria-hidden="true" />
+            Start session{sessionCount > 0 ? ` (${sessionCount})` : ''}
+          </button>
+        )}
+      </div>
+
+      <div className="space-y-1.5 border-t border-line/70 pt-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <span className="font-medium text-ink-soft">Recorded governance acts</span>
+          <div className="flex flex-wrap items-center gap-2.5 tabular-nums text-ink-faint">
+            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-co" aria-hidden="true" />{humanActs} human</span>
+            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-accent" aria-hidden="true" />{delegatedActs} delegated</span>
+            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-ok" aria-hidden="true" />{machineActs} machine</span>
+            {escalations > 0 && (
+              <span className="rounded bg-warn-tint px-1.5 font-medium text-warn-text">
+                {escalations} escalation{escalations === 1 ? '' : 's'}
+              </span>
+            )}
+          </div>
+        </div>
+        {govTotal > 0 && (
+          <div
+            role="img"
+            aria-label={`Governance balance: ${humanActs} human, ${delegatedActs} delegated, ${machineActs} machine`}
+            className="flex h-2 w-full gap-0.5 overflow-hidden rounded-full bg-panel-2"
+          >
+            {humanActs > 0 && <div style={{ width: `${humanPct}%` }} className="bg-co" />}
+            {delegatedActs > 0 && <div style={{ width: `${delegatedPct}%` }} className="bg-accent" />}
+            {machineActs > 0 && <div style={{ width: `${machinePct}%` }} className="bg-ok" />}
+          </div>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 border-t border-line/70 pt-2 text-[11px] text-ink-faint">
+        <span className="font-semibold uppercase tracking-wide">Jump to</span>
+        <button type="button" onClick={() => onJumpToSection?.('About')} className={`inline-flex min-h-6 items-center ${STANDING_DOOR_CLASS} hover:text-ink`}>
+          Overview &amp; Coordination
+        </button>
+        {own && (
+          <button type="button" onClick={() => onJumpToSection?.('Instructions')} className={`inline-flex min-h-6 items-center ${STANDING_DOOR_CLASS} hover:text-ink`}>
+            Configuration
+          </button>
+        )}
+        <button type="button" onClick={() => onJumpToSection?.('Changes')} className={`inline-flex min-h-6 items-center ${STANDING_DOOR_CLASS} hover:text-ink`}>
+          History &amp; Discussion
+        </button>
+      </div>
     </div>
   )
 }

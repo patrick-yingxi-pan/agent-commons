@@ -358,7 +358,7 @@ function PaneBody({
       {!solo && paneActions && (
         <div
           data-pane-bar
-          className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-line px-3 text-[12px]"
+          className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-line px-3 py-1 text-[13px]"
         >
           <SectionPaneBarTitle
             section={c.id}
@@ -372,9 +372,9 @@ function PaneBody({
                 onClick={paneActions.onSplitRow}
                 aria-label={`Split ${SECTION_META[c.id].label} pane right`}
                 title="Split right"
-                className="flex h-7 w-7 items-center justify-center rounded-md text-ink-faint transition hover:bg-panel-2 hover:text-ink"
+                className="flex h-8 w-8 items-center justify-center rounded-md text-ink-faint transition hover:bg-panel-2 hover:text-ink"
               >
-                <Columns2 size={14} />
+                <Columns2 size={15} />
               </button>
             )}
             {paneActions.onClose && (
@@ -384,9 +384,9 @@ function PaneBody({
                 onClick={paneActions.onClose}
                 aria-label={`Close ${SECTION_META[c.id].label} pane`}
                 title="Close pane"
-                className="flex h-7 w-7 items-center justify-center rounded-md text-ink-faint transition hover:bg-panel-2 hover:text-ink"
+                className="flex h-8 w-8 items-center justify-center rounded-md text-ink-faint transition hover:bg-panel-2 hover:text-ink"
               >
-                <X size={15} />
+                <X size={16} />
               </button>
             )}
           </div>

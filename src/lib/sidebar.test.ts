@@ -29,6 +29,9 @@ const componentSrc = (name: string) => stripComments(read(join(ROOT, 'src', 'com
 
 test('the sidebar hover token is a real hover-background utility', () => {
   assert.match(SIDEBAR_HOVER, /\bhover:bg-/, 'SIDEBAR_HOVER highlights the background on hover')
+  assert.equal(SIDEBAR_HOVER, 'hover:bg-panel-2', 'SIDEBAR_HOVER uses the full calibrated panel-2 hover seat across all 4 rail treatments')
+  assert.equal(SIDEBAR_FOCUS_WITHIN, 'focus-within:bg-panel-2', 'keyboard focus-within shares the calibrated panel-2 wash')
+  assert.match(SIDEBAR_TOOLBAR_BUTTON, /\bdata-\[open=true\]:bg-panel-2\b/, 'open rail toolbar menus hold the calibrated panel-2 wash')
 })
 
 test('the expanded rail toolbar has one compact, keyboard-visible button funnel', () => {

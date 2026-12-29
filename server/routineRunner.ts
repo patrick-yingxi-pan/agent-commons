@@ -305,7 +305,7 @@ export function createRoutineRunner(
         undefined,
         ctx.contexts,
         undefined,
-        { standingApprovedContextIds: ctx.approvedContextIds, effort: ctx.task.effort, routineArtifact,
+        { tenantId: ctx.tenantId, standingApprovedContextIds: ctx.approvedContextIds, effort: ctx.task.effort, routineArtifact,
           modelInfo: ctx.provider.models?.find(model => model.id === resolvedModelId(providerConfig)),
           externalMcpConnections: ctx.externalMcpConnections, routineMcp: ctx.routineMcp },
       )

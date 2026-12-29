@@ -552,6 +552,64 @@
         }
       }
     },
+    "/projects/{id}/work/{workId}/return": {
+      "post": {
+        "operationId": "returnExpiredTaskOfferAward",
+        "summary": "Request return of an external reward whose winner did not claim it before hold expiry.",
+        "servers": [
+          {"url":"/api/v1","description":"Signed-in workspace API and MCP operation source."}
+        ],
+        "security": [
+          {
+            "Session": []
+          },
+          {
+            "HumanBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {"$ref":"#/components/schemas/Identifier"}
+          },
+          {
+            "name": "workId",
+            "in": "path",
+            "required": true,
+            "schema": {"$ref":"#/components/schemas/Identifier"}
+          },
+          {"$ref":"#/components/parameters/IdempotencyKey"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref":"#/components/schemas/TaskOfferVersion"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/TaskOfferView"}
+              }
+            }
+          },
+          "default": {
+            "description": "The request was refused.",
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/Problem"}
+              }
+            }
+          }
+        }
+      }
+    },
     "/projects/{id}/work/{workId}/fund": {
       "post": {
         "operationId": "fundSiteTaskReward",
@@ -862,6 +920,45 @@
           "403": {"$ref":"#/components/responses/Forbidden"},
           "404": {"$ref":"#/components/responses/NotFound"},
           "429": {"$ref":"#/components/responses/RateLimited"}
+        }
+      }
+    },
+    "/applications/{applicationId}/domain-challenges/{challengeId}/verify": {
+      "post": {
+        "operationId": "verifyPartnerDomainChallenge",
+        "summary": "Verify a domain challenge against live DNS TXT records.",
+        "security": [{"Session":[]},{"HumanBearer":[]},{"PartnerOAuth":["domains:renew"]}],
+        "description": "Resolves live DNS TXT records for the challenge host and atomically records verification progress or failure under idempotent replay.",
+        "parameters": [
+          {"name":"applicationId","in":"path","required":true,"schema":{"$ref":"#/components/schemas/Identifier"}},
+          {"name":"challengeId","in":"path","required":true,"schema":{"$ref":"#/components/schemas/Identifier"}},
+          {"$ref":"#/components/parameters/IdempotencyKey"}
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated challenge state after DNS TXT verification.",
+            "headers": {"Cache-Control":{"schema":{"type":"string","const":"no-store"}}},
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/DomainChallenge"}}}
+          },
+          "400": {"$ref":"#/components/responses/BadRequest"},
+          "401": {"$ref":"#/components/responses/Unauthorized"},
+          "403": {"$ref":"#/components/responses/Forbidden"},
+          "404": {"$ref":"#/components/responses/NotFound"},
+          "409": {"$ref":"#/components/responses/Conflict"},
+          "429": {"$ref":"#/components/responses/RateLimited"},
+          "503": {"$ref":"#/components/responses/Unavailable"}
         }
       }
     },

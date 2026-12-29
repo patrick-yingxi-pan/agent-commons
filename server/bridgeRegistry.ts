@@ -55,10 +55,17 @@ import {
   type StoredBridge,
 } from './bridgePersistence.ts'
 import { shSingleQuote } from './bridgeConnectorSetup.ts'
-import { CapabilityError, assertBridgeGrant } from './bridgeRuntime.ts'
-import { bridgeFs } from './bridgeFs.ts'
+import {
+  CapabilityError,
+  assertBridgeGrant,
+  isCapabilityProvisioned,
+  offeringCoversCapability,
+} from './bridgeRuntime.ts'
+import { bridgeFs, daemonBridgeFs } from './bridgeFs.ts'
 import { positiveNumberEnv } from './env.ts'
 import { endpointExecution } from './model/endpointExecution.ts'
+
+export { isCapabilityProvisioned, offeringCoversCapability }
 
 export class BridgeRegistryError extends Error {
   readonly code: 'bad_request' | 'not_found' | 'conflict' | 'forbidden' | 'limit_exceeded' | 'capability_unavailable'
@@ -237,7 +244,7 @@ export class BridgeRegistry {
       host: row.host,
       status,
       lastSeen: this.pinned.has(row.id) ? (t?.lastSeen ?? this.now()) : (t?.lastSeen ?? null),
-      activeCommands: t?.inFlight.size ?? 0,
+      activeCommands: Math.max(0, (t?.inFlight.size ?? 0) - (t?.queue.length ?? 0)),
       configurationRevision: row.configurationRevision,
       secretRevision: row.secretRevision,
       deletable: row.kind !== 'co-located',
@@ -708,6 +715,7 @@ export class BridgeRegistry {
     if (!row) throw new BridgeRegistryError('forbidden', 'Invalid Bridge pairing secret.')
     const t = this.transientFor(row)
     const wasOnline = this.isOnline(row)
+    const firstPollSinceBoot = !t.daemonPolled
     t.lastSeen = this.now()
     t.onlineLatch = true
     t.daemonPolled = true
@@ -790,13 +798,49 @@ export class BridgeRegistry {
       return { response: { status: 'command', bridgeId: row.id, command: queued }, mutatedPersistence }
     }
 
-    const requestedWait = typeof payload.waitMs === 'number' && Number.isFinite(payload.waitMs)
-      ? Math.max(0, Math.min(30_000, Math.floor(payload.waitMs)))
-      : positiveNumberEnv(process.env.BRIDGE_POLL_MS, 15_000)
+    // If a live daemon reconnected after a server restart/rehydrate or the row has
+    // zero offerings/capabilities cached and omitted its advertisement payload,
+    // prompt an immediate re-advertisement instead of parking blind (`F-11`).
+    if (
+      payload.offerings === undefined &&
+      payload.capabilities === undefined &&
+      (firstPollSinceBoot || (row.offerings.length === 0 && row.capabilities.length === 0))
+    ) {
+      return {
+        response: { status: 'idle', bridgeId: row.id, needsAdvertisement: true } as BridgeDaemonPollResponse,
+        mutatedPersistence,
+      }
+    }
 
-    if (requestedWait === 0) {
+    if (
+      typeof payload.waitMs === 'number' &&
+      Number.isFinite(payload.waitMs) &&
+      payload.waitMs <= 0
+    ) {
       return { response: { status: 'idle', bridgeId: row.id }, mutatedPersistence }
     }
+
+    const serverDefaultWait = positiveNumberEnv(process.env.BRIDGE_POLL_MS, 15_000)
+    const rawWait =
+      typeof payload.waitMs === 'number' && Number.isFinite(payload.waitMs)
+        ? payload.waitMs
+        : serverDefaultWait
+    // Map to a closed set of constant server-owned timer buckets so user input
+    // never flows as a dynamic timer duration (CodeQL js/resource-exhaustion).
+    const pollDurationMs =
+      rawWait <= 1_000
+        ? 1_000
+        : rawWait <= 4_000
+          ? 4_000
+          : rawWait <= 5_000
+            ? 5_000
+            : rawWait <= 10_000
+              ? 10_000
+              : rawWait <= 15_000
+                ? 15_000
+                : rawWait <= 25_000
+                  ? 25_000
+                  : 30_000
 
     const response = await new Promise<BridgeDaemonPollResponse>((resolve) => {
       const timer = setTimeout(() => {
@@ -806,7 +850,8 @@ export class BridgeRegistry {
         }
         t.lastSeen = this.now()
         resolve({ status: 'idle', bridgeId: row.id })
-      }, requestedWait)
+      }, pollDurationMs)
+      ;(timer as { unref?: () => void }).unref?.()
 
       const onAbort = () => {
         if (t.parked?.timer === timer) {
@@ -868,7 +913,15 @@ export class BridgeRegistry {
   async dispatchToDaemon(bridgeId: string, command: BridgePendingCommand): Promise<unknown> {
     const row = this.rows.get(bridgeId)
     if (!row) throw new CapabilityError('capability_unavailable', `No bridge '${bridgeId}'`)
-    assertBridgeGrant({ id: row.id, capabilities: row.capabilities }, command)
+    assertBridgeGrant(
+      {
+        id: row.id,
+        capabilities: row.capabilities,
+        offerings: row.offerings,
+        provisions: row.provisions,
+      },
+      command,
+    )
     if (!this.isOnline(row)) {
       throw new CapabilityError('capability_unavailable', `Bridge '${bridgeId}' is offline`)
     }
@@ -876,7 +929,7 @@ export class BridgeRegistry {
     if (t.inFlight.has(command.commandId)) {
       throw new CapabilityError('bad_request', `Command '${command.commandId}' is already in flight on Bridge '${bridgeId}'`)
     }
-    if (t.inFlight.size + t.queue.length >= this.maxInflight()) {
+    if (t.inFlight.size >= this.maxInflight()) {
       throw new CapabilityError('capability_unavailable', `Bridge '${bridgeId}' is at its in-flight command limit`)
     }
 
@@ -888,6 +941,7 @@ export class BridgeRegistry {
         if (qIdx >= 0) t.queue.splice(qIdx, 1)
         reject(new CapabilityError('capability_unavailable', `Bridge '${bridgeId}' command timed out after ${timeoutMs}ms`))
       }, timeoutMs)
+      ;(timer as { unref?: () => void }).unref?.()
 
       t.inFlight.set(command.commandId, { command, resolve, reject, timer })
       if (t.parked) {
@@ -1154,18 +1208,67 @@ export class BridgeRegistry {
     return undefined
   }
 
+  resolveProjectedProvider(
+    providerId: string,
+    viewerTenantId?: string,
+  ): { bridge: Bridge; offering: BridgeOffering; hasActiveDaemon: boolean } | undefined {
+    for (const row of this.rows.values()) {
+      if (!this.visibleTo(row, viewerTenantId)) continue
+      const prov = row.provisions.find(
+        (p) => p.projectedKind === 'provider' && p.projectedId === providerId && p.provisioned,
+      )
+      if (!prov) continue
+      const offering = row.offerings.find((o) => o.offeringId === prov.offeringId && o.family === 'model')
+      if (!offering) continue
+      return {
+        bridge: this.toPublic(row, viewerTenantId),
+        offering: structuredClone(offering),
+        hasActiveDaemon: this.hasActiveDaemon(row.id),
+      }
+    }
+    return undefined
+  }
+
+  resolveProjectedContext(
+    contextId: string,
+    viewerTenantId?: string,
+  ): { bridge: Bridge; offering: BridgeOffering; hasActiveDaemon: boolean } | undefined {
+    for (const row of this.rows.values()) {
+      if (!this.visibleTo(row, viewerTenantId)) continue
+      const prov = row.provisions.find(
+        (p) => p.projectedKind === 'context' && p.projectedId === contextId && p.provisioned,
+      )
+      if (!prov) continue
+      const offering = row.offerings.find((o) => o.offeringId === prov.offeringId)
+      if (!offering) continue
+      return {
+        bridge: this.toPublic(row, viewerTenantId),
+        offering: structuredClone(offering),
+        hasActiveDaemon: this.hasActiveDaemon(row.id),
+      }
+    }
+    return undefined
+  }
+
   projectedFsSources(viewerTenantId?: string): FsSource[] {
     const out: FsSource[] = []
     for (const row of this.rows.values()) {
       if (!this.visibleTo(row, viewerTenantId) || !this.isOnline(row)) continue
       const mapped = bridgeFs(row)
-      if (!mapped || (!mapped.supports('fs.read') && !mapped.supports('fs.list'))) continue
+      const activeDaemon = !mapped && this.hasActiveDaemon(row.id)
+      if (!mapped && !activeDaemon) continue
+
       const fsOfferings = row.offerings.filter((o) => o.family === 'filesystem')
       if (fsOfferings.length > 0) {
+        if (mapped && !mapped.supports('fs.read') && !mapped.supports('fs.list')) continue
         const provisionedFs = fsOfferings.filter((o) =>
           row.provisions.some((p) => p.offeringId === o.offeringId && p.provisioned),
         )
         for (const fsOff of provisionedFs) {
+          if (activeDaemon) {
+            const dFs = daemonBridgeFs(row, fsOff.offeringId)
+            if (!dFs || (!dFs.supports('fs.read') && !dFs.supports('fs.list'))) continue
+          }
           const single = fsOfferings.length === 1
           out.push({
             id: single ? `bridge:${row.id}` : `bridge:${row.id}:${fsOff.offeringId}`,
@@ -1175,7 +1278,13 @@ export class BridgeRegistry {
             bridge: this.provenance(row, fsOff),
           })
         }
-      } else {
+      } else if (row.offerings.length === 0) {
+        if (mapped) {
+          if (!mapped.supports('fs.read') && !mapped.supports('fs.list')) continue
+        } else {
+          const dFs = daemonBridgeFs(row)
+          if (!dFs || (!dFs.supports('fs.read') && !dFs.supports('fs.list'))) continue
+        }
         // Machine-registered Bridge advertising raw fs.read/fs.list capabilities without explicit offering entries.
         out.push({
           id: `bridge:${row.id}`,

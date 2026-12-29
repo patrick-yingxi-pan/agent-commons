@@ -13,7 +13,7 @@
  *     lighting active links on hover/focus. Below 576px (`320px` mobile and
  *     narrow split panes), the wire gutter hides cleanly and Layer 1 stacks
  *     above Layer 2 with zero horizontal scroll. */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Cable, Cpu, FolderOpen, GitBranch, HardDrive, Network, Server, Terminal } from 'lucide-react'
 import type {
   Bridge,
@@ -43,6 +43,10 @@ interface WirePath {
   readonly key: string
   readonly bridgeId: string
   readonly nodeKey: string
+  readonly x1: number
+  readonly y1: number
+  readonly x2: number
+  readonly y2: number
   readonly d: string
   readonly online: boolean
   readonly provisioned: boolean
@@ -75,15 +79,21 @@ const KIND_LABEL: Record<Bridge['kind'], string> = {
 export function BridgeTopologyDiagram({
   bridges,
   focusedBridgeId,
+  embedded = false,
   onOpenBridge,
   onOpenLayer2,
 }: {
   bridges: readonly Bridge[]
   /** When set (on `/bridges/:id`), renders single-Bridge fan-out including unprovisioned offerings. */
   focusedBridgeId?: string
+  /** Frameless variant when seated inside a Plane-2 `FoldSection` so outer card chrome never nests box-in-box. */
+  embedded?: boolean
   onOpenBridge?: (bridgeId: string) => void
   onOpenLayer2?: (target: { projectedKind: BridgeProjectedKind; projectedId: string; bridgeId: string }) => void
 }) {
+  const uid = useId()
+  const summaryId = `bridge-topo-summary-${uid}`
+  const duetGradientId = `bridge-duet-grad-${uid}`
   const [viewMode, setViewMode] = useState<TopologyViewMode>('both')
   const [activeHover, setActiveHover] = useState<{ kind: 'bridge' | 'node'; id: string } | null>(null)
 
@@ -142,13 +152,17 @@ export function BridgeTopologyDiagram({
       const y1 = bRect.top + bRect.height / 2 - gutterRect.top
       const x2 = gutterRect.width
       const y2 = nRect.top + nRect.height / 2 - gutterRect.top
-      const cx1 = gutterRect.width * 0.48
-      const cx2 = gutterRect.width * 0.52
+      const cx1 = gutterRect.width * 0.54
+      const cx2 = gutterRect.width * 0.46
       const d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${cx1.toFixed(1)} ${y1.toFixed(1)}, ${cx2.toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`
       nextWires.push({
         key: node.key,
         bridgeId: node.bridgeId,
         nodeKey: node.key,
+        x1,
+        y1,
+        x2,
+        y2,
         d,
         online: node.bridgeStatus === 'online',
         provisioned: node.provisioned,
@@ -201,6 +215,13 @@ export function BridgeTopologyDiagram({
   }
 
   if (bridges.length === 0) {
+    if (embedded) {
+      return (
+        <p data-bridge-topology="empty" className="py-1 text-[13px] text-ink-soft">
+          No Bridges paired yet. Pair a machine or private VPC Bridge to provision local models, MCP servers, repositories, or folders into your workspace.
+        </p>
+      )
+    }
     return (
       <div data-bridge-topology="empty" className={`${QUIET_CARD_CLASS} border-line bg-panel p-4`}>
         <p className="text-[13px] text-ink-soft">
@@ -211,13 +232,39 @@ export function BridgeTopologyDiagram({
   }
 
   return (
-    <div data-bridge-topology={isFocusedDetail ? 'detail' : viewMode} className="@container space-y-3">
+    <div
+      data-bridge-topology={isFocusedDetail ? 'detail' : viewMode}
+      data-bridge-topology-embedded={embedded ? 'true' : undefined}
+      aria-describedby={summaryId}
+      className="@container space-y-3"
+    >
+      <ul id={summaryId} className="sr-only">
+        {bridges.map((bridge) => {
+          const bridgeNodes = layer2Nodes.filter((n) => n.bridgeId === bridge.id)
+          const activeLabels = bridgeNodes
+            .filter((n) => n.provisioned)
+            .map((n) => `${n.offering.label} in ${FAMILY_META[n.offering.family].surfaceLabel}`)
+          const inactiveLabels = bridgeNodes
+            .filter((n) => !n.provisioned)
+            .map((n) => n.offering.label)
+          return (
+            <li key={bridge.id}>
+              {`Layer 1 Bridge ${bridge.label} (${bridge.status}, ${KIND_LABEL[bridge.kind]}): `}
+              {activeLabels.length > 0
+                ? `provisions ${activeLabels.join(', ')} into Layer 2`
+                : 'no offerings currently provisioned into Layer 2'}
+              {inactiveLabels.length > 0 ? `; unprovisioned offerings: ${inactiveLabels.join(', ')}` : ''}.
+            </li>
+          )
+        })}
+      </ul>
+
       {!isFocusedDetail && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div
             role="group"
             aria-label="Topology layer view"
-            className="inline-flex flex-wrap items-center gap-1 rounded-md border border-line bg-panel p-0.5"
+            className="inline-flex flex-wrap items-center gap-1 rounded-md border border-line bg-panel-2/70 p-0.5"
           >
             {(
               [
@@ -273,6 +320,7 @@ export function BridgeTopologyDiagram({
               const highlighted = isBridgeHighlighted(bridge.id)
               const BridgeIcon = bridge.kind === 'co-located' ? HardDrive : Server
               const clickableBridge = Boolean(onOpenBridge && !isFocusedDetail)
+              const baseCard = embedded ? 'rounded-lg border bg-panel/45 p-2.5' : `${QUIET_CARD_CLASS} bg-surface p-3`
               return (
                 <div
                   key={bridge.id}
@@ -283,13 +331,13 @@ export function BridgeTopologyDiagram({
                   onFocus={() => setActiveHover({ kind: 'bridge', id: bridge.id })}
                   onBlur={() => setActiveHover(null)}
                   onClick={clickableBridge ? cardDoorClick(() => onOpenBridge!(bridge.id)) : undefined}
-                  className={`${QUIET_CARD_CLASS} bg-surface p-3 transition ${clickableBridge ? CARD_DOOR_CLASS : ''} ${
-                    highlighted ? 'border-accent bg-accent-tint/30' : 'border-line'
+                  className={`${baseCard} transition ${clickableBridge ? CARD_DOOR_CLASS : ''} ${
+                    highlighted ? 'border-co bg-co-tint/30' : embedded ? 'border-line/75' : 'border-line'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2">
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-panel-2 text-ink-soft">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-panel-2 text-co-strong">
                         <BridgeIcon size={14} />
                       </span>
                       <div className="min-w-0">
@@ -297,7 +345,7 @@ export function BridgeTopologyDiagram({
                           <span
                             aria-hidden="true"
                             className={`inline-block h-2 w-2 shrink-0 rounded-full ${
-                              bridge.status === 'online' ? 'bg-ok' : 'bg-ink-faint'
+                              bridge.status === 'online' ? 'bg-co' : 'bg-ink-faint'
                             }`}
                           />
                           {onOpenBridge && !isFocusedDetail ? (
@@ -331,7 +379,7 @@ export function BridgeTopologyDiagram({
           <div
             ref={svgWrapRef}
             aria-hidden="true"
-            className=" relative hidden min-h-[80px] select-none @xl:block"
+            className="relative hidden min-h-[80px] select-none @xl:block"
           >
             <svg
               width={svgSize.width}
@@ -339,6 +387,12 @@ export function BridgeTopologyDiagram({
               viewBox={`0 0 ${svgSize.width} ${svgSize.height}`}
               className="pointer-events-none absolute inset-0 overflow-visible"
             >
+              <defs>
+                <linearGradient id={duetGradientId} x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="var(--color-co)" />
+                  <stop offset="100%" stopColor="var(--color-accent)" />
+                </linearGradient>
+              </defs>
               {wires.map((wire) => {
                 const active =
                   activeHover?.kind === 'bridge'
@@ -346,22 +400,32 @@ export function BridgeTopologyDiagram({
                     : activeHover?.kind === 'node'
                       ? activeHover.id === wire.nodeKey
                       : false
+                // Bindery duet: --color-co signals Layer-1 machine/daemon runtime response;
+                // --color-accent commits Layer-2 human-provisioned action onto workspace surfaces.
                 const stroke = !wire.provisioned
                   ? 'var(--color-line)'
-                  : active
+                  : !wire.online
                     ? 'var(--color-accent)'
-                    : wire.online
-                      ? 'var(--color-line-strong)'
-                      : 'var(--color-line)'
+                    : active
+                      ? activeHover?.kind === 'bridge'
+                        ? 'var(--color-co)'
+                        : 'var(--color-accent)'
+                      : `url(#${duetGradientId})`
+                const runtimePortFill = wire.online ? 'var(--color-co)' : 'var(--color-line-strong)'
+                const provisionPortFill = wire.provisioned ? 'var(--color-accent)' : 'var(--color-line-strong)'
                 return (
-                  <path
-                    key={wire.key}
-                    d={wire.d}
-                    fill="none"
-                    stroke={stroke}
-                    strokeWidth={active ? 2 : 1.35}
-                    strokeDasharray={!wire.provisioned || !wire.online ? '3 3' : undefined}
-                  />
+                  <g key={wire.key} opacity={activeHover && !active ? 0.25 : 1}>
+                    <path
+                      d={wire.d}
+                      fill="none"
+                      stroke={stroke}
+                      strokeWidth={active ? 2.1 : 1.45}
+                      strokeDasharray={!wire.provisioned || !wire.online ? '3 3' : undefined}
+                      opacity={active ? 1 : wire.provisioned && wire.online ? 0.72 : 0.55}
+                    />
+                    <circle cx={wire.x1} cy={wire.y1} r={active ? 2.5 : 2} fill={runtimePortFill} />
+                    <circle cx={wire.x2} cy={wire.y2} r={active ? 2.5 : 2} fill={provisionPortFill} />
+                  </g>
                 )
               })}
             </svg>
@@ -380,11 +444,17 @@ export function BridgeTopologyDiagram({
             </div>
 
             {layer2Nodes.length === 0 ? (
-              <div className={`${QUIET_CARD_CLASS} border-line bg-panel p-3`}>
-                <p className="text-[12px] leading-snug text-ink-faint">
-                  No offerings are currently provisioned into Layer 2. Open a Bridge to toggle individual offerings on.
+              embedded ? (
+                <p className="py-1.5 text-[12px] leading-snug text-ink-faint">
+                  No offerings are currently provisioned into Layer 2. Toggle individual offerings below to project them into your workspace.
                 </p>
-              </div>
+              ) : (
+                <div className={`${QUIET_CARD_CLASS} border-line bg-panel p-3`}>
+                  <p className="text-[12px] leading-snug text-ink-faint">
+                    No offerings are currently provisioned into Layer 2. Open a Bridge to toggle individual offerings on.
+                  </p>
+                </div>
+              )
             ) : (
               layer2Nodes.map((node) => {
                 const meta = FAMILY_META[node.offering.family]
@@ -395,6 +465,19 @@ export function BridgeTopologyDiagram({
                     onOpenLayer2 &&
                     (node.projectedKind === 'provider' || node.projectedKind === 'context'),
                 )
+                const openTarget = () =>
+                  onOpenLayer2!({
+                    projectedKind: node.projectedKind,
+                    projectedId: node.projectedId,
+                    bridgeId: node.bridgeId,
+                  })
+                const baseNodeCard = embedded ? 'rounded-lg border p-2.5' : `${QUIET_CARD_CLASS} p-2.5`
+                const restingProvisionedClass = embedded
+                  ? 'border-line/75 bg-panel/45'
+                  : 'border-line bg-surface'
+                const unprovisionedClass = embedded
+                  ? 'border-dashed border-line bg-panel/25 opacity-80'
+                  : 'border-line bg-panel opacity-75'
                 return (
                   <div
                     key={node.key}
@@ -405,23 +488,13 @@ export function BridgeTopologyDiagram({
                     onMouseLeave={() => setActiveHover(null)}
                     onFocus={() => setActiveHover({ kind: 'node', id: node.key })}
                     onBlur={() => setActiveHover(null)}
-                    onClick={
-                      navigable
-                        ? cardDoorClick(() =>
-                            onOpenLayer2!({
-                              projectedKind: node.projectedKind,
-                              projectedId: node.projectedId,
-                              bridgeId: node.bridgeId,
-                            }),
-                          )
-                        : undefined
-                    }
-                    className={`${QUIET_CARD_CLASS} p-2.5 transition ${navigable ? CARD_DOOR_CLASS : ''} ${
+                    onClick={navigable ? cardDoorClick(openTarget) : undefined}
+                    className={`${baseNodeCard} transition ${navigable ? CARD_DOOR_CLASS : ''} ${
                       !node.provisioned
-                        ? 'border-line bg-panel opacity-75'
+                        ? unprovisionedClass
                         : highlighted
                           ? 'border-accent bg-accent-tint/30'
-                          : 'border-line bg-surface'
+                          : restingProvisionedClass
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">

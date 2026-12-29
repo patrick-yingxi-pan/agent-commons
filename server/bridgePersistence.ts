@@ -418,3 +418,40 @@ export function verifyBridgeSecretHash(secret: string, expectedHash: string): bo
 export function bridgeSecretHint(secret: string): string {
   return `${BRIDGE_SECRET_PREFIX}••••${secret.slice(-4)}`
 }
+
+/** Portable restore fence: strips active pairing `secretHash`, `secretHint`,
+ *  `creationKeyHash`, and `secretRotationReceipt` from restored non-co-located
+ *  Bridges and advances `secretRevision` so pre-snapshot or previously rotated
+ *  `br_live_…` secrets from an older backup can never regain daemon access. */
+export function prepareBridgeRestoreState<T extends { bridges?: BridgeRegistryState }>(state: T): T {
+  if (state.bridges === undefined) return state
+  const parsed = parseBridgeRegistryState(state.bridges)
+  const bridges: StoredBridge[] = parsed.bridges.map((row) => {
+    if (
+      row.kind === 'co-located' ||
+      (row.secretHash === undefined &&
+        row.creationKeyHash === undefined &&
+        row.secretRotationReceipt === undefined)
+    ) {
+      return row
+    }
+    const {
+      secretHash: _secretHash,
+      secretHint: _secretHint,
+      creationKeyHash: _creationKeyHash,
+      secretRotationReceipt: _secretRotationReceipt,
+      ...rest
+    } = row
+    return {
+      ...rest,
+      secretRevision: row.secretRevision + 1,
+    }
+  })
+  return {
+    ...state,
+    bridges: {
+      bridges,
+      retiredCreationIds: [...parsed.retiredCreationIds],
+    },
+  }
+}

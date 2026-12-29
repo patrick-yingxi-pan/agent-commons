@@ -231,10 +231,10 @@ test('owner authors, edits, reloads, snapshots and exports formulas with shared/
     const descriptor = await exportResponse.json() as { content: string; revision: number }
     expect(descriptor.revision).toBe(1)
     const files = await sharedTexts(descriptor.content)
-    expect(files['xl/sharedStrings.xml']).toContain('7')
-    expect(files['xl/sharedStrings.xml']).toContain('#DIV/0!')
+    expect(files['xl/worksheets/sheet1.xml']).toContain('<f>SUM(A1:B1)</f>')
+    expect(files['xl/worksheets/sheet1.xml']).toContain('<v>7</v>')
+    expect(files['xl/worksheets/sheet1.xml']).toContain('#DIV/0!')
     expect(files['xl/sharedStrings.xml']).toContain('=SUM(A1:B1)')
-    expect(Object.values(files).join('\n')).not.toMatch(/<f(?:\s|>)/)
 
     for (const viewport of VIEWPORTS) {
       await owner.page.setViewportSize(viewport)
@@ -347,9 +347,8 @@ test('workbook second-tab formulas use only that tab and survive save, reload, s
     const descriptor = await exportResponse.json() as { content: string }
     const files = await sharedTexts(descriptor.content)
     expect(files['xl/workbook.xml']).toContain('sheet name="Isolated"')
-    expect(files['xl/worksheets/sheet2.xml']).toContain('t="s"')
-    expect(files['xl/sharedStrings.xml']).toContain('12')
-    expect(Object.values(files).join('\n')).not.toMatch(/<f(?:\s|>)/)
+    expect(files['xl/worksheets/sheet2.xml']).toContain('<f>A1*2</f>')
+    expect(files['xl/worksheets/sheet2.xml']).toContain('<v>12</v>')
   } finally {
     await owner.context.close()
   }

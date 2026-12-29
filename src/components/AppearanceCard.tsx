@@ -165,8 +165,8 @@ export default function AppearanceCard() {
           </div>
           <div className="grid gap-2 @lg:grid-cols-2">
             {atelierPalettes.map((option) => {
-              const active = option.id === settings.preset && overrideCount === 0
-              const tokens = deriveThemeTokens(option.recipe, resolvedMode)
+              const isPreset = option.id === settings.preset
+              const tokens = isPreset ? preview : deriveThemeTokens(option.recipe, resolvedMode)
               const defaultTag =
                 option.id === DEFAULT_PALETTE ? 'Light default' : option.id === DEFAULT_DARK_PALETTE ? 'Dark default' : null
               return (
@@ -174,55 +174,91 @@ export default function AppearanceCard() {
                   key={option.id}
                   type="button"
                   onClick={() => commitPreset(option.id)}
-                  aria-pressed={active}
+                  aria-pressed={isPreset}
                   data-atelier-preset={option.id}
                   className={`group flex flex-col gap-1.5 rounded-lg border px-3.5 py-2.5 text-left transition ${
-                    active
-                      ? 'border-co bg-co-tint/45 text-ink'
+                    isPreset
+                      ? 'border-co bg-co-tint/55 text-ink ring-1 ring-co/35'
                       : 'border-line bg-canvas/55 text-ink-soft hover:border-co/55 hover:text-ink'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="min-w-0 text-[12px] font-semibold text-ink">{option.label}</span>
-                    {defaultTag && (
-                      <span className="shrink-0 rounded bg-panel-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-soft">
-                        {defaultTag}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      {isPreset && <Check size={12} strokeWidth={2.5} className="shrink-0 text-co-strong" aria-hidden="true" />}
+                      <span className="truncate text-[12px] font-semibold text-ink">{option.label}</span>
+                      {isPreset && overrideCount > 0 && (
+                        <span className="shrink-0 rounded bg-co-tint px-1.5 py-0.5 text-[10px] font-medium text-co-strong">
+                          Tuned
+                        </span>
+                      )}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      {defaultTag && (
+                        <span className="rounded bg-panel-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-soft">
+                          {defaultTag}
+                        </span>
+                      )}
+                      <span aria-hidden className="flex items-center gap-1">
+                        {presetSwatches(tokens).map((swatch, index) => (
+                          <span
+                            key={`${option.id}-${index}`}
+                            className="h-3 w-3 rounded-full ring-1 ring-ink/15"
+                            style={{ backgroundColor: swatch }}
+                          />
+                        ))}
                       </span>
-                    )}
+                    </span>
                   </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="min-w-0 truncate text-[11px] text-ink-faint">{option.blurb}</span>
-                    <div aria-hidden className="flex shrink-0 items-center gap-1">
-                      {presetSwatches(tokens).map((swatch, index) => (
-                        <span
-                          key={`${option.id}-${index}`}
-                          className="h-3 w-3 rounded-full ring-1 ring-ink/15"
-                          style={{ backgroundColor: swatch }}
-                        />
-                      ))}
-                    </div>
-                  </div>
+                  <span className="line-clamp-2 text-[11px] leading-snug text-ink-faint">{option.blurb}</span>
                 </button>
               )
             })}
           </div>
         </div>
 
-        <div className="grid gap-3 border-t border-line pt-4 @xl:grid-cols-[minmax(0,1fr)_minmax(180px,240px)] @xl:items-start">
+        <div className="grid gap-3 border-t border-line pt-4 @xl:grid-cols-[minmax(0,1fr)_minmax(180px,240px)] @xl:items-center">
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <div aria-hidden className="flex -space-x-1">
-                {presetSwatches(preview).map((color, index) => (
-                  <span
-                    key={`${color}-${index}`}
-                    className="h-4 w-4 rounded-full ring-1 ring-ink/15"
-                    style={{ backgroundColor: color }}
-                  />
-                ))}
+            {preset.family === 'atelier' ? (
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <p className="text-[12px] font-medium text-ink">Classic &amp; Vivid archive</p>
+                <span className="text-[11px] text-ink-faint">
+                  4 Classic and 10 Vivid recipes beyond the Atelier collection
+                </span>
               </div>
-              <p className="text-[12px] font-medium text-ink">{preset.label}</p>
-            </div>
-            <p className="mt-1 max-w-xl text-[12px] text-ink-faint">{preset.blurb}</p>
+            ) : (
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div aria-hidden className="flex -space-x-1">
+                    {presetSwatches(preview).map((color, index) => (
+                      <span
+                        key={`${color}-${index}`}
+                        className="h-3.5 w-3.5 rounded-full ring-1 ring-ink/15"
+                        style={{ backgroundColor: color }}
+                      />
+                    ))}
+                  </div>
+                  <p className="text-[12px] font-medium text-ink">{preset.label}</p>
+                  <span className="rounded bg-panel-2 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-ink-soft">
+                    {preset.family}
+                  </span>
+                </div>
+                <p className="mt-1 line-clamp-2 max-w-xl text-[11px] leading-snug text-ink-faint">{preset.blurb}</p>
+              </div>
+            )}
+            {overrideCount > 0 && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
+                <span className="rounded bg-co-tint px-1.5 py-0.5 font-medium text-co-strong">
+                  Custom tuning ({overrideCount})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => commitSettings(themeSettingsForPreset(settings.preset))}
+                  className={INLINE_ACTION_CLASS}
+                >
+                  Reset tuning
+                </button>
+              </div>
+            )}
           </div>
           <div>
             {pickingTheme ? (
@@ -665,12 +701,13 @@ function SubTabs<T extends string>({
   onChange: (id: T) => void
 }) {
   return (
-    <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-line bg-surface p-1">
+    <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-line bg-panel-2/70 p-1">
       {tabs.map((t) => {
         const on = t.id === active
         return (
           <button
             key={t.id}
+            type="button"
             onClick={() => onChange(t.id)}
             aria-pressed={on}
             className={`rounded-md px-3 py-1 text-[13px] font-medium transition ${

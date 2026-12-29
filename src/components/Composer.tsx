@@ -462,7 +462,7 @@ export function Composer({
               title="Send message (Enter)"
               disabled={!canSend}
               onClick={submit}
-              className={`${SOLID_BUTTON_CLASS} inline-flex h-11 shrink-0 items-center justify-center gap-1.5 self-end px-3.5 text-[13px] disabled:cursor-not-allowed disabled:bg-panel-2 disabled:text-ink-faint`}
+              className={`${SOLID_BUTTON_CLASS} inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 self-end px-3 text-[13px] disabled:cursor-not-allowed disabled:bg-panel-2 disabled:text-ink-faint lg:h-9 lg:min-w-9`}
             >
               <SendHorizontal size={15} aria-hidden />
               Send
@@ -627,7 +627,7 @@ function ChipGroup({
     const only = group.items[0]
     return (
       <div ref={wrapRef} className="relative">
-        <div className="group/chip relative inline-flex">
+        <div className="group/chip relative inline-flex items-center gap-0.5">
           <Chip icon={only.icon} tone={group.tone} active={anyActive} onClick={() => onOpen(only.focus)}>
             {only.label}
           </Chip>
@@ -636,9 +636,9 @@ function ChipGroup({
             onClick={() => requestRemove(only)}
             aria-label={`Remove ${only.label} from the conversation`}
             title="Remove from context"
-            className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full border border-line-strong bg-surface text-ink-faint opacity-0 transition hover:bg-removed-bg hover:text-removed focus-visible:opacity-100 group-hover/chip:opacity-100"
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-ink-faint opacity-70 transition hover:bg-removed-bg hover:text-removed focus-visible:opacity-100 group-focus-within/chip:opacity-100 group-hover/chip:opacity-100 [@media(hover:none)]:opacity-100"
           >
-            <X size={10} strokeWidth={2.5} />
+            <X size={12} strokeWidth={2.25} />
           </button>}
         </div>
 

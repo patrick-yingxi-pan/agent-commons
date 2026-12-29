@@ -463,7 +463,21 @@ export class PartnerRegistry {
     return [...this.rows.values()].some(r => r !== row && r.published && r.app.state !== 'revoked' &&
       this.live(r, 'website')?.challenge.domainAscii === host)
   }
-  private async observe(row: PartnerEnrollmentRow, entry: DomainRecord, actorRef: string) {
+  async lookupDomainTxt(recordName: string): Promise<string[][]> {
+    try { return await this.resolveTxt(recordName) }
+    catch (error) {
+      const code = (error as { code?: string })?.code
+      if (code !== 'ENODATA' && code !== 'ENOTFOUND') return fail(503, 'dns_unavailable', 'DNS could not be checked. Try again shortly.')
+      return []
+    }
+  }
+  private applyObservedDomain(
+    row: PartnerEnrollmentRow,
+    entry: DomainRecord,
+    actorRef: string,
+    startRevision: number,
+    records?: string[][],
+  ) {
     const c = entry.challenge, previous = this.live(row, c.purpose)
     if (row.app.state === 'revoked' || row.app.state === 'rejected') return
     if (c.state !== 'pending' && (c.state !== 'verified' || previous !== entry)) return
@@ -473,20 +487,7 @@ export class PartnerRegistry {
       this.note(row, actorRef, 'domain_challenge_expired', undefined, c.challengeId)
       return
     }
-    const start = row.app.revision
-    let records: string[][]
-    try { records = await this.resolveTxt(c.recordName + '.') }
-    catch (error) {
-      const code = (error as {code?: string})?.code
-      if (code !== 'ENODATA' && code !== 'ENOTFOUND') return fail(503, 'dns_unavailable', 'DNS could not be checked. Try again shortly.')
-      records = []
-    }
-    if (this.rows.get(row.app.applicationId) !== row || row.app.revision !== start) return
-    if (c.state === 'pending' && Date.parse(c.expiresAt) <= this.now()) {
-      c.state = 'expired'
-      this.note(row, actorRef, 'domain_challenge_expired', undefined, c.challengeId)
-      return
-    }
+    if (records === undefined || this.rows.get(row.app.applicationId) !== row || row.app.revision !== startRevision) return
     if (!records.some(chunks => chunks.join('') === c.recordValue)) {
       if (previous === entry && !entry.contradicted) {
         entry.contradicted = true
@@ -516,17 +517,57 @@ export class PartnerRegistry {
     this.phase(row)
     this.note(row, actorRef, 'domain_verified', undefined, c.challengeId)
   }
+  private async observe(row: PartnerEnrollmentRow, entry: DomainRecord, actorRef: string) {
+    const c = entry.challenge, previous = this.live(row, c.purpose), now = this.now()
+    if (row.app.state === 'revoked' || row.app.state === 'rejected') return
+    if (c.state !== 'pending' && (c.state !== 'verified' || previous !== entry)) return
+    const start = row.app.revision
+    const expired = (c.state === 'pending' && Date.parse(c.expiresAt) <= now) ||
+      (c.state === 'verified' && (entry.verifiedAt ?? 0) + day * 30 <= now)
+    const records = expired ? undefined : await this.lookupDomainTxt(c.recordName + '.')
+    this.applyObservedDomain(row, entry, actorRef, start, records)
+  }
   private noteIdentityChange(row: PartnerEnrollmentRow, previous: DomainRecord) {
     row.history.push({ eventId: id('event'), actorRef: 'registry', recordedAt: iso(this.now()),
       action: 'binding_replaced', revision: row.app.revision + 1, reason: previous.challenge.domainAscii,
       reference: previous.challenge.challengeId })
   }
-  async checkDomain(actor: PartnerActor, env: PartnerEnvironment, appId: string, challengeId: string) {
+  readDomainChallenge(actor: PartnerActor, env: PartnerEnvironment, appId: string, challengeId: string): PartnerDomainChallenge {
+    const row = this.row(actor, env, appId, true)
+    const entry = row.domains.find(d => d.challenge.challengeId === challengeId) ?? missing()
+    const clone = structuredClone(entry.challenge)
+    if (clone.state === 'pending' && Date.parse(clone.expiresAt) <= this.now()) clone.state = 'expired'
+    return clone
+  }
+  prepareDomainCheck(actor: PartnerActor, env: PartnerEnvironment, appId: string, challengeId: string) {
+    const row = this.row(actor, env, appId, true)
+    const entry = row.domains.find(d => d.challenge.challengeId === challengeId) ?? missing()
+    const c = entry.challenge, previous = this.live(row, c.purpose), now = this.now()
+    const due = (c.state === 'pending' || now - (entry.observedAt ?? 0) >= 60_000) &&
+      row.app.state !== 'revoked' && row.app.state !== 'rejected' &&
+      (c.state === 'pending' || (c.state === 'verified' && previous === entry))
+    const expired = (c.state === 'pending' && Date.parse(c.expiresAt) <= now) ||
+      (c.state === 'verified' && (entry.verifiedAt ?? 0) + day * 30 <= now)
+    return { revision: row.app.revision, ...(due && !expired ? { lookupName: c.recordName + '.' } : {}) }
+  }
+  commitDomainCheck(
+    actor: PartnerActor,
+    env: PartnerEnvironment,
+    appId: string,
+    challengeId: string,
+    prepared: { revision: number; lookupName?: string },
+    records?: string[][],
+  ): PartnerDomainChallenge {
     const row = this.row(actor, env, appId, true)
     const entry = row.domains.find(d => d.challenge.challengeId === challengeId) ?? missing()
     if (entry.challenge.state === 'pending' || this.now() - (entry.observedAt ?? 0) >= 60_000)
-      await this.observe(row, entry, actor.userId)
+      this.applyObservedDomain(row, entry, actor.userId, prepared.revision, records)
     return structuredClone(entry.challenge)
+  }
+  async checkDomain(actor: PartnerActor, env: PartnerEnvironment, appId: string, challengeId: string) {
+    const prepared = this.prepareDomainCheck(actor, env, appId, challengeId)
+    const records = prepared.lookupName ? await this.lookupDomainTxt(prepared.lookupName) : undefined
+    return this.commitDomainCheck(actor, env, appId, challengeId, prepared, records)
   }
   /** Called by the scheduler. Recheck before the 24-hour cutoff. Transient DNS
    * errors leave the previous expiry intact; a definite missing record lapses immediately. */
@@ -699,11 +740,35 @@ export class PartnerRegistry {
       return fail(403, 'forbidden', 'Only an established host binding may be renewed by a worker.')
     return this.issueDomain(actor, env, appId, input)
   }
-  workerDomainCheck(env: PartnerEnvironment, token: string, appId: string, challengeId: string) {
-    const actor = this.renewalOwner(env, token, appId), row = this.row(actor,env,appId)
+  workerReadDomainChallenge(env: PartnerEnvironment, token: string, appId: string, challengeId: string) {
+    const actor = this.renewalOwner(env, token, appId), row = this.row(actor, env, appId)
     const d = row.domains.find(entry => entry.challenge.challengeId === challengeId) ?? missing()
     if (this.live(row, d.challenge.purpose)?.url !== d.url) return missing()
-    return this.checkDomain(actor, env, appId, challengeId)
+    return this.readDomainChallenge(actor, env, appId, challengeId)
+  }
+  prepareWorkerDomainCheck(env: PartnerEnvironment, token: string, appId: string, challengeId: string) {
+    const actor = this.renewalOwner(env, token, appId), row = this.row(actor, env, appId)
+    const d = row.domains.find(entry => entry.challenge.challengeId === challengeId) ?? missing()
+    if (this.live(row, d.challenge.purpose)?.url !== d.url) return missing()
+    return { actor, prepared: this.prepareDomainCheck(actor, env, appId, challengeId) }
+  }
+  commitWorkerDomainCheck(
+    env: PartnerEnvironment,
+    token: string,
+    appId: string,
+    challengeId: string,
+    prepared: { revision: number; lookupName?: string },
+    records?: string[][],
+  ) {
+    const actor = this.renewalOwner(env, token, appId), row = this.row(actor, env, appId)
+    const d = row.domains.find(entry => entry.challenge.challengeId === challengeId) ?? missing()
+    if (this.live(row, d.challenge.purpose)?.url !== d.url) return missing()
+    return this.commitDomainCheck(actor, env, appId, challengeId, prepared, records)
+  }
+  async workerDomainCheck(env: PartnerEnvironment, token: string, appId: string, challengeId: string) {
+    const { prepared } = this.prepareWorkerDomainCheck(env, token, appId, challengeId)
+    const records = prepared.lookupName ? await this.lookupDomainTxt(prepared.lookupName) : undefined
+    return this.commitWorkerDomainCheck(env, token, appId, challengeId, prepared, records)
   }
   sandboxCommands(partnerId: string) {
     const row = this.byPartner('sandbox', partnerId)
@@ -759,10 +824,7 @@ export class PartnerRegistry {
     }
     return {...entry.output}
   }
-  /** The route checks current resource access before replay. The store wraps
-   * this synchronous transaction and its replay receipt in one commit batch. */
-  mutate<T>(actor: PartnerActor, env: PartnerEnvironment, operation: string, resource: string, key: string,
-    payload: unknown, execute: () => T, onReplay?: (response:T)=>void): T {
+  private replayEntry(actor: PartnerActor, env: PartnerEnvironment, operation: string, resource: string, key: string, payload: unknown) {
     if (typeof key !== 'string' || !/^[\x21-\x7e]{1,160}$/.test(key)) fail(400, 'bad_request', 'A bounded idempotency key is required.')
     const binding = JSON.stringify([env,actor.tenantId,actor.userId,actor.operator,actor.organizationAdmin,operation,resource,key])
     const canonical = JSON.stringify(payload, (_, value) => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -770,15 +832,29 @@ export class PartnerRegistry {
     const digest = sha256(canonical), old = this.replays.get(binding)
     if (old && old.until > this.now()) {
       if (old.digest !== digest) conflict('This retry key belongs to a different request.')
-      onReplay?.(structuredClone(old.response as T))
-      return structuredClone(old.response as T)
+      return { binding, digest, hit: true as const, response: old.response }
+    }
+    return { binding, digest, hit: false as const }
+  }
+  replay<T>(actor: PartnerActor, env: PartnerEnvironment, operation: string, resource: string, key: string, payload: unknown): { hit: true; value: T } | { hit: false } {
+    const found = this.replayEntry(actor, env, operation, resource, key, payload)
+    return found.hit ? { hit: true, value: structuredClone(found.response as T) } : { hit: false }
+  }
+  /** The route checks current resource access before replay. The store wraps
+   * this synchronous transaction and its replay receipt in one commit batch. */
+  mutate<T>(actor: PartnerActor, env: PartnerEnvironment, operation: string, resource: string, key: string,
+    payload: unknown, execute: () => T, onReplay?: (response:T)=>void): T {
+    const found = this.replayEntry(actor, env, operation, resource, key, payload)
+    if (found.hit) {
+      onReplay?.(structuredClone(found.response as T))
+      return structuredClone(found.response as T)
     }
     if (this.replays.size >= 10_000) {
       for (const [k,r] of this.replays) if (r.until <= this.now()) this.replays.delete(k)
       if (this.replays.size >= 10_000) fail(429,'capacity','The retry receipt store is full.')
     }
     const result=execute()
-    this.replays.set(binding,{key:binding,digest,until:this.now()+7*day,response:structuredClone(result)})
+    this.replays.set(found.binding,{key:found.binding,digest:found.digest,until:this.now()+7*day,response:structuredClone(result)})
     this.changed()
     return result
   }

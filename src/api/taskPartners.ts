@@ -15,8 +15,15 @@ import { apiGet as httpGet, apiPost } from './client.ts'
 import { invalidatePrefix, useQuery } from './cache.ts'
 import { partnerPaths as paths } from './partnerPaths.ts'
 import { invalidate, peek } from './cache.ts'
+import type { Capabilities } from '../../contract/index.ts'
 import type { Identity } from '../../contract/identity.ts'
 import { keys } from './keys.ts'
+
+export function canUseTaskPartnerIdentity(actor?: Identity | null): actor is Identity {
+  if (!actor) return false
+  if (actor.via === 'session') return true
+  return actor.via === 'default' && actor.local === true && peek<Capabilities>(keys.capabilities)?.features.authGate === false
+}
 
 function apiGet<T>(path: string) {
   const actor = peek<Identity>(keys.me)
@@ -28,11 +35,11 @@ function usePartnerQuery<T>(resource: string, read: () => Promise<T>, enabled = 
   const scope = JSON.stringify([actor?.tenant.id, actor?.user.id])
   const readForActor = async () => {
     const active = peek<Identity>(keys.me)
-    if (active?.via !== 'session' || active.user.id !== actor?.user.id || active.tenant.id !== actor?.tenant.id)
+    if (!canUseTaskPartnerIdentity(active) || active.user.id !== actor?.user.id || active.tenant.id !== actor?.tenant.id)
       throw new Error('Sign in to view this record.')
     return read()
   }
-  return useQuery(resource + ':' + scope, readForActor, enabled && actor?.via === 'session', true)
+  return useQuery(resource + ':' + scope, readForActor, enabled && canUseTaskPartnerIdentity(actor), true)
 }
 
 function mutationOptions(idempotencyKey: string) {

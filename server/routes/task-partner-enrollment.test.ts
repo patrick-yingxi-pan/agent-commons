@@ -88,11 +88,33 @@ test('sandbox enrollment crosses the public HTTP mount, signed proofs, OAuth for
     const challenge=await json(201,'POST',app+'/domain-challenges',{purpose,expectedRevision:active.revision},admin)
     dns[challenge.recordName+'.']=[challenge.recordValue]
     writeFileSync(dnsFile,JSON.stringify(dns))
-    const checked=await json(200,'GET',app+'/domain-challenges/'+challenge.challengeId,undefined,admin)
+    const pureRead=await json(200,'GET',app+'/domain-challenges/'+challenge.challengeId,undefined,admin)
+    assert.equal(pureRead.state,'pending','GET domain-challenge must be a side-effect-free state read')
+    const verifyKey=randomUUID()
+    const checked=await json(200,'POST',app+'/domain-challenges/'+challenge.challengeId+'/verify',{},
+      {...admin,'idempotency-key':verifyKey})
     assert.equal(checked.state,'verified')
+    assert.deepEqual(await json(200,'POST',app+'/domain-challenges/'+challenge.challengeId+'/verify',{},
+      {...admin,'idempotency-key':verifyKey}),checked)
+    assert.equal((await json(200,'GET',app+'/domain-challenges/'+challenge.challengeId,undefined,admin)).state,'verified')
     active=await json(200,'GET',app,undefined,admin)
   }
   assert.equal(active.state,'sandbox_testing')
+  // Scoped worker with domains:renew can issue, read without side effects, and POST /verify a domain renewal.
+  const renewNow=Math.floor(Date.now()/1000)
+  const renewAssertion=jwt('partner-client-auth+jwt',{iss:a.partnerId,sub:a.partnerId,aud:audience+'/oauth/token',jti:randomUUID(),iat:renewNow,exp:renewNow+240})
+  const renewForm=Buffer.from(new URLSearchParams({grant_type:'client_credentials',client_id:a.partnerId,
+    client_assertion_type:'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',client_assertion:renewAssertion,
+    scope:'domains:renew'}).toString())
+  const renewTokenRes=await wire('POST',api+'/oauth/token',renewForm,{'content-type':'application/x-www-form-urlencoded'})
+  assert.equal(renewTokenRes.status,200)
+  const renewWorker={authorization:'Bearer '+JSON.parse(renewTokenRes.bytes.toString()).access_token}
+  const renewedChallenge=await json(201,'POST',app+'/domain-challenges',{purpose:'website',expectedRevision:active.revision},renewWorker)
+  dns[renewedChallenge.recordName+'.']=[renewedChallenge.recordValue]
+  writeFileSync(dnsFile,JSON.stringify(dns))
+  assert.equal((await json(200,'GET',app+'/domain-challenges/'+renewedChallenge.challengeId,undefined,renewWorker)).state,'pending')
+  assert.equal((await json(200,'POST',app+'/domain-challenges/'+renewedChallenge.challengeId+'/verify',{},renewWorker)).state,'verified')
+  active=await json(200,'GET',app,undefined,admin)
   const suite=await json(202,'POST',app+'/conformance',{expectedRevision:active.revision},admin)
   now=Math.floor(Date.now()/1000)
   const assertion=jwt('partner-client-auth+jwt',{iss:a.partnerId,sub:a.partnerId,aud:audience+'/oauth/token',jti:randomUUID(),iat:now,exp:now+240})

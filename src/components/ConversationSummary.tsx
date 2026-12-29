@@ -1,4 +1,3 @@
-import { motion } from 'framer-motion'
 import { useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
 import type { Message } from '../types'
@@ -25,7 +24,11 @@ export default function ConversationSummary({ message, sessionId }: { message: M
   const end = start + (archive.data?.items.length ?? 0) - 1
 
   return (
-    <motion.div ref={rowRef} data-turn={message.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.28 }} className={`px-4 py-2 ${flash ? FOCUS_FLASH_CLASS : ''}`}>
+    <div
+      ref={rowRef}
+      data-turn={message.id}
+      className={`px-4 py-2 transition-[opacity,background-color] duration-200 ease-out starting:opacity-0 motion-reduce:transition-none ${flash ? FOCUS_FLASH_CLASS : ''}`}
+    >
       <div className="mx-auto w-full max-w-3xl rounded-xl border border-line bg-panel-2/30">
         <button
           type="button"
@@ -87,7 +90,7 @@ export default function ConversationSummary({ message, sessionId }: { message: M
           </div>
         )}
       </div>
-    </motion.div>
+    </div>
   )
 }
 

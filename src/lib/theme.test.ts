@@ -163,3 +163,21 @@ test('scrollbars are hover-revealed — no always-on thumb', () => {
   assert.match(css, /\n\* \{\n  scrollbar-width: thin;\n  scrollbar-color: transparent transparent;\n\}/)
   assert.match(css, /\*:hover \{\n  scrollbar-color: var\(--color-line-strong\) transparent;\n\}/)
 })
+
+test('global reduced-motion rule disables panel-morph animation and Atelier keyline is scoped to lead open primary sections', () => {
+  const css = read(join(ROOT, 'src/index.css'))
+  assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\.panel-morph\s*\{[\s\S]*?animation:\s*none\s*!important;/,
+    'reduced-motion disables .panel-morph animation')
+  assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?transition-duration:\s*0\.01ms\s*!important;/,
+    'reduced-motion collapses non-essential CSS transitions')
+  assert.doesNotMatch(
+    css,
+    /:root\[data-theme-finish="atelier"\]\s+\[data-theme-rule\]\s*\{/,
+    'Atelier 28px accent keyline must not repeat indiscriminately across every [data-theme-rule]',
+  )
+  assert.match(
+    css,
+    /:root\[data-theme-finish="atelier"\]\s+\[data-resource-page-section\]:not\(\[data-resource-page-section\]\s*~\s*\[data-resource-page-section\]\):not\(\[data-resource-page-section\]\s*\*\)\s*>\s*\[data-theme-rule\]:has\(>\s*button\[aria-expanded="true"\]\)/,
+    'Atelier 28px accent keyline scopes to the lead open top-level FoldSection boundary',
+  )
+})

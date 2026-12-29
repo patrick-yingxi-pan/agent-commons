@@ -12,7 +12,7 @@ export type ArtifactExportFormat = 'markdown' | 'xlsx' | 'pptx' | 'docx'
 export const XLSX_MEDIA_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 export const PPTX_MEDIA_TYPE = 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
 export const DOCX_MEDIA_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-/** A saved values-only workbook, not a formula calculation or original upload. */
+/** A saved workbook projection preserving explicit formula cells, cached values, and literal strings (not an original upload). */
 export interface ArtifactSpreadsheetExport {
   artifactId: string
   filename: string

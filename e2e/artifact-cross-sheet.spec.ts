@@ -411,10 +411,10 @@ test('owner authors, renames, structurally edits, saves and shares cross-sheet f
     expect(descriptor.revision).toBe(1)
     const files = await sharedStrings(descriptor.content)
     expect(files['xl/workbook.xml']).toContain('Team')
-    expect(files['xl/sharedStrings.xml']).toContain('7')
-    expect(files['xl/sharedStrings.xml']).toContain('11')
-    expect(Object.values(files).join('\n')).not.toMatch(/<f(?:\s|>)/)
-    expect(files['xl/sharedStrings.xml']).not.toContain('Summary!A2')
+    expect(files['xl/worksheets/sheet2.xml']).toContain('<v>7</v>')
+    expect(files['xl/worksheets/sheet2.xml']).toContain('<v>11</v>')
+    expect(files['xl/worksheets/sheet2.xml']).toContain('<f>')
+    expect(files['xl/sharedStrings.xml'] ?? '').not.toContain('Summary!A2')
 
     for (const viewport of VIEWPORTS) {
       await owner.page.setViewportSize(viewport)

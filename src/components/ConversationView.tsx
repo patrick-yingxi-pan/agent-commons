@@ -14,7 +14,6 @@
  *  view = this component; controller = the thin adapter supplying the command
  *  props (App for the primary, ConversationPane for a split pane). */
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { AnimatePresence } from 'framer-motion'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { Composer } from './Composer'
 import { MessageRow, TypingRow } from './Message'
@@ -356,9 +355,7 @@ export function ConversationView({
                 onOpenSession={onOpenSession}
               />
             ))}
-            <AnimatePresence>
-              {typing && atLatest && <TypingRow waitingOn={onRelay ? RELAY_WAIT : undefined} />}
-            </AnimatePresence>
+            {typing && atLatest && <TypingRow waitingOn={onRelay ? RELAY_WAIT : undefined} />}
             {/* Claude asks before it escalates: this consent prompt gates
                 attaching a workspace / repo / project (the one apply funnel). */}
             {pendingApproval && atLatest && (

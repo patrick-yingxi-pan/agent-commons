@@ -43,6 +43,7 @@ interface ToolBinding {
    *  contexts in its authored workflow. Interactive turns omit this and keep
    *  action tools proposal-only. */
   standingApproved: boolean
+  tenantId?: string
   /** Exact inspected authority, never a development fixture or standing grant. */
   mcp?: { anchor: NonNullable<ToolActivity['mcp']>; inputSchema: Record<string, unknown> }
   /** Separate owner-reviewed unattended authority. Never represented as ToolActivity consent. */
@@ -107,13 +108,29 @@ function connectorResult(detail: ConnectorDetail): string {
     : `(mock) no ${detail.itemsLabel.toLowerCase()} found.`
 }
 
+let bridgeDetailResolver: ((contextId: string, tenantId?: string) => ConnectorDetail | undefined) | undefined
+
+/** Register the live Bridge-projected `ConnectorDetail` resolver so attached
+ *  `bridge-context-*` offerings derive real model tools without circular imports. */
+export function registerBridgeConnectorDetailResolver(
+  resolver: ((contextId: string, tenantId?: string) => ConnectorDetail | undefined) | undefined,
+): void {
+  bridgeDetailResolver = resolver
+}
+
 /** Derive the callable tools for a session's attached contexts. Non-connector
  *  contexts are ignored; each MCP context contributes one tool per advertised tool,
  *  each connector one `…__list` read tool over its resources. Deterministic: same
  *  contexts ⇒ same definitions + bindings (so tests and the wire are stable). */
 export function deriveConnectorTools(
   contexts: SessionContext[],
-  options: { standingApprovedContextIds?: ReadonlySet<string>; externalMcpConnections?: readonly McpConnectionView[]; routineMcp?: RoutineMcpRuntime } = {},
+  options: {
+    tenantId?: string
+    standingApprovedContextIds?: ReadonlySet<string>
+    externalMcpConnections?: readonly McpConnectionView[]
+    routineMcp?: RoutineMcpRuntime
+    resolveConnectorDetail?: (connector: Connector) => ConnectorDetail | undefined
+  } = {},
 ): DerivedConnectorTools {
   const definitions: ConnectorToolDef[] = []
   const bindings = new Map<string, ToolBinding>()
@@ -124,7 +141,16 @@ export function deriveConnectorTools(
     // A saved external connection cannot borrow fixture capabilities through
     // a label or a caller-supplied kind. Its separately admitted path follows.
     if (isExternalMcpId(ctx.id)) continue
-    const detail = connectorDetail(asConnector(ctx))
+    let detail: ConnectorDetail | undefined
+    if (ctx.id.startsWith('bridge-context-')) {
+      detail = options.resolveConnectorDetail
+        ? options.resolveConnectorDetail(asConnector(ctx))
+        : bridgeDetailResolver?.(ctx.id, options.tenantId)
+      // Unprovisioned or unknown Bridge contexts expose zero tools — never borrow static fixtures by label.
+      if (!detail) continue
+    } else {
+      detail = options.resolveConnectorDetail?.(asConnector(ctx)) ?? connectorDetail(asConnector(ctx))
+    }
     const s = slug(ctx.label) || ctx.id
 
     if (ctx.type === 'mcp') {
@@ -133,13 +159,19 @@ export function deriveConnectorTools(
         if (!toolName) continue
         const name = `mcp__${s}__${toolName}`
         if (bindings.has(name)) continue // a repeated tool name on the same server — declare once
-        definitions.push({ name, description: `${toolName} — via the ${ctx.label} MCP server.`, input_schema: emptySchema })
+        const extra = item.meta?.trim() ? ` ${item.meta.trim()}` : ''
+        definitions.push({
+          name,
+          description: `${toolName} — via the ${ctx.label} MCP server.${extra}`,
+          input_schema: emptySchema,
+        })
         bindings.set(name, {
           connectorId: ctx.id,
           connectorLabel: ctx.label,
           kind: ACTION_VERB.test(toolName) ? 'action' : 'read',
           developmentFixtureSummary: mcpResult(toolName, ctx.label),
           standingApproved: options.standingApprovedContextIds?.has(ctx.id) === true,
+          ...(options.tenantId !== undefined ? { tenantId: options.tenantId } : {}),
         })
       }
     } else {
@@ -152,6 +184,7 @@ export function deriveConnectorTools(
         kind: 'read',
         developmentFixtureSummary: connectorResult(detail),
         standingApproved: options.standingApprovedContextIds?.has(ctx.id) === true,
+        ...(options.tenantId !== undefined ? { tenantId: options.tenantId } : {}),
       })
     }
   }
@@ -375,6 +408,7 @@ export async function runConnectorTool(
     connector: b.connectorLabel,
     kind: b.kind,
     input: exactInput,
+    ...(b.tenantId !== undefined ? { tenantId: b.tenantId } : {}),
     signal,
     developmentFixtureSummary: b.kind === 'read' ? b.developmentFixtureSummary : undefined,
   })

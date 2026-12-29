@@ -56,8 +56,9 @@ test('multiline drafts survive context-pane collapse at every viewport and send 
         frame.getByRole('group', { name: 'Message tools' }).boundingBox(),
         frame.getByRole('group', { name: 'Model and connections' }).boundingBox(),
       ])
-      expect(sendBox!.height).toBeGreaterThanOrEqual(44)
-      expect(sendBox!.width).toBeGreaterThanOrEqual(44)
+      const minSendTarget = width < 1024 ? 44 : 36
+      expect(sendBox!.height).toBeGreaterThanOrEqual(minSendTarget)
+      expect(sendBox!.width).toBeGreaterThanOrEqual(minSendTarget)
       for (const box of [sendBox!, toolsBox!, modelBox!]) {
         expect(box.x).toBeGreaterThanOrEqual(frameBox!.x)
         expect(box.x + box.width).toBeLessThanOrEqual(frameBox!.x + frameBox!.width)

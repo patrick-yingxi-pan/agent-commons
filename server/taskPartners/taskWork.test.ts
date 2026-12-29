@@ -985,3 +985,141 @@ test('confirming or failing a reserve handoff supersedes competing unconsumed ha
   assert.deepEqual(s.commands(payer, env), [])
   s.restore(s.snapshot())
 })
+
+test('expired external holds give return commands a 24h settlement window instead of expiring dead-on-arrival', () => {
+  const f = fixture(),
+    s = f.service
+  const t = s.createDraft(alice, project, funded)
+  const { cmd, signedReceipt } = reserve(f, t)
+  s.receipt(payer, env, cmd.commandId, { signedReceipt })
+  s.publish(alice, project, t.taskId, updated(t))
+
+  // Advance past BOTH submission deadline and holdUntil.
+  f.clock.now = Date.parse(funded.reward.holdUntil) + 5_000
+  assert.equal(s.maintain(), 1)
+  // A second maintain() right away must NOT mark the new return command uncertain!
+  assert.equal(s.maintain(), 0)
+  assert.equal(s.view(alice, project, t.taskId).funding, 'returning')
+
+  const [ret] = s.commands(payer, env)
+  assert.ok(ret, 'custodian worker receives the return command within its 24h settlement window')
+  assert.equal(ret.action.kind, 'return')
+  assert.equal(ret.deadline, iso(f.clock.now + 86_400_000))
+  s.receipt(payer, env, ret.commandId, {
+    signedReceipt: f.signedReceipt(ret, { ...ret.action, transferRef: 'expired-unawarded-return' }),
+  })
+  assert.equal(s.view(alice, project, t.taskId).funding, 'returned')
+  s.restore(s.snapshot())
+})
+
+test('unclaimed expired awards transition out of deadlock via maintain or explicit return and admit 4-eyes return recovery', () => {
+  const f = fixture(),
+    s = f.service
+
+  // Case 1: Winner never completes receive handoff before holdUntil; explicit returnExpiredAward enqueues return.
+  const t1 = s.createDraft(alice, project, funded)
+  const r1 = reserve(f, t1)
+  s.receipt(payer, env, r1.cmd.commandId, { signedReceipt: r1.signedReceipt })
+  s.publish(alice, project, t1.taskId, updated(t1))
+  const won1 = s.submit(bob, project, t1.taskId, { ...updated(t1), text: nonce() })
+  assert.equal(won1.status, 'closed')
+  assert.ok(won1.winnerId)
+  // Start an unfinished receive handoff before expiry; returning after expiry withdraws it.
+  const pendingReceive = s.startHandoff(bob, env, { ...version(won1), partnerId: custodian, purpose: 'receive' })
+
+  // Before holdUntil, returnExpiredAward is refused.
+  assert.throws(() => s.returnExpiredAward(alice, project, t1.taskId, updated(won1)), { status: 409 })
+  // Unrelated project member cannot return the expired award even after expiry.
+  f.clock.now = Date.parse(funded.reward.holdUntil) + 1_000
+  assert.throws(() => s.returnExpiredAward(carol, project, t1.taskId, updated(won1)), { status: 403 })
+
+  const returning1 = s.returnExpiredAward(alice, project, t1.taskId, updated(won1))
+  assert.equal(returning1.funding, 'returning')
+  assert.equal(returning1.status, 'closed')
+  assert.equal(returning1.winnerId, won1.winnerId)
+  assert.equal(s.handoff(bob, env, pendingReceive.handoffId).state, 'withdrawn')
+  // Idempotent when called again while already returning.
+  assert.equal(s.returnExpiredAward(bob, project, t1.taskId, updated(won1)).funding, 'returning')
+
+  const [ret1] = s.commands(payer, env)
+  assert.equal(ret1.action.kind, 'return')
+  s.receipt(payer, env, ret1.commandId, {
+    signedReceipt: f.signedReceipt(ret1, { ...ret1.action, transferRef: 'unclaimed-award-return-1' }),
+  })
+  assert.equal(s.view(alice, project, t1.taskId).funding, 'returned')
+
+  // Case 2: Prior release failed before holdUntil, winner never supplies a replacement before holdUntil ->
+  // maintain() transitions to returning, and if that return becomes uncertain, 4-eyes mode:'return' recovery settles it.
+  const laterFunded = {
+    ...funded,
+    deadline: iso(f.clock.now + 3_600_000),
+    reward: { ...funded.reward, holdUntil: iso(f.clock.now + 7_200_000) },
+  }
+  const t2 = s.createDraft(alice, project, laterFunded)
+  const r2 = reserve(f, t2)
+  s.receipt(payer, env, r2.cmd.commandId, { signedReceipt: r2.signedReceipt })
+  s.publish(alice, project, t2.taskId, updated(t2))
+  const won2 = s.submit(bob, project, t2.taskId, { ...updated(t2), text: nonce() })
+  f.authorize(bob, won2, payer, 'receive')
+  const [failedRel] = s.commands(payer, env).filter((c) => c.taskId === t2.taskId)
+  s.receipt(payer, env, failedRel.commandId, {
+    signedReceipt: f.signedReceipt(failedRel, { kind: 'failed', actionKind: 'release', reasonCode: 'account_closed' }),
+  })
+  assert.equal(s.view(alice, project, t2.taskId).funding, 'held')
+
+  f.clock.now = Date.parse(laterFunded.reward.holdUntil) + 1_000
+  assert.equal(s.maintain(), 1)
+  assert.equal(s.view(alice, project, t2.taskId).funding, 'returning')
+  const [ret2] = s.commands(payer, env).filter((c) => c.taskId === t2.taskId)
+  assert.equal(ret2.action.kind, 'return')
+
+  // Suppose the return command fails while custodian is suspended -> 4-eyes mode:'return' recovery settles it.
+  s.receipt(payer, env, ret2.commandId, {
+    signedReceipt: f.signedReceipt(ret2, { kind: 'failed', actionKind: 'return', reasonCode: 'temporary_halt' }),
+  })
+  const incident = { ...alice, operator: true, freshAuth: true, recoveryRole: 'incident' as const }
+  const settlement = { ...bob, operator: true, freshAuth: true, recoveryRole: 'settlement' as const }
+  const obligation = s.obligations(incident, env).find((o) => o.taskId === t2.taskId)!
+  const rec = s.recover(incident, env, obligation.obligationId, {
+    action: 'open',
+    mode: 'return',
+    reason: 'Offline return after expired unclaimed award',
+    commandId: ret2.commandId,
+    expectedRevision: obligation.revision,
+  })
+  s.recover(settlement, env, obligation.obligationId, {
+    action: 'authorize',
+    recoveryId: rec.recoveryId,
+    expectedRevision: 1,
+  })
+  const offlineClaims = {
+    ...version(t2),
+    jti: 'offline-expired-award-return',
+    iss: custodian,
+    aud: f.audience,
+    iat: Math.floor(f.clock.now / 1000),
+    environment: env,
+    commandId: ret2.commandId,
+    recoveryId: rec.recoveryId,
+    outcome: { ...ret2.action, transferRef: 'offline-return-2' },
+  }
+  const signedOffline = jws('partner-recovery+jwt', offlineClaims, f.recoveryKeys)
+  const evidenceDigest = hash(signedOffline)
+  s.recover(incident, env, obligation.obligationId, {
+    action: 'submit_evidence',
+    recoveryId: rec.recoveryId,
+    expectedRevision: 2,
+    externalEvidence: signedOffline,
+    evidenceDigest,
+    sourceReference: 'ledger-expired-award-2',
+  })
+  s.recover(settlement, env, obligation.obligationId, {
+    action: 'confirm_evidence',
+    recoveryId: rec.recoveryId,
+    expectedRevision: 3,
+    evidenceDigest,
+  })
+  assert.equal(s.view(alice, project, t2.taskId).funding, 'returned')
+  assert.equal(s.obligations(incident, env).find((o) => o.taskId === t2.taskId)?.state, 'closed')
+  s.restore(s.snapshot())
+})

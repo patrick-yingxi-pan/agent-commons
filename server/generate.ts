@@ -101,6 +101,207 @@ function withDeadline(signal?: AbortSignal): AbortSignal {
   return signal ? AbortSignal.any([signal, deadline]) : deadline
 }
 
+/** Internal URL sentinel naming a paired Bridge daemon's `model.generate` tunnel.
+ *  Never leaves the process over network `fetch`; intercepted inside `clientFor`
+ *  so turns on a paired daemon's model offering route strictly through the daemon
+ *  and never fall back to the server's ambient `ANTHROPIC_API_KEY`. */
+export const BRIDGE_DAEMON_BASE_URL_PREFIX = 'http://bridge-daemon.invalid/bridges/'
+
+export interface BridgeModelRequest {
+  bridgeId: string
+  offeringId: string
+  protocol: 'anthropic-messages' | 'openai-responses'
+  model: string
+  method: string
+  path: string
+  headers: Record<string, string>
+  body?: string
+  signal?: AbortSignal | null
+}
+
+export type BridgeModelTransport = (req: BridgeModelRequest) => Promise<Response>
+
+let bridgeModelTransport: BridgeModelTransport | undefined
+
+export function registerBridgeModelTransport(transport: BridgeModelTransport | undefined): void {
+  bridgeModelTransport = transport
+}
+
+function parseBridgeDaemonBaseUrl(base: string): { bridgeId: string; offeringId: string } | null {
+  if (!base.startsWith(BRIDGE_DAEMON_BASE_URL_PREFIX)) return null
+  const rest = base.slice(BRIDGE_DAEMON_BASE_URL_PREFIX.length).replace(/\/+$/, '')
+  const parts = rest.split('/offerings/')
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null
+  return {
+    bridgeId: decodeURIComponent(parts[0]),
+    offeringId: decodeURIComponent(parts[1]),
+  }
+}
+
+/** Normalize either a raw HTTP envelope (`{ status, contentType, headers, body }`)
+ *  from `bridge-connector.ts` OR a high-level `{ id?, text?, content?, usage? }`
+ *  completion payload from a custom Bridge daemon into a Fetch `Response`. */
+export function synthesizeBridgeModelResponse(
+  output: unknown,
+  protocol: 'anthropic-messages' | 'openai-responses',
+  requestedModel: string,
+  stream: boolean,
+): Response {
+  const rec = output && typeof output === 'object' && !Array.isArray(output)
+    ? (output as Record<string, unknown>)
+    : {}
+
+  if (typeof rec.status === 'number' && typeof rec.body === 'string') {
+    const headers = new Headers()
+    headers.set('content-type', typeof rec.contentType === 'string' ? rec.contentType : 'application/json')
+    if (rec.headers && typeof rec.headers === 'object' && !Array.isArray(rec.headers)) {
+      for (const [k, v] of Object.entries(rec.headers as Record<string, unknown>)) {
+        if (typeof v === 'string') headers.set(k, v)
+      }
+    }
+    return new Response(rec.body, { status: rec.status, headers })
+  }
+
+  const id = typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : `msg_bridge_${Date.now().toString(36)}`
+  const text =
+    typeof rec.text === 'string'
+      ? rec.text
+      : typeof output === 'string'
+        ? output
+        : ''
+  const rawUsage = rec.usage && typeof rec.usage === 'object' && !Array.isArray(rec.usage)
+    ? (rec.usage as Record<string, unknown>)
+    : {}
+  const inputTokens = typeof rawUsage.input_tokens === 'number' ? rawUsage.input_tokens : typeof rawUsage.inputTokens === 'number' ? rawUsage.inputTokens : 1
+  const outputTokens = typeof rawUsage.output_tokens === 'number' ? rawUsage.output_tokens : typeof rawUsage.outputTokens === 'number' ? rawUsage.outputTokens : Math.max(1, Math.ceil(text.length / 4))
+
+  if (protocol === 'openai-responses') {
+    const responseObj = {
+      id,
+      object: 'response',
+      status: 'completed',
+      model: requestedModel,
+      output: [
+        {
+          type: 'message',
+          id: `${id}_msg`,
+          status: 'completed',
+          role: 'assistant',
+          content: [{ type: 'output_text', text, annotations: [] }],
+        },
+      ],
+      usage: {
+        input_tokens: inputTokens,
+        output_tokens: outputTokens,
+        total_tokens: inputTokens + outputTokens,
+      },
+    }
+    if (!stream) {
+      return new Response(JSON.stringify(responseObj), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    const sse = [
+      `event: response.created\ndata: ${JSON.stringify({ type: 'response.created', response: { id, status: 'in_progress' } })}\n`,
+      ...(text
+        ? [`event: response.output_text.delta\ndata: ${JSON.stringify({ type: 'response.output_text.delta', delta: text })}\n`]
+        : []),
+      `event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: responseObj })}\n`,
+    ].join('\n')
+    return new Response(`${sse}\n`, {
+      status: 200,
+      headers: { 'content-type': 'text/event-stream; charset=utf-8' },
+    })
+  }
+
+  const contentBlocks = Array.isArray(rec.content)
+    ? rec.content
+    : [{ type: 'text', text }]
+  const stopReason = typeof rec.stop_reason === 'string' ? rec.stop_reason : 'end_turn'
+
+  if (!stream) {
+    return new Response(
+      JSON.stringify({
+        id,
+        type: 'message',
+        role: 'assistant',
+        model: requestedModel,
+        content: contentBlocks,
+        stop_reason: stopReason,
+        stop_sequence: null,
+        usage: { input_tokens: inputTokens, output_tokens: outputTokens },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )
+  }
+
+  const sseEvents: string[] = [
+    `event: message_start\ndata: ${JSON.stringify({
+      type: 'message_start',
+      message: {
+        id,
+        type: 'message',
+        role: 'assistant',
+        model: requestedModel,
+        content: [],
+        stop_reason: null,
+        stop_sequence: null,
+        usage: { input_tokens: inputTokens, output_tokens: 0 },
+      },
+    })}\n`,
+  ]
+  contentBlocks.forEach((blk, idx) => {
+    const block = blk && typeof blk === 'object' ? (blk as Record<string, unknown>) : { type: 'text', text: String(blk) }
+    if (block.type === 'tool_use') {
+      sseEvents.push(
+        `event: content_block_start\ndata: ${JSON.stringify({
+          type: 'content_block_start',
+          index: idx,
+          content_block: { type: 'tool_use', id: block.id, name: block.name, input: {} },
+        })}\n`,
+        `event: content_block_delta\ndata: ${JSON.stringify({
+          type: 'content_block_delta',
+          index: idx,
+          delta: { type: 'input_json_delta', partial_json: JSON.stringify(block.input ?? {}) },
+        })}\n`,
+        `event: content_block_stop\ndata: ${JSON.stringify({ type: 'content_block_stop', index: idx })}\n`,
+      )
+    } else {
+      const t = typeof block.text === 'string' ? block.text : ''
+      sseEvents.push(
+        `event: content_block_start\ndata: ${JSON.stringify({
+          type: 'content_block_start',
+          index: idx,
+          content_block: { type: 'text', text: '' },
+        })}\n`,
+        ...(t
+          ? [
+              `event: content_block_delta\ndata: ${JSON.stringify({
+                type: 'content_block_delta',
+                index: idx,
+                delta: { type: 'text_delta', text: t },
+              })}\n`,
+            ]
+          : []),
+        `event: content_block_stop\ndata: ${JSON.stringify({ type: 'content_block_stop', index: idx })}\n`,
+      )
+    }
+  })
+  sseEvents.push(
+    `event: message_delta\ndata: ${JSON.stringify({
+      type: 'message_delta',
+      delta: { stop_reason: stopReason, stop_sequence: null },
+      usage: { output_tokens: outputTokens },
+    })}\n`,
+    `event: message_stop\ndata: ${JSON.stringify({ type: 'message_stop' })}\n`,
+  )
+  return new Response(`${sseEvents.join('\n')}\n`, {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream; charset=utf-8' },
+  })
+}
+
 /** Lazy protocol-aware clients, bounded to 64 connection/key/retry variants.
  * Only legacy Messages connections may inherit the ambient development endpoint.
  * An explicit endpoint never inherits its ambient credential. */
@@ -151,10 +352,57 @@ function clientFor(config: ProviderConfig = {}, maxRetries = MODEL_MAX_RETRIES):
     if (clients.size >= 64) clients.clear()
     // Observe only headers from actual generation requests. No extra calls, body
     // duplication or prompt retention. A rotated credential fences late reports.
+    const bridgeTarget = parseBridgeDaemonBaseUrl(base)
     const observedFetch: typeof fetch = async (input, init) => {
       const requestURL = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-      await assertModelEndpointEgress(requestURL)
-      const response = await fetch(input, { ...init, redirect: 'error' })
+      let response: Response
+      if (bridgeTarget) {
+        if (!bridgeModelTransport) {
+          throw new ProviderProbeError('Bridge daemon model transport is unavailable.')
+        }
+        const parsedUrl = new URL(requestURL)
+        const basePath = new URL(base).pathname.replace(/\/+$/, '')
+        const subPath = parsedUrl.pathname.startsWith(basePath)
+          ? parsedUrl.pathname.slice(basePath.length) || '/'
+          : parsedUrl.pathname
+        const cleanHeaders: Record<string, string> = {}
+        new Headers(init?.headers).forEach((val, name) => {
+          const lower = name.toLowerCase()
+          if (lower !== 'x-api-key' && lower !== 'authorization') {
+            cleanHeaders[lower] = val
+          }
+        })
+        const bodyStr = typeof init?.body === 'string'
+          ? init.body
+          : init?.body instanceof Uint8Array
+            ? Buffer.from(init.body).toString('utf8')
+            : undefined
+        let requestedModel = resolvedModelId(observedConfig)
+        if (bodyStr) {
+          try {
+            const parsedBody = JSON.parse(bodyStr) as { model?: unknown }
+            if (typeof parsedBody.model === 'string' && parsedBody.model.trim()) {
+              requestedModel = parsedBody.model.trim()
+            }
+          } catch {
+            // Leave requestedModel at configured fallback; upstream/daemon validates payload.
+          }
+        }
+        response = await bridgeModelTransport({
+          bridgeId: bridgeTarget.bridgeId,
+          offeringId: bridgeTarget.offeringId,
+          protocol: config.protocol === 'openai-responses' ? 'openai-responses' : 'anthropic-messages',
+          model: requestedModel,
+          method: (init?.method ?? 'POST').toUpperCase(),
+          path: `${subPath}${parsedUrl.search}`,
+          headers: cleanHeaders,
+          ...(bodyStr !== undefined ? { body: bodyStr } : {}),
+          signal: init?.signal,
+        })
+      } else {
+        await assertModelEndpointEgress(requestURL)
+        response = await fetch(input, { ...init, redirect: 'error' })
+      }
       if (init?.method?.toUpperCase() === 'POST' && /\/(messages|responses)$/.test(new URL(requestURL).pathname)) {
         providerUsage.observeHeaders(observedConfig, response.headers, observationKey)
       }
@@ -356,6 +604,7 @@ export async function fetchUnregisteredProviderModels(config: DiscoverProviderMo
 export interface ReplySession {
   id: string
   title: string
+  tenantId?: string
   /** The authorized conversation's current server-owned attachment snapshot. */
   attachments?: readonly Attachment[]
   images?: Readonly<Record<string, ImageSnapshot>>
@@ -400,6 +649,7 @@ class InvalidModelResponseError extends Error {}
 class ReplyOutputLimitError extends InvalidModelResponseError {}
 
 export interface ReplyExecutionOptions {
+  tenantId?: string
   /** Catalog metadata for the exact admitted model. Absent means unknown, never
    * permission to infer wire configuration from a model or provider name. */
   modelInfo?: ModelInfo
@@ -777,7 +1027,10 @@ export async function generateReply(
   // session's context bindings (server/model/connectorTools.ts) and appended to the
   // request. Only *attached* contexts yield tools, so the model can't reach one the
   // user didn't add (authority is structural).
-  const { definitions: connectorDefs, bindings: connectorBindings, externalUnavailable, routineUnavailable } = deriveConnectorTools(connectorContexts, execution)
+  const { definitions: connectorDefs, bindings: connectorBindings, externalUnavailable, routineUnavailable } = deriveConnectorTools(
+    connectorContexts,
+    { ...execution, tenantId: execution.tenantId ?? session.tenantId },
+  )
   const system = [systemPrompt(session, agent), input.systemAddition,
     externalUnavailable ? EXTERNAL_CATALOG_LIMIT_MESSAGE : '',
     routineUnavailable ? ROUTINE_MCP_UNAVAILABLE_MESSAGE : '',
