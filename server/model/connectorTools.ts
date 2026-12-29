@@ -43,6 +43,7 @@ interface ToolBinding {
    *  contexts in its authored workflow. Interactive turns omit this and keep
    *  action tools proposal-only. */
   standingApproved: boolean
+  tenantId?: string
   /** Exact inspected authority, never a development fixture or standing grant. */
   mcp?: { anchor: NonNullable<ToolActivity['mcp']>; inputSchema: Record<string, unknown> }
   /** Separate owner-reviewed unattended authority. Never represented as ToolActivity consent. */
@@ -107,12 +108,12 @@ function connectorResult(detail: ConnectorDetail): string {
     : `(mock) no ${detail.itemsLabel.toLowerCase()} found.`
 }
 
-let bridgeDetailResolver: ((contextId: string) => ConnectorDetail | undefined) | undefined
+let bridgeDetailResolver: ((contextId: string, tenantId?: string) => ConnectorDetail | undefined) | undefined
 
 /** Register the live Bridge-projected `ConnectorDetail` resolver so attached
  *  `bridge-context-*` offerings derive real model tools without circular imports. */
 export function registerBridgeConnectorDetailResolver(
-  resolver: ((contextId: string) => ConnectorDetail | undefined) | undefined,
+  resolver: ((contextId: string, tenantId?: string) => ConnectorDetail | undefined) | undefined,
 ): void {
   bridgeDetailResolver = resolver
 }
@@ -124,6 +125,7 @@ export function registerBridgeConnectorDetailResolver(
 export function deriveConnectorTools(
   contexts: SessionContext[],
   options: {
+    tenantId?: string
     standingApprovedContextIds?: ReadonlySet<string>
     externalMcpConnections?: readonly McpConnectionView[]
     routineMcp?: RoutineMcpRuntime
@@ -143,7 +145,7 @@ export function deriveConnectorTools(
     if (ctx.id.startsWith('bridge-context-')) {
       detail = options.resolveConnectorDetail
         ? options.resolveConnectorDetail(asConnector(ctx))
-        : bridgeDetailResolver?.(ctx.id)
+        : bridgeDetailResolver?.(ctx.id, options.tenantId)
       // Unprovisioned or unknown Bridge contexts expose zero tools — never borrow static fixtures by label.
       if (!detail) continue
     } else {
@@ -169,6 +171,7 @@ export function deriveConnectorTools(
           kind: ACTION_VERB.test(toolName) ? 'action' : 'read',
           developmentFixtureSummary: mcpResult(toolName, ctx.label),
           standingApproved: options.standingApprovedContextIds?.has(ctx.id) === true,
+          ...(options.tenantId !== undefined ? { tenantId: options.tenantId } : {}),
         })
       }
     } else {
@@ -181,6 +184,7 @@ export function deriveConnectorTools(
         kind: 'read',
         developmentFixtureSummary: connectorResult(detail),
         standingApproved: options.standingApprovedContextIds?.has(ctx.id) === true,
+        ...(options.tenantId !== undefined ? { tenantId: options.tenantId } : {}),
       })
     }
   }
@@ -404,6 +408,7 @@ export async function runConnectorTool(
     connector: b.connectorLabel,
     kind: b.kind,
     input: exactInput,
+    ...(b.tenantId !== undefined ? { tenantId: b.tenantId } : {}),
     signal,
     developmentFixtureSummary: b.kind === 'read' ? b.developmentFixtureSummary : undefined,
   })

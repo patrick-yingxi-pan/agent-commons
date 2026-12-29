@@ -105,10 +105,11 @@ test('review-earned locks: pane-scoped jumps, run ordinals, routineAgentSelectio
   assert.match(sectionView, /prefers-reduced-motion:\s*reduce/, 'smooth scrolling honors prefers-reduced-motion')
 
   // Governance terminology parity, 24px WCAG 2.2 AA touch targets, & DeferredLoadBoundary isolation
-  assert.match(deferredVisuals, /\{machineActs\}\s*machine/, 'ProjectPulseBand matches AttentionPanel machine terminology')
-  assert.doesNotMatch(deferredVisuals, /\{machineActs\}\s*automated/, 'ProjectPulseBand avoids conflicting automated label')
+  const pulseSources = `${deferredVisuals}\n${visuals}`
+  assert.match(pulseSources, /\{machineActs\}\s*machine/, 'ProjectPulseBand matches AttentionPanel machine terminology')
+  assert.doesNotMatch(pulseSources, /\{machineActs\}\s*automated/, 'ProjectPulseBand avoids conflicting automated label')
   assert.equal(
-    (deferredVisuals.match(/inline-flex min-h-6 items-center \$\{STANDING_DOOR_CLASS\}/g) ?? []).length,
+    (pulseSources.match(/inline-flex min-h-6 items-center \$\{STANDING_DOOR_CLASS\}/g) ?? []).length,
     3,
     'ProjectPulseBand Jump to doors enforce 24px WCAG 2.2 AA touch-target minimums at 320x700',
   )

@@ -531,7 +531,10 @@ export async function relayReply(
   // Session providers are minted with toolUse:true; the relay mail carries the
   // Agent's base allowlist through the same selector as endpoint generation.
   const agentTools = baseToolDefinitions(agent.tools, true)
-  const { definitions: connectorDefs, bindings: connectorBindings, externalUnavailable } = deriveConnectorTools(connectorContexts, { externalMcpConnections })
+  const { definitions: connectorDefs, bindings: connectorBindings, externalUnavailable } = deriveConnectorTools(connectorContexts, {
+    externalMcpConnections,
+    tenantId: session.tenantId,
+  })
   const apiDefs = api ? deriveApiTools(api.catalog).definitions : []
   const tools: RelayToolDefinition[] = [...agentTools, ...connectorDefs, ...apiDefs].map((t) => ({
     name: t.name,

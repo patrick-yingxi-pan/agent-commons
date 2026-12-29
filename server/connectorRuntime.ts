@@ -25,6 +25,8 @@ export interface ConnectorToolInvocation {
   connector: string
   kind: ToolActivity['kind']
   input: Record<string, unknown>
+  /** Owning tenant scope for multi-tenant Bridge-backed connectors. */
+  tenantId?: string
   /** Adapters must stop cancellable I/O when aborted. Combined with
    * invocationId, this bounds late completion without trusting cancellation as
    * the sole exactly-once mechanism. */
@@ -191,7 +193,7 @@ export async function invokeConnectorRuntime(
 export function executeConnectorActivity(
   activity: ToolActivity,
   runtime: ConnectorToolRuntime = connectorToolRuntime(),
-  options: { timeoutMs?: number } = {},
+  options: { timeoutMs?: number; tenantId?: string } = {},
 ): Promise<ConnectorExecutionResult> {
   const acceptedInput = acceptConnectorInput(activity.input ?? {})
   if (!acceptedInput.ok) return Promise.resolve(acceptedInput.result)
@@ -218,6 +220,7 @@ export function executeConnectorActivity(
       connector: activity.connector,
       kind: activity.kind,
       input: acceptedInput.input,
+      ...(options.tenantId !== undefined ? { tenantId: options.tenantId } : {}),
       signal: controller.signal,
     }))
     .catch((): ConnectorExecutionResult => controller.signal.aborted

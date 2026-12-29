@@ -148,10 +148,12 @@ export function registerTaskPartnerRoutes(router: Router, accountMatches: (req: 
     const prepared = registry.prepareDomainCheck(i.actor, env, applicationId!, challengeId!)
     const records = prepared.lookupName ? await registry.lookupDomainTxt(prepared.lookupName) : undefined
     if (!accountMatches(ctx.req, ctx.res)) return
-    registry.application(current(ctx).actor, env, applicationId!)
+    const after = current(ctx)
+    const { viewer: afterViewer } = registry.application(after.actor, env, applicationId!)
+    if (!afterViewer?.canManage) return fail(403, 'forbidden', 'An administrator of this organization must verify the challenge.')
     return store.commitPartnerChange(() =>
-      registry.mutate(i.actor, env, verifyChallenge, ctx.url.pathname, key, body, () =>
-        registry.commitDomainCheck(i.actor, env, applicationId!, challengeId!, prepared, records)))
+      registry.mutate(after.actor, env, verifyChallenge, ctx.url.pathname, key, body, () =>
+        registry.commitDomainCheck(after.actor, env, applicationId!, challengeId!, prepared, records)))
   }))
   get(base + '/catalog', i => {
     const filter = (key: string) => i.url.searchParams.get(key) ?? undefined

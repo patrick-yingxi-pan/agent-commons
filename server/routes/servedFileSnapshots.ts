@@ -14,12 +14,12 @@ export function registerServedFileSnapshotRoutes(
   denyForeignSession: (req: IncomingMessage, res: ServerResponse, id: string) => boolean,
   accountTransitionSourceMatches: (req: IncomingMessage, res: ServerResponse) => boolean,
 ): void {
-  router.get('/fs/snapshot', ({ req, res, url }) => {
+  router.get('/fs/snapshot', async ({ req, res, url }) => {
     const source = url.searchParams.get('source')
     const path = url.searchParams.get('path')
     if (!source || !path) return sendError(res, 'bad_request', 'source and path are required')
     const tenantId = store.identity(req.headers).tenant.id
-    const snapshot = store.fsSnapshot(source, path, undefined, tenantId)
+    const snapshot = await store.fsSnapshotAsync(source, path, undefined, tenantId)
     if (!snapshot) return sendError(res, 'not_found', 'A complete readable text file of 64 KB or less is unavailable on this source.')
     sendJson(res, snapshot)
   })
@@ -173,7 +173,7 @@ export function registerServedFileSnapshotRoutes(
       return sendError(res, 'bad_request', 'A valid expected snapshot and refresh key, with any supplied file or image copy complete, are required.')
     }
     try {
-      const state = store.refreshSessionAttachment(params.id, params.attachmentId, input, requesterTenantId)
+      const state = await store.refreshSessionAttachmentAsync(params.id, params.attachmentId, input, requesterTenantId)
       if (!owner()) return
       sendJson(res, state)
     } catch (error) {

@@ -259,4 +259,7 @@ test('column deletion preserves source outside changed references, including exi
   assert.deepEqual(removeSheetRow(grid([[formula('=1')]]), 0), grid([[formula('=1')]]))
   const unsupported = grid([['1', formula('=Other!A1'), formula('=SUM(A1,')]])
   assert.equal(sheetCellSource(removeSheetColumn(unsupported, 0).rows[0][0]), '=Other!A1')
+
+  // Illegal XML 1.0 control characters anywhere in formula source fail closed as #FORMULA!
+  assert.deepEqual(texts(grid([[formula("='Sheet\u0001'!A1"), formula('=1+\u000b2')]])), [['#FORMULA!', '#FORMULA!']])
 })

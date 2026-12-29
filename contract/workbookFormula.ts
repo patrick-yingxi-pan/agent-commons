@@ -58,6 +58,7 @@ const INVALID_XML_CHARS = /[\u0000-\u0008\u000b-\u001f\ufffe\uffff]|[\ud800-\udf
  * Source spans let edits preserve every byte outside changed references. */
 export function parseWorkbookFormula(source: string, qualified = true): FormulaExpression {
   if (source.length > 2_000) failFormula('#LIMIT!')
+  if (INVALID_XML_CHARS.test(source)) failFormula('#FORMULA!')
   const tokens: Token[] = []
   let offset = /^\s*=/u.exec(source)?.[0].length ?? 0
   while (offset < source.length) {

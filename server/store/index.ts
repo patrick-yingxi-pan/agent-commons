@@ -3467,12 +3467,17 @@ function summarizeBridgeDaemonToolOutput(output: unknown, fallbackLabel: string)
   return fallbackLabel
 }
 
-registerBridgeConnectorDetailResolver((contextId) => bridges.projectedConnectorDetail(contextId))
+registerBridgeConnectorDetailResolver((contextId, tenantId) => {
+  const resolved = bridges.resolveProjectedContext(contextId, tenantId)
+  if (!resolved) return undefined
+  if (resolved.bridge.tenantId && resolved.bridge.tenantId !== tenantId) return undefined
+  return bridges.projectedConnectorDetail(contextId, tenantId)
+})
 
 registerBridgeConnectorExecutor(async (invocation, env) => {
   if (!invocation.connectorId.startsWith('bridge-context-')) return undefined
-  const resolved = bridges.resolveProjectedContext(invocation.connectorId)
-  if (!resolved) {
+  const resolved = bridges.resolveProjectedContext(invocation.connectorId, invocation.tenantId)
+  if (!resolved || (resolved.bridge.tenantId && resolved.bridge.tenantId !== invocation.tenantId)) {
     return {
       ok: false,
       message: 'This Bridge context is no longer provisioned. Check its status in Bridges.',
@@ -5038,6 +5043,12 @@ function commitSessionContextState(
   const mcpState = mcpConnectionRegistry.snapshot()
   for (const operation of operations) {
     const contextId = operation.action === 'attach' ? operation.context.id : operation.contextId
+    if (operation.action === 'attach' && contextId.startsWith('bridge-context-')) {
+      const resolvedBridgeCtx = bridges.resolveProjectedContext(contextId, tenantId)
+      if (!resolvedBridgeCtx || (resolvedBridgeCtx.bridge.tenantId && resolvedBridgeCtx.bridge.tenantId !== tenantId)) {
+        throw new ValidationError('This Bridge context is unavailable or not provisioned.')
+      }
+    }
     if (!isExternalMcpId(contextId)) continue
     if (operation.action === 'detach') {
       // OAuth attachments are deliberately hidden from non-owners in the
@@ -5511,14 +5522,14 @@ export const store = {
   async fsSnapshotAsync(
     sourceId: string,
     path: string,
-    snapshotId = randomUUID(),
+    snapshotId?: string,
     tenantId?: string,
   ): Promise<ServedTextSnapshot | undefined> {
     const sync = this.fsSnapshot(sourceId, path, snapshotId, tenantId)
     if (sync) return sync
     const content = await resolveDaemonFsReader(sourceId, 'fs.read', tenantId)?.daemonFs.reader.readSnapshot(path)
     if (!content) return undefined
-    const snapshot = { version: 1 as const, snapshotId, capturedAt: new Date().toISOString(), sourceId, path, text: content.text }
+    const snapshot = { version: 1 as const, snapshotId: snapshotId ?? randomUUID(), capturedAt: new Date().toISOString(), sourceId, path, text: content.text }
     return isServedTextSnapshot(snapshot) ? snapshot : undefined
   },
   async fsFolderSnapshot(
@@ -8593,6 +8604,10 @@ export const store = {
     const tenantId = session?.tenantId ?? defaultTenantId()
     const connection = mcpConnectionRegistry.snapshot()
     return (sessionContextBindings.get(sessionId) ?? []).filter(context => {
+      if (context.id.startsWith('bridge-context-')) {
+        const resolved = bridges.resolveProjectedContext(context.id, tenantId)
+        return !!resolved && (!resolved.bridge.tenantId || resolved.bridge.tenantId === tenantId)
+      }
       if (!isExternalMcpId(context.id)) return true
       const owner = connection.connections.find(row => row.id === context.id && row.tenantId === tenantId)?.ownerUserId ??
         connection.retired.find(row => row.id === context.id && row.tenantId === tenantId)?.ownerUserId
@@ -8608,6 +8623,14 @@ export const store = {
    *  replaces it). Broadcasts `session.contexts.changed`; returns the new list. */
   attachContext(sessionId: string, ctx: SessionContext, actorUserId?: string): SessionContext[] {
     const list = sessionContextBindings.get(sessionId) ?? []
+    if (ctx.id.startsWith('bridge-context-')) {
+      const session = SESSIONS.find((candidate) => candidate.id === sessionId)
+      const tenantId = session?.tenantId ?? defaultTenantId()
+      const resolved = bridges.resolveProjectedContext(ctx.id, tenantId)
+      if (!resolved || (resolved.bridge.tenantId && resolved.bridge.tenantId !== tenantId)) {
+        throw new ValidationError('This Bridge context is unavailable or not provisioned.')
+      }
+    }
     if (isExternalMcpId(ctx.id)) {
       if (ctx.type !== 'mcp') throw new ValidationError('An external MCP connection must be attached as MCP context.')
       const alreadyAttached = list.some((candidate) => candidate.id === ctx.id && candidate.type === 'mcp')

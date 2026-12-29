@@ -11,7 +11,11 @@ import { deriveConnectorTools, registerBridgeConnectorDetailResolver } from './c
 
 test('deriveConnectorTools derives real MCP and connector tools from provisioned Bridge offerings and 0 when unprovisioned', (t) => {
   const reg = new BridgeRegistry(() => {}, () => 'tenant-acme')
-  registerBridgeConnectorDetailResolver((contextId) => reg.projectedConnectorDetail(contextId))
+  registerBridgeConnectorDetailResolver((contextId, tenantId) => {
+    const resolved = reg.resolveProjectedContext(contextId, tenantId)
+    if (!resolved || (resolved.bridge.tenantId && resolved.bridge.tenantId !== tenantId)) return undefined
+    return reg.projectedConnectorDetail(contextId, tenantId)
+  })
   t.after(() => {
     registerBridgeConnectorDetailResolver(undefined)
   })
@@ -68,7 +72,7 @@ test('deriveConnectorTools derives real MCP and connector tools from provisioned
   ]
 
   // 1. Before provisioning: BOTH Bridge contexts expose ZERO tools (never falling back to static filesystem fixture!).
-  const unprovisioned = deriveConnectorTools(attachedContexts)
+  const unprovisioned = deriveConnectorTools(attachedContexts, { tenantId: 'tenant-acme' })
   assert.deepEqual(unprovisioned.definitions, [])
   assert.equal(unprovisioned.bindings.size, 0)
 
@@ -81,7 +85,9 @@ test('deriveConnectorTools derives real MCP and connector tools from provisioned
     expectedRevision: 0,
   })
 
-  const provisioned = deriveConnectorTools(attachedContexts)
+  const provisioned = deriveConnectorTools(attachedContexts, { tenantId: 'tenant-acme' })
+  assert.deepEqual(deriveConnectorTools(attachedContexts, { tenantId: 'tenant-foreign' }).definitions, [])
+  assert.deepEqual(deriveConnectorTools(attachedContexts).definitions, [])
   assert.deepEqual(
     provisioned.definitions.map((d) => d.name),
     [

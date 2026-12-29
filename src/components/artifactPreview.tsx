@@ -209,6 +209,54 @@ function findClosingStars(text: string, contentStart: number, stars: 1 | 2 | 3):
   return -1
 }
 
+function scanInlineMarkdownLink(
+  text: string,
+  start: number,
+): { label: string; href: string; end: number } | null {
+  if (text[start] !== '[') return null
+  let i = start + 1
+  while (i < text.length) {
+    const c = text[i]
+    if (c === '\n' || c === '\r' || c === '[') return null
+    if (c === '`') {
+      const closeTick = text.indexOf('`', i + 1)
+      if (closeTick === -1) return null
+      const nl = text.indexOf('\n', i + 1)
+      if (nl !== -1 && nl < closeTick) return null
+      i = closeTick + 1
+      continue
+    }
+    if (c === ']') break
+    i += 1
+  }
+  if (i >= text.length || i === start + 1 || text[i + 1] !== '(') return null
+  const label = text.slice(start + 1, i)
+
+  let j = i + 2
+  let parenDepth = 0
+  while (j < text.length) {
+    const c = text[j]
+    if (/\s/u.test(c)) return null
+    if (c === '(') {
+      if (parenDepth >= 1) return null
+      parenDepth += 1
+      j += 1
+      continue
+    }
+    if (c === ')') {
+      if (parenDepth === 0) {
+        const href = text.slice(i + 2, j)
+        return href.length > 0 ? { label, href, end: j + 1 } : null
+      }
+      parenDepth -= 1
+      j += 1
+      continue
+    }
+    j += 1
+  }
+  return null
+}
+
 function parseInlineNodes(text: string, allowLinks: boolean, keyPrefix = ''): ReactNode[] {
   const nodes: ReactNode[] = []
   let plain = ''
@@ -263,9 +311,9 @@ function parseInlineNodes(text: string, allowLinks: boolean, keyPrefix = ''): Re
       continue
     }
     if (allowLinks && ch === '[') {
-      const linkMatch = /^\[((?:`[^`\n]+`|[^[\]\n])+)\]\(((?:[^()\s]+|\([^()\s]*\))+)\)/u.exec(text.slice(index))
+      const linkMatch = scanInlineMarkdownLink(text, index)
       if (linkMatch) {
-        const safe = sanitizeInlineHref(linkMatch[2])
+        const safe = sanitizeInlineHref(linkMatch.href)
         if (safe) {
           flush()
           const k = `${keyPrefix}${key++}`
@@ -276,10 +324,10 @@ function parseInlineNodes(text: string, allowLinks: boolean, keyPrefix = ''): Re
               {...(safe.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
               className={INLINE_LINK_CLASS}
             >
-              {children(linkMatch[1], false, `${k}-`)}
+              {children(linkMatch.label, false, `${k}-`)}
             </a>,
           )
-          index += linkMatch[0].length
+          index = linkMatch.end
           continue
         }
       }

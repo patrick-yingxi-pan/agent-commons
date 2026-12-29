@@ -40,7 +40,10 @@ function isPureNumericLiteral(value: string): boolean {
   return Number.isFinite(numeric) && !Object.is(numeric, -0)
 }
 
+const INVALID_FORMULA_XML_CHARS = /[\u0000-\u0008\u000b-\u001f\ufffe\uffff]|[\ud800-\udfff]/u
+
 function validFormulaBody(source: string): string | undefined {
+  if (INVALID_FORMULA_XML_CHARS.test(source)) return undefined
   try {
     parseWorkbookFormula(source, true)
     return source.replace(/^\s*=/u, '').trim()

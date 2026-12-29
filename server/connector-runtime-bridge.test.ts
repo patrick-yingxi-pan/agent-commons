@@ -70,8 +70,11 @@ test('connectorToolRuntime dispatches mcp.call and connector.call through an onl
     { id: mcpCtxId, type: 'mcp', label: 'Live Analytics MCP', scope: '*' },
     { id: connCtxId, type: 'connector', label: 'Live CRM Connector', scope: '*' },
   ]
-  const derived = deriveConnectorTools(contexts)
+  const derived = deriveConnectorTools(contexts, { tenantId })
   assert.equal(derived.definitions.length, 3)
+  // Foreign or missing tenant sees zero tools for tenant-owned Bridge contexts.
+  assert.equal(deriveConnectorTools(contexts, { tenantId: 'tenant-foreign-attacker' }).definitions.length, 0)
+  assert.equal(deriveConnectorTools(contexts).definitions.length, 0)
 
   // Release-profile runtime: static fixtures fail closed, but live paired Bridge daemon succeeds!
   const releaseRuntime = connectorToolRuntime({ DEPLOYMENT_PROFILE: 'release' })
@@ -130,7 +133,11 @@ test('connectorToolRuntime dispatches mcp.call and connector.call through an onl
   assert.equal(proposed?.status, 'proposed')
 
   const secondPoll = store.pollBridgeDaemon(secret, { host: 'runtime-edge.local', waitMs: 5_000 })
-  const confirmPromise = executeConnectorActivity(proposed!, releaseRuntime)
+  // Foreign tenant confirmation attempt fails closed without touching the daemon poller!
+  const foreignConfirm = await executeConnectorActivity(proposed!, releaseRuntime, { tenantId: 'tenant-foreign-attacker' })
+  assert.equal(foreignConfirm.ok, false)
+
+  const confirmPromise = executeConnectorActivity(proposed!, releaseRuntime, { tenantId })
   const cmd2 = await secondPoll
   assert.equal(cmd2.status, 'command')
   if (cmd2.status === 'command') {

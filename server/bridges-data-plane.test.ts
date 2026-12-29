@@ -521,7 +521,7 @@ test('A3-3, A3-4, A3-5: spawned served bridge-connector.mjs executes paired file
   const providerExecConfig = store.providerExecutionConfig(modelProjId)
   let streamed = ''
   const reply = await generateReply(
-    { id: 'sess-bridge-e2e', title: 'Bridge Data-Plane Turn' },
+    { id: 'sess-bridge-e2e', title: 'Bridge Data-Plane Turn', tenantId: tenant },
     { ...DEFAULT_AGENT, tools: [] },
     'Query active users via Edge SQLite.',
     {

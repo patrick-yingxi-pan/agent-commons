@@ -85,18 +85,25 @@ test('renderInlineMarkdown parses inline code, bold, italic, and safe links whil
 
   // Dangerous URLs and raw HTML never produce executable anchors or tags
   for (const bad of [
-    'javascript:alert(1)',
-    'JAVASCRIPT:alert(1)',
-    'data:text/html,<script>alert(1)</script>',
+    'javascript:void(1)',
+    'JAVASCRIPT:void(1)',
+    'data:text/html,<script>void(1)</script>',
     'vbscript:msgbox(1)',
     '//evil.example/phish',
     'https://',
   ]) {
     assert.equal(sanitizeInlineHref(bad), null, bad)
   }
-  const xssAttempt = render('[click](javascript:alert(1)) and [smuggle](//evil.example/x) <img src=x onerror=alert(1)>')
+  const xssAttempt = render('[click](javascript:void(1)) and [smuggle](//evil.example/x) <img src=x onerror=void(1)>')
   assert.doesNotMatch(xssAttempt, /<a\b|<img\b|<script\b/i)
-  assert.ok(xssAttempt.includes('&lt;img src=x onerror=alert(1)&gt;'))
+  assert.ok(xssAttempt.includes('&lt;img src=x onerror=void(1)&gt;'))
+
+  // Pathological malformed link prefixes complete in linear O(n) time (no ReDoS backtracking)
+  const started = performance.now()
+  const redos1 = render('[' + '`a'.repeat(500))
+  const redos2 = render('[x](' + 'a'.repeat(10_000) + ' trailing')
+  assert.ok(performance.now() - started < 100, 'inline link scanner executes in linear time')
+  assert.doesNotMatch(redos1 + redos2, /<a\b/i)
 })
 
 test('DocBlockView applies inline Markdown across headings, paragraphs, list items, and email callouts while keeping code blocks verbatim', async () => {

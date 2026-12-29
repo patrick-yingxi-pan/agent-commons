@@ -604,6 +604,7 @@ export async function fetchUnregisteredProviderModels(config: DiscoverProviderMo
 export interface ReplySession {
   id: string
   title: string
+  tenantId?: string
   /** The authorized conversation's current server-owned attachment snapshot. */
   attachments?: readonly Attachment[]
   images?: Readonly<Record<string, ImageSnapshot>>
@@ -648,6 +649,7 @@ class InvalidModelResponseError extends Error {}
 class ReplyOutputLimitError extends InvalidModelResponseError {}
 
 export interface ReplyExecutionOptions {
+  tenantId?: string
   /** Catalog metadata for the exact admitted model. Absent means unknown, never
    * permission to infer wire configuration from a model or provider name. */
   modelInfo?: ModelInfo
@@ -1025,7 +1027,10 @@ export async function generateReply(
   // session's context bindings (server/model/connectorTools.ts) and appended to the
   // request. Only *attached* contexts yield tools, so the model can't reach one the
   // user didn't add (authority is structural).
-  const { definitions: connectorDefs, bindings: connectorBindings, externalUnavailable, routineUnavailable } = deriveConnectorTools(connectorContexts, execution)
+  const { definitions: connectorDefs, bindings: connectorBindings, externalUnavailable, routineUnavailable } = deriveConnectorTools(
+    connectorContexts,
+    { ...execution, tenantId: execution.tenantId ?? session.tenantId },
+  )
   const system = [systemPrompt(session, agent), input.systemAddition,
     externalUnavailable ? EXTERNAL_CATALOG_LIMIT_MESSAGE : '',
     routineUnavailable ? ROUTINE_MCP_UNAVAILABLE_MESSAGE : '',

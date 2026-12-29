@@ -462,7 +462,10 @@ function resolveConfinedTarget(cfg: LatchedConfig, target: string): string {
   }
   let current = cfg.root
   for (const part of parts) {
-    current = join(current, part)
+    current = resolve(current, part)
+    if (!current.startsWith(rootPrefix)) {
+      throw new ConfinementError('Target escapes confined root.')
+    }
     const lst = lstatSync(current)
     if (lst.isSymbolicLink()) {
       throw new ConfinementError('Target escapes confined root via symbolic link.')
@@ -681,21 +684,54 @@ function edgeHttpRequest(
   })
 }
 
-function buildPinnedSubUrl(baseUrl: string, rawSubPath: string): string {
+function buildPinnedSubUrl(
+  baseUrl: string,
+  method: 'GET' | 'POST',
+  protocol: 'anthropic-messages' | 'openai-responses',
+  rawSubPath: string,
+): string {
   if (!rawSubPath.startsWith('/') || rawSubPath.startsWith('//') || rawSubPath.includes('\\') || rawSubPath.includes('\0')) {
     throw new ConfinementError('Invalid model sub-path.')
   }
-  const base = new URL(baseUrl)
-  const basePath = base.pathname.replace(/\/+$/, '')
   const qIdx = rawSubPath.indexOf('?')
   const pathPart = qIdx >= 0 ? rawSubPath.slice(0, qIdx) : rawSubPath
-  const queryPart = qIdx >= 0 ? rawSubPath.slice(qIdx) : ''
-  if (pathPart.split('/').some((seg) => seg === '..' || seg === '.')) {
-    throw new ConfinementError('Invalid traversal segment in model sub-path.')
+  const rawQuery = qIdx >= 0 ? rawSubPath.slice(qIdx + 1) : ''
+
+  let canonicalSub: '/v1/messages' | '/v1/responses' | '/v1/models'
+  if (method === 'POST' && protocol === 'anthropic-messages' && (pathPart === '/v1/messages' || pathPart === '/messages')) {
+    canonicalSub = '/v1/messages'
+  } else if (method === 'POST' && protocol === 'openai-responses' && (pathPart === '/v1/responses' || pathPart === '/responses')) {
+    canonicalSub = '/v1/responses'
+  } else if (method === 'GET' && (pathPart === '/v1/models' || pathPart === '/models')) {
+    canonicalSub = '/v1/models'
+  } else {
+    throw new ConfinementError('Unsupported model endpoint sub-path.')
   }
-  const dedupedSub = basePath.endsWith('/v1') && pathPart.startsWith('/v1/') ? pathPart.slice(3) : pathPart
+
+  if (method !== 'GET' && rawQuery.length > 0) {
+    throw new ConfinementError('Query parameters are not permitted on model POST requests.')
+  }
+
+  const safeParams = new URLSearchParams()
+  if (rawQuery.length > 0) {
+    const incoming = new URLSearchParams(rawQuery)
+    for (const [key, val] of incoming.entries()) {
+      if (key === 'limit' && /^\d{1,4}$/.test(val)) {
+        safeParams.set('limit', val)
+      } else if (key === 'after_id' && /^[A-Za-z0-9._:-]{1,256}$/.test(val)) {
+        safeParams.set('after_id', val)
+      } else {
+        throw new ConfinementError('Unsupported model discovery query parameter.')
+      }
+    }
+  }
+
+  const base = new URL(baseUrl)
+  const basePath = base.pathname.replace(/\/+$/, '')
+  const dedupedSub = basePath.endsWith('/v1') ? canonicalSub.slice(3) : canonicalSub
   base.pathname = `${basePath}${dedupedSub}`
-  base.search = queryPart
+  const qs = safeParams.toString()
+  base.search = qs ? `?${qs}` : ''
   return base.toString()
 }
 
@@ -718,7 +754,7 @@ async function executeModelCommand(cfg: LatchedConfig, cmd: BridgePendingCommand
     const method = typeof cmd.args?.method === 'string' && cmd.args.method.toUpperCase() === 'GET' ? 'GET' : 'POST'
     const defaultPath = cfg.model.protocol === 'openai-responses' ? '/v1/responses' : '/v1/messages'
     const subPath = typeof cmd.args?.path === 'string' && cmd.args.path.trim() ? cmd.args.path.trim() : defaultPath
-    const targetUrl = buildPinnedSubUrl(cfg.model.baseUrl, subPath)
+    const targetUrl = buildPinnedSubUrl(cfg.model.baseUrl, method, cfg.model.protocol, subPath)
     const forwardHeaders: Record<string, string> = {
       'content-type': 'application/json',
     }

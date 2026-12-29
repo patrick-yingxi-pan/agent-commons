@@ -29,21 +29,21 @@ test('invoke is idempotent — a retry with the same commandId does not re-recor
   await call('POST', '/bridges/bridge-local/invoke', {
     sessionId: 'seff',
     contextId: 'cx-all',
-    capability: 'terminal',
-    target: 'echo hi',
+    capability: 'fs.write',
+    target: '~/projects/idem.txt',
     commandId: 'cmd-idem',
   })
   const before = await call('GET', '/bridges/bridge-local/effects')
   const retry = await call('POST', '/bridges/bridge-local/invoke', {
     sessionId: 'seff',
     contextId: 'cx-all',
-    capability: 'terminal',
-    target: 'echo DIFFERENT',
+    capability: 'fs.write',
+    target: '~/projects/DIFFERENT.txt',
     commandId: 'cmd-idem',
   })
   const after = await call('GET', '/bridges/bridge-local/effects')
 
-  assert.equal(retry.json.target, 'echo hi')
+  assert.equal(retry.json.target, '~/projects/idem.txt')
   assert.equal(after.json.length, before.json.length)
 })
 

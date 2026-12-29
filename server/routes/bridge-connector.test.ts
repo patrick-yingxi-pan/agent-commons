@@ -96,7 +96,7 @@ test('spawned served bridge-connector.mjs pairs over HTTP, advertises offerings,
     ['filesystem', 'repo'],
   )
 
-  // Dispatch a real mediated `fs.read` over the outbound long-poll to the spawned process!
+  // Unprovisioned offerings fail closed at invoke time (`A3-1`) until explicitly provisioned.
   const session = store.createSession('Daemon invoke test', 'tenant-daemon-test')
   store.attachContext(session.id, {
     id: 'ctx-edge',
@@ -104,6 +104,28 @@ test('spawned served bridge-connector.mjs pairs over HTTP, advertises offerings,
     label: 'my-edge-repo',
     scope: '~/my-edge-repo',
   })
+  const unprovisioned = await call(
+    'POST',
+    `/bridges/${bridgeId}/invoke`,
+    {
+      sessionId: session.id,
+      contextId: 'ctx-edge',
+      capability: 'fs.read',
+      target: '~/my-edge-repo/hello.txt',
+      commandId: 'cmd-daemon-unprovisioned',
+    },
+    tenantHeaders,
+  )
+  assert.equal(unprovisioned.status, 403)
+
+  const provisioned = await call(
+    'PATCH',
+    `/bridges/${bridgeId}`,
+    { provisions: [{ offeringId: 'host-fs', provisioned: true }] },
+    tenantHeaders,
+  )
+  assert.equal(provisioned.status, 200)
+
   const invoked = await call(
     'POST',
     `/bridges/${bridgeId}/invoke`,
@@ -174,9 +196,13 @@ test('spawned bridge-connector.mjs blocks symlink escapes, dotfiles, and travers
 
   for (let attempt = 0; attempt < 40; attempt += 1) {
     const cur = store.getBridge(bridgeId, 'tenant-confinement-test')
-    if (cur?.status === 'online') break
+    if (cur?.status === 'online' && cur.offerings.length >= 1) break
     await new Promise((r) => setTimeout(r, 50))
   }
+  assert.equal(
+    (await call('PATCH', `/bridges/${bridgeId}`, { provisions: [{ offeringId: 'host-fs', provisioned: true }] }, tenantHeaders)).status,
+    200,
+  )
 
   const session = store.createSession('Confinement session', 'tenant-confinement-test')
   store.attachContext(session.id, {
@@ -316,10 +342,14 @@ test('rotating a Bridge pairing secret evicts a live bridge-connector.mjs daemon
 
   for (let attempt = 0; attempt < 40; attempt += 1) {
     const cur = store.getBridge(bridgeId, 'tenant-rotate-daemon-test')
-    if (cur?.status === 'online' && cur.host === 'second-daemon') break
+    if (cur?.status === 'online' && cur.host === 'second-daemon' && cur.offerings.length >= 1) break
     await new Promise((r) => setTimeout(r, 50))
   }
   assert.equal(store.getBridge(bridgeId, 'tenant-rotate-daemon-test')?.host, 'second-daemon')
+  assert.equal(
+    (await call('PATCH', `/bridges/${bridgeId}`, { provisions: [{ offeringId: 'host-fs', provisioned: true }] }, tenantHeaders)).status,
+    200,
+  )
 
   const session = store.createSession('Rotated invoke session', 'tenant-rotate-daemon-test')
   store.attachContext(session.id, {

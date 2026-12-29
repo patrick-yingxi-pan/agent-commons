@@ -4450,34 +4450,34 @@ export function buildRouter(): Router {
   r.get('/fs/sources', ({ req, res }) => {
     sendJson(res, store.fsSources(store.identity(req.headers).tenant.id))
   })
-  r.get('/fs/catalog', ({ req, res, url }) => {
+  r.get('/fs/catalog', async ({ req, res, url }) => {
     const source = url.searchParams.get('source')
     if (!source) return sendError(res, 'bad_request', 'source is required')
-    const catalog = store.fsCatalog(source, store.identity(req.headers).tenant.id)
+    const catalog = await store.fsCatalogAsync(source, store.identity(req.headers).tenant.id)
     if (!catalog) return sendError(res, 'not_found', `No filesystem source '${source}'`)
     sendJson(res, catalog)
   })
-  r.get('/fs/folder', ({ req, res, url }) => {
+  r.get('/fs/folder', async ({ req, res, url }) => {
     const source = url.searchParams.get('source')
     const path = url.searchParams.get('path')
     if (!source || !path) return sendError(res, 'bad_request', 'source and path are required')
-    const contents = store.fsFolder(source, path, store.identity(req.headers).tenant.id)
+    const contents = await store.fsFolderAsync(source, path, store.identity(req.headers).tenant.id)
     if (!contents) return sendError(res, 'not_found', `No folder '${path}' on source '${source}'`)
     sendJson(res, contents)
   })
-  r.get('/fs/text', ({ req, res, url }) => {
+  r.get('/fs/text', async ({ req, res, url }) => {
     const source = url.searchParams.get('source')
     const path = url.searchParams.get('path')
     if (!source || !path) return sendError(res, 'bad_request', 'source and path are required')
-    const content = store.fsText(source, path, store.identity(req.headers).tenant.id)
+    const content = await store.fsTextAsync(source, path, store.identity(req.headers).tenant.id)
     if (!content) return sendError(res, 'not_found', `No file '${path}' on source '${source}'`)
     sendJson(res, content)
   })
-  r.get('/fs/content', ({ req, res, url }) => {
+  r.get('/fs/content', async ({ req, res, url }) => {
     const source = url.searchParams.get('source')
     const path = url.searchParams.get('path')
     if (!source || !path) return sendError(res, 'bad_request', 'source and path are required')
-    const bytes = store.fsBytes(source, path, store.identity(req.headers).tenant.id)
+    const bytes = await store.fsBytesAsync(source, path, store.identity(req.headers).tenant.id)
     if (!bytes) return sendError(res, 'not_found', `No file '${path}' on source '${source}'`)
     sendBytes(res, bytes.bytes, bytes.contentType)
   })
@@ -5447,7 +5447,7 @@ export function buildRouter(): Router {
             }
             doneSummary = `${pending.op.method} ${API_BASE_PATH}${pending.op.path} → ${out.status}`
           } else {
-            const executed = await executeConnectorActivity(pending)
+            const executed = await executeConnectorActivity(pending, undefined, { tenantId: who.tenant.id })
             if (!executed.ok) {
               store.recordAudit({
                 tenantId: who.tenant.id,
