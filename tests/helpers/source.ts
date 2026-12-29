@@ -2,7 +2,7 @@
  *  structural contracts (no framework imports in the contract, every declared SSE
  *  event has a producer + consumer, …). Comments are stripped first so prose or a
  *  commented-out line can't satisfy — or trip — a scan. */
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 /** Repo root (this file lives at tests/helpers/). */
@@ -22,6 +22,46 @@ const EXTRACTED_ROUTE_SLICES = [
   'sessions.ts',
   'entitiesAndSchedules.ts',
 ]
+
+const SECTION_VIEW_INDEX = resolve(ROOT, 'src', 'components', 'SectionView.tsx')
+const SECTIONS_DIR = resolve(ROOT, 'src', 'components', 'sections')
+const SECTION_SLICE_ORDER = [
+  'sectionShared.tsx',
+  'ProjectsSection.tsx',
+  'ProjectContributionsSection.tsx',
+  'SocialAndCommonsSection.tsx',
+  'ArtifactsSection.tsx',
+  'ContextsAndBridgesSection.tsx',
+  'AgentsAndCognitionSection.tsx',
+  'AdminSection.tsx',
+  'RoutinesAndDispatchSection.tsx',
+]
+
+const COMMANDS_INDEX = resolve(ROOT, 'src', 'api', 'commands.ts')
+const COMMANDS_DIR = resolve(ROOT, 'src', 'api', 'commands')
+
+function orderedSlices(dir, preferredOrder = []) {
+  if (!existsSync(dir)) return []
+  const orderMap = new Map(preferredOrder.map((name, idx) => [name, idx]))
+  return readdirSync(dir)
+    .filter(
+      (f) =>
+        typeof f === 'string' &&
+        (f.endsWith('.ts') || f.endsWith('.tsx')) &&
+        !f.endsWith('.d.ts') &&
+        !f.endsWith('.test.ts') &&
+        !f.endsWith('.test.tsx'),
+    )
+    .sort((a, b) => {
+      const ai = orderMap.get(a)
+      const bi = orderMap.get(b)
+      if (ai !== undefined && bi !== undefined) return ai - bi
+      if (ai !== undefined) return -1
+      if (bi !== undefined) return 1
+      return a < b ? -1 : a > b ? 1 : 0
+    })
+    .map((f) => readFileSync(join(dir, f), 'utf8'))
+}
 
 /** Absolute paths of every source file under `dir` (recursive), excluding ambient
  *  `.d.ts` declarations (which are erased and never executed) and the SUITES
@@ -63,10 +103,23 @@ export function filesUnder(dir, exts = ['.ts', '.tsx']) {
 }
 
 export const read = (p) => {
-  if (resolve(p) === ROUTES_INDEX) {
+  const resolved = resolve(p)
+  if (resolved === ROUTES_INDEX) {
     return [
       readFileSync(ROUTES_INDEX, 'utf8'),
       ...EXTRACTED_ROUTE_SLICES.map((slice) => readFileSync(join(ROOT, 'server', 'routes', slice), 'utf8')),
+    ].join('\n')
+  }
+  if (resolved === SECTION_VIEW_INDEX) {
+    return [
+      ...orderedSlices(SECTIONS_DIR, SECTION_SLICE_ORDER),
+      readFileSync(SECTION_VIEW_INDEX, 'utf8'),
+    ].join('\n')
+  }
+  if (resolved === COMMANDS_INDEX) {
+    return [
+      readFileSync(COMMANDS_INDEX, 'utf8'),
+      ...orderedSlices(COMMANDS_DIR),
     ].join('\n')
   }
   return readFileSync(p, 'utf8')

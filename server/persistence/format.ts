@@ -341,6 +341,8 @@ export interface StoredSocialProposal extends Omit<SocialProposal, 'mine' | 'del
  *  relay-secret pattern: the token is shown once at mint; only its hash persists). */
 export interface StoredA2aPeer extends A2aPeer {
   tokenHash: string
+  /** Owning tenant for runtime-registered peers; absent on unstamped demo seeds. */
+  tenantId?: string
 }
 
 /** The persisted shape — the store's mutable, UI-owned state. Maps are stored as
@@ -402,6 +404,9 @@ export interface PersistedState {
   agentOwnership?: AgentOwnership[]
   /** Exact person-private request history; legacy absence means no requests. */
   agentRequests?: StoredProxyRequest[]
+  /** Durable tombstones for keyed Provider registrations. Prevents a delayed
+   *  Retry with the same Idempotency-Key from resurrecting a deleted provider. */
+  retiredProviderCreationIds?: string[]
   /** Durable tombstones for keyed Agent creation and Agent forks. A delayed
    * Retry cannot recreate a definition explicitly removed on another device. */
   retiredAgentCreationIds?: string[]
@@ -612,6 +617,7 @@ export const SLICE_KIND: Record<keyof PersistedState, SliceKind> = {
   agents: 'mapEntries',
   agentOwnership: 'array',
   agentRequests: 'array',
+  retiredProviderCreationIds: 'array',
   retiredAgentCreationIds: 'array',
   commissions: 'mapEntries',
   commissionCaps: 'mapEntries',
@@ -917,6 +923,9 @@ export function hasCorePersistedShape(state: PersistedState | null): state is Pe
   // Provider reply limits were added to server-only connection config. Old rows
   // may omit them, but a present malformed value must not become a runtime cap.
   if (state?.providerConfigs !== undefined && !validProviderReplyOutputLimits(state.providerConfigs)) return false
+  if (state?.retiredProviderCreationIds !== undefined &&
+      (!Array.isArray(state.retiredProviderCreationIds) ||
+        state.retiredProviderCreationIds.some((id) => typeof id !== 'string' || !id.trim()))) return false
   if (state?.delegations !== undefined && !validStoredDelegations(state.delegations)) return false
   if (state?.delegationRetirements !== undefined && !validDelegationRetirements(state.delegationRetirements, state.delegations ?? [])) return false
   if (state?.contributions !== undefined) {

@@ -356,6 +356,9 @@ function route(e: ServerEvent): void {
       // revealing which subject changed in their event stream.
       invalidate(keys.artifacts)
       invalidate(keys.artifactContent)
+      invalidate(keys.projects)
+      invalidate(keys.schedules)
+      invalidate(keys.meOrgs)
       invalidate(keys.relations)
       invalidate(keys.artifactTrash)
       invalidatePrefix(keys.artifactLifecycle())

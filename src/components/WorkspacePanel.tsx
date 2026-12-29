@@ -72,6 +72,7 @@ export function WorkspacePanel({
               diff={repo?.diff ?? []}
               terminal={repo?.terminal ?? []}
               branch={repo?.branch ?? 'main'}
+              repoPath={repo?.origin === 'local' ? repo.path : undefined}
             />
           ) : (
             <DeferredArtifactPanel

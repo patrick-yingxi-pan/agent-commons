@@ -12,6 +12,8 @@ import type {
   TenantRole,
   TokenMintRecovery,
   TokenMintRequest,
+  UpdateOrgMemberRoleRequest,
+  UpdateOrgRequest,
 } from '../../contract/index.ts'
 import { isValidEmailShape } from '../../contract/index.ts'
 import { accountCreationIds } from '../accountCreationIdentity.ts'
@@ -29,10 +31,11 @@ import {
   verifyStack,
 } from '../auth.ts'
 import { BASE_HEADERS, headerValue, sendError, sendJson, sendJsonCached, type Ctx } from '../http/respond.ts'
+import { capabilityAlias } from '../http/router.ts'
 import { IDEMPOTENCY_KEY_MAX_LENGTH } from '../idempotency.ts'
 import { orgCreationId } from '../orgCreationIdentity.ts'
 import { orgInviteCreationId } from '../orgInviteCreationIdentity.ts'
-import { store } from '../store/index.ts'
+import { refreshStoredNames, store } from '../store/index.ts'
 import type { RouterDeps } from './context.ts'
 
 export function registerAuthAndOrgsRoutes(deps: RouterDeps): void {
@@ -356,21 +359,109 @@ export function registerAuthAndOrgsRoutes(deps: RouterDeps): void {
   r.post('/me/invites/:id/accept', inviteVerdict('accept'))
   r.post('/me/invites/:id/decline', inviteVerdict('decline'))
 
+  const emitOrgAccessChangedForUsers = (userIds: Iterable<string | undefined>) => {
+    const homes = new Set<string>()
+    for (const uid of userIds) {
+      if (!uid) continue
+      const home = accounts.homeOf(uid)?.tenant.id
+      if (home) homes.add(home)
+    }
+    for (const tenantId of homes) {
+      store.emit({ type: 'social-access.changed', tenantId })
+    }
+  }
+
+  r.patch('/orgs/:id', idempotent(async ({ req, res, params, body }) => {
+    const wall = orgWall(req.headers, params.id)
+    if (wall.deny || wall.role === undefined) return sendError(res, 'not_found', `No organization '${params.id}'`)
+    if (wall.role !== 'owner' && wall.role !== 'admin') {
+      return sendError(res, 'forbidden', 'Only an organization owner or admin may rename the organization.')
+    }
+    const { name } = (await body<UpdateOrgRequest>()) ?? {}
+    const trimmed = typeof name === 'string' ? name.trim() : ''
+    if (!trimmed || trimmed.length > 120 || /[\x00-\x1f\x7f]/.test(trimmed)) {
+      return sendError(res, 'bad_request', 'An organization name (1–120 printable characters) is required.')
+    }
+    const updated = accounts.renameOrg(params.id, trimmed)
+    if (!updated) return sendError(res, 'not_found', `No organization '${params.id}'`)
+    refreshStoredNames()
+    store.accountsMutated()
+    emitOrgAccessChangedForUsers(accounts.membersOf(params.id).map((m) => m.userId))
+    sendJson(res, { id: updated.id, name: updated.name, kind: updated.kind })
+  }), capabilityAlias('POST /orgs', 'organization lifecycle rename shares the organization-founding governance capability'))
+
+  r.delete('/orgs/:id', idempotent(({ req, res, params }) => {
+    const wall = orgWall(req.headers, params.id)
+    if (wall.deny || wall.role === undefined) return sendError(res, 'not_found', `No organization '${params.id}'`)
+    if (wall.role !== 'owner') {
+      return sendError(res, 'forbidden', 'Only an organization owner may delete the organization.')
+    }
+    const pendingInvites = accounts.orgInvites.filter((i) => i.orgId === params.id && i.status === 'invited')
+    const memberUserIds = accounts.membersOf(params.id).map((m) => m.userId)
+    if (!accounts.deleteOrg(params.id)) return sendError(res, 'not_found', `No organization '${params.id}'`)
+    store.cleanupDeletedOrg(params.id)
+    store.accountsMutated()
+    for (const inv of pendingInvites) emitOrgInviteChange(inv, 'revoked')
+    emitOrgAccessChangedForUsers(memberUserIds)
+    sendJson(res, { ok: true })
+  }), capabilityAlias('POST /orgs', 'organization deletion shares the organization-founding governance capability'))
+
   r.get('/orgs/:id/members', ({ req, res, params }) => {
     const wall = orgWall(req.headers, params.id)
     if (wall.deny || wall.role === undefined) return sendError(res, 'not_found', `No organization '${params.id}'`)
     sendJson(res, accounts.membersOf(params.id))
   })
+  r.patch('/orgs/:id/members/:uid', idempotent(async ({ req, res, params, body }) => {
+    const wall = orgWall(req.headers, params.id)
+    if (wall.deny || wall.role === undefined) return sendError(res, 'not_found', `No organization '${params.id}'`)
+    if (wall.role !== 'owner') {
+      return sendError(res, 'forbidden', 'Only an organization owner may update member roles.')
+    }
+    const { role } = (await body<UpdateOrgMemberRoleRequest>()) ?? {}
+    if (role !== 'admin' && role !== 'member') {
+      return sendError(res, 'bad_request', "role must be 'admin' or 'member'.")
+    }
+    const out = accounts.updateOrgMemberRole(params.id, params.uid, role)
+    if (!out) return sendError(res, 'not_found', `No member '${params.uid}' in organization '${params.id}'`)
+    if (out.kind === 'owner') return sendError(res, 'conflict', 'Cannot change an organization owner’s role.')
+    if (out.changed) {
+      store.accountsMutated()
+      emitOrgAccessChangedForUsers([params.uid, ...accounts.membersOf(params.id).map((m) => m.userId)])
+    }
+    sendJson(res, out.member)
+  }), capabilityAlias('GET /orgs/:id/members', 'organization seat role administration shares the organization-roster capability'))
+
+  r.delete('/orgs/:id/members/:uid', idempotent(({ req, res, params }) => {
+    const wall = orgWall(req.headers, params.id)
+    if (wall.deny || wall.role === undefined) return sendError(res, 'not_found', `No organization '${params.id}'`)
+    const me = store.identity(req.headers)
+    const out = accounts.removeOrgMember(params.id, params.uid, me.user.id, wall.role)
+    if (!out) return sendError(res, 'not_found', `No member '${params.uid}' in organization '${params.id}'`)
+    if (out.kind === 'forbidden') {
+      return sendError(res, 'forbidden', 'Insufficient organization authority to remove this member.')
+    }
+    if (out.kind === 'sole_owner') {
+      return sendError(res, 'conflict', 'The sole organization owner cannot leave the organization.')
+    }
+    store.accountsMutated()
+    emitOrgAccessChangedForUsers([params.uid, ...accounts.membersOf(params.id).map((m) => m.userId)])
+    sendJson(res, { ok: true })
+  }), capabilityAlias('GET /orgs/:id/members', 'organization member departure and removal share the organization-roster capability'))
+
   r.get('/orgs/:id/invites', ({ req, res, params }) => {
     const wall = orgWall(req.headers, params.id)
     if (wall.deny || wall.role === undefined) return sendError(res, 'not_found', `No organization '${params.id}'`)
-    if (wall.role !== 'owner') return sendError(res, 'forbidden', 'Only an organization owner may manage invitations.')
+    if (wall.role !== 'owner' && wall.role !== 'admin') {
+      return sendError(res, 'forbidden', 'Only an organization owner or admin may manage invitations.')
+    }
     sendJson(res, accounts.invitesOfOrg(params.id))
   })
   r.post('/orgs/:id/invites', idempotent(async ({ req, res, params, body }) => {
     const wall = orgWall(req.headers, params.id)
     if (wall.deny || wall.role === undefined) return sendError(res, 'not_found', `No organization '${params.id}'`)
-    if (wall.role !== 'owner') return sendError(res, 'forbidden', 'Only an organization owner may manage invitations.')
+    if (wall.role !== 'owner' && wall.role !== 'admin') {
+      return sendError(res, 'forbidden', 'Only an organization owner or admin may manage invitations.')
+    }
     const me = store.identity(req.headers)
     const idempotencyKey = headerValue(req.headers, 'idempotency-key')
     const logicalId = idempotencyKey
@@ -410,7 +501,9 @@ export function registerAuthAndOrgsRoutes(deps: RouterDeps): void {
   r.delete('/orgs/:id/invites/:iid', idempotent(({ req, res, params }) => {
     const wall = orgWall(req.headers, params.id)
     if (wall.deny || wall.role === undefined) return sendError(res, 'not_found', `No organization '${params.id}'`)
-    if (wall.role !== 'owner') return sendError(res, 'forbidden', 'Only an organization owner may manage invitations.')
+    if (wall.role !== 'owner' && wall.role !== 'admin') {
+      return sendError(res, 'forbidden', 'Only an organization owner or admin may manage invitations.')
+    }
     const out = accounts.revokeInviteCommand(params.id, params.iid, {
       replayRevoked: !!headerValue(req.headers, 'idempotency-key'),
     })

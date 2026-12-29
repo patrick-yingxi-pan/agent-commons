@@ -417,6 +417,11 @@ export const paths = {
   // image / binary), used directly as an `<img src>` — not via `apiGet` (which
   // JSON-parses); resolve it to an absolute URL with `fsContentUrl` in client.ts.
   fsSources: '/fs/sources',
+  fsGitStatus: (path: string, source?: string) => {
+    const q = new URLSearchParams({ path })
+    if (source) q.set('source', source)
+    return `/fs/git-status?${q.toString()}`
+  },
   fsCatalog: (source: string) => `/fs/catalog?source=${encodePathSegment(source)}`,
   fsFolder: fsEntryPath('folder'),
   fsText: fsEntryPath('text'),

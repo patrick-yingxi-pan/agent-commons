@@ -159,6 +159,9 @@ export class AccountRegistry {
    * response-loss recovery restart-safe; cancelled tombstones make Dismiss a
    * real safety action rather than permission to orphan a live credential. */
   apiTokenMintReceipts = new Map<string, StoredApiTokenMintReceipt[]>()
+  /** Tombstones for deleted keyed organization foundings (`tenant-org-new-*`) so
+   *  a late retry of `POST /orgs` with the same Idempotency-Key never resurrects it. */
+  retiredOrgCreationIds = new Set<string>()
   private userSeq = 0
   private tenantSeq = 0
   private inviteSeq = 0
@@ -198,6 +201,7 @@ export class AccountRegistry {
     this.memberships = []
     this.orgInvites = []
     this.apiTokens.clear()
+    this.retiredOrgCreationIds.clear()
     this.apiTokenMintReceipts.clear()
     this.userSeq = 0
     this.tenantSeq = 0
@@ -430,9 +434,8 @@ export class AccountRegistry {
     let id = options.logicalId
     if (id) {
       // Existing keyed truth is handled by the route before this first-write
-      // path. Never overwrite an unrelated tenant on even a theoretical digest
-      // collision or an inconsistent restored snapshot.
-      if (this.tenants.has(id)) return null
+      // path. Never overwrite an unrelated tenant or resurrect a deleted org.
+      if (this.tenants.has(id) || this.retiredOrgCreationIds.has(id)) return null
     } else {
       this.tenantSeq += 1
       id = `tenant-org-${this.tenantSeq}`
@@ -450,6 +453,7 @@ export class AccountRegistry {
     founderUserId: string,
     tenantId: string,
   ): AccountTenant | 'invalid' | undefined {
+    if (this.retiredOrgCreationIds.has(tenantId)) return 'invalid'
     const tenant = this.tenants.get(tenantId)
     if (!tenant) return undefined
     const seat = this.membership(founderUserId, tenantId)
@@ -536,15 +540,99 @@ export class AccountRegistry {
   }
 
   /** The org's member roster (any seat may read it at the route) — display
-   *  names only, the public identity every byline shows. */
+   *  names and member user ids for seat administration. */
   membersOf(orgId: string): OrgMemberRow[] {
-    return this.memberships
-      .filter((m) => !m.home && m.tenantId === orgId)
-      .map((m) => {
-        const u = this.users.get(m.userId)
-        return u ? { name: u.name, role: m.role } : null
-      })
-      .filter((x): x is OrgMemberRow => !!x)
+    const out: OrgMemberRow[] = []
+    for (const m of this.memberships) {
+      if (m.home || m.tenantId !== orgId) continue
+      const u = this.users.get(m.userId)
+      if (u) out.push({ userId: u.id, name: u.name, role: m.role })
+    }
+    return out
+  }
+
+  /** Rename an organization namespace (FWD-6 v2 — owner or admin at the route). */
+  renameOrg(orgId: string, name: string): AccountTenant | undefined {
+    const t = this.tenants.get(orgId)
+    if (!t || t.kind !== 'org' || this.isNamespace(orgId)) return undefined
+    t.name = name.trim()
+    return t
+  }
+
+  /** Delete an organization namespace, its memberships, and its invite ledger
+   *  (FWD-6 v2 — owner-only at the route). Person namespaces can never be deleted here. */
+  deleteOrg(orgId: string): boolean {
+    const t = this.tenants.get(orgId)
+    if (!t || t.kind !== 'org' || this.isNamespace(orgId)) return false
+    this.tenants.delete(orgId)
+    if (/^tenant-org-new-[a-f0-9]{24}$/.test(orgId)) {
+      this.retiredOrgCreationIds.add(orgId)
+    }
+    this.memberships = this.memberships.filter((m) => m.tenantId !== orgId)
+    this.orgInvites = this.orgInvites.filter((i) => i.orgId !== orgId)
+    return true
+  }
+
+  /** Update a non-owner member's seat role (`'admin' | 'member'`; owner-only at route). */
+  updateOrgMemberRole(
+    orgId: string,
+    userId: string,
+    role: 'admin' | 'member',
+  ): { kind: 'updated'; member: OrgMemberRow; changed: boolean } | { kind: 'owner' } | undefined {
+    const t = this.tenants.get(orgId)
+    if (!t || t.kind !== 'org' || this.isNamespace(orgId)) return undefined
+    const m = this.membership(userId, orgId)
+    if (!m || m.home) return undefined
+    if (m.role === 'owner') return { kind: 'owner' }
+    const changed = m.role !== role
+    m.role = role
+    const u = this.users.get(userId)
+    return {
+      kind: 'updated',
+      member: { userId, name: u?.name ?? userId, role: m.role },
+      changed,
+    }
+  }
+
+  /** Leave an organization (`targetUserId === actorUserId`, refused when sole `owner`)
+   *  or remove another seat (`owner` removes `admin` | `member` | non-sole `owner`;
+   *  `admin` removes `member` only). */
+  removeOrgMember(
+    orgId: string,
+    targetUserId: string,
+    actorUserId: string,
+    actorRole: TenantRole,
+  ): { kind: 'removed' } | { kind: 'sole_owner' } | { kind: 'forbidden' } | undefined {
+    const t = this.tenants.get(orgId)
+    if (!t || t.kind !== 'org' || this.isNamespace(orgId)) return undefined
+    if (targetUserId === actorUserId) {
+      const m = this.membership(targetUserId, orgId)
+      if (!m || m.home) return undefined
+      if (m.role === 'owner') {
+        const owners = this.memberships.filter(
+          (x) => !x.home && x.tenantId === orgId && x.role === 'owner',
+        ).length
+        if (owners <= 1) return { kind: 'sole_owner' }
+      }
+      this.memberships = this.memberships.filter(
+        (x) => !(x.userId === targetUserId && x.tenantId === orgId && !x.home),
+      )
+      return { kind: 'removed' }
+    }
+    if (actorRole !== 'owner' && actorRole !== 'admin') return { kind: 'forbidden' }
+    const target = this.membership(targetUserId, orgId)
+    if (!target || target.home) return undefined
+    if (actorRole === 'admin' && target.role !== 'member') return { kind: 'forbidden' }
+    if (target.role === 'owner') {
+      const owners = this.memberships.filter(
+        (x) => !x.home && x.tenantId === orgId && x.role === 'owner',
+      ).length
+      if (owners <= 1) return { kind: 'sole_owner' }
+    }
+    this.memberships = this.memberships.filter(
+      (x) => !(x.userId === targetUserId && x.tenantId === orgId && !x.home),
+    )
+    return { kind: 'removed' }
   }
 
   /** The INVITEE's pending invites — matched lazily by the signed-in account's

@@ -53,6 +53,7 @@ export interface MyInviteReceipt extends MyInvite {
 /** One member row (`GET /v1/orgs/:id/members` — any seat may read; the display
  *  name is the public identity, the same face every byline shows). */
 export interface OrgMemberRow {
+  userId?: string
   name: string
   role: TenantRole
 }
@@ -64,7 +65,19 @@ export interface CreateOrgRequest {
   name: string
 }
 
-/** Body of `POST /v1/orgs/:id/invites` (owner-only). The response is uniform
+/** Body of `PATCH /v1/orgs/:id` — rename an organization (`owner` or `admin`;
+ *  1–80 trimmed printable characters, no control characters). */
+export interface UpdateOrgRequest {
+  name: string
+}
+
+/** Body of `PATCH /v1/orgs/:id/members/:uid` — update a non-owner member's
+ *  organization seat role (`owner`-only; `'admin'` or `'member'`). */
+export interface UpdateOrgMemberRoleRequest {
+  role: 'admin' | 'member'
+}
+
+/** Body of `POST /v1/orgs/:id/invites` (owner or admin). The response is uniform
  * whether or not an account bears the email (O-D3). A supplied transport key
  * durably identifies one issue; omission retains compatibility behavior. */
 export interface InviteToOrgRequest {

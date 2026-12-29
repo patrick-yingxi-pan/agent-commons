@@ -270,6 +270,9 @@ export type CreateDispatchRequest = {
  * id, while an unkeyed compatibility caller keeps the legacy server sequence. */
 export interface CreateScheduleRequest {
   seed: Omit<ScheduledTask, 'id'>
+  /** Explicit namespace choice (for example an organization where the caller
+   *  holds `owner` or `admin` write authority); absence means the caller's namespace. */
+  ownerTenantId?: string
 }
 
 /** The editable definition fields of a routine. Kept separate from the

@@ -330,7 +330,7 @@ export function registerEntitiesAndSchedulesRoutes(deps: RouterDeps): void {
     }
 
     const input = await body<CreateArtifactRequest>()
-    const allowedFields = new Set(['name', 'kind', 'body', 'projectId'])
+    const allowedFields = new Set(['name', 'kind', 'body', 'projectId', 'ownerTenantId'])
     if (!input || typeof input !== 'object' || Array.isArray(input) ||
       Object.keys(input).some((field) => !allowedFields.has(field)) ||
       typeof input.name !== 'string' || !['doc', 'sheet', 'slide'].includes(input.kind) ||
@@ -341,9 +341,16 @@ export function registerEntitiesAndSchedulesRoutes(deps: RouterDeps): void {
       (typeof input.projectId !== 'string' || !input.projectId.trim())) {
       return sendError(res, 'bad_request', 'projectId must be a non-empty string, null, or absent.')
     }
+    if (input.ownerTenantId !== undefined &&
+      (typeof input.ownerTenantId !== 'string' || !input.ownerTenantId.trim())) {
+      return sendError(res, 'bad_request', 'ownerTenantId must be a non-empty string when present.')
+    }
     try {
       const created = store.createArtifact(input, identity.tenant.id, logicalId)
-      if (!created) return sendError(res, 'not_found', 'No such Project')
+      if (!created) return sendError(res, 'not_found', input.ownerTenantId ? 'No such Artifact owner' : 'No such Project')
+      if (created === 'forbidden') {
+        return sendError(res, 'forbidden', 'Only an organization owner or admin may create Artifacts in this organization.')
+      }
       if (created === 'invalid') {
         return sendError(res, 'bad_request', 'This Artifact creation identity is not valid for this account.')
       }
@@ -496,17 +503,27 @@ export function registerEntitiesAndSchedulesRoutes(deps: RouterDeps): void {
     }
   }))
   r.post('/schedules', idempotent(async ({ req, res, body }) => {
-    const { seed } = await body<Partial<CreateScheduleRequest>>()
+    const { seed, ownerTenantId } = (await body<Partial<CreateScheduleRequest>>()) ?? {}
     if (!seed) return sendError(res, 'bad_request', 'seed is required')
     if (typeof seed.name !== 'string' || typeof seed.prompt !== 'string' || !Array.isArray(seed.steps) || !Array.isArray(seed.runs) || typeof seed.delivery !== 'object' || seed.delivery === null) {
       return sendError(res, 'bad_request', 'seed needs string name/prompt, array steps/runs, and a delivery object (see the ScheduledTask contract)')
     }
+    const requestedOwner = ownerTenantId
+    if (requestedOwner !== undefined && (typeof requestedOwner !== 'string' || !requestedOwner.trim())) {
+      return sendError(res, 'bad_request', 'ownerTenantId must be a non-empty string when present')
+    }
     try {
-      const tenantId = store.identity(req.headers).tenant.id
+      const callerTenant = store.identity(req.headers).tenant.id
+      const resolvedOwner = store.resolveWritableOwnerTenant(callerTenant, requestedOwner)
+      if (resolvedOwner.kind === 'not_found') return sendError(res, 'not_found', 'No such schedule owner')
+      if (resolvedOwner.kind === 'forbidden') {
+        return sendError(res, 'forbidden', 'Only an organization owner or admin may create schedules in this organization.')
+      }
       const idempotencyKey = headerValue(req.headers, 'idempotency-key')
       sendJson(res, store.addSchedule(
-        { ...seed, tenantId },
-        idempotencyKey ? scheduleCreationId(tenantId, idempotencyKey) : undefined,
+        { ...seed, tenantId: resolvedOwner.tenantId },
+        idempotencyKey ? scheduleCreationId(callerTenant, idempotencyKey) : undefined,
+        callerTenant,
       ))
     } catch (err) {
       if (err instanceof ValidationError) return sendError(res, err.code, err.message)

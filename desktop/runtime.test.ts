@@ -13,6 +13,8 @@ import {
   permissionAllowed,
 } from './runtime.mjs'
 import packagerConfig, { ignoreFromPackage } from './packager.config.mjs'
+import { FuseV1Options, FuseVersion } from '@electron/fuses'
+import { desktopFuseConfig, packagedElectronTarget } from './fuses.mjs'
 import { packagedExecutable } from './smoke.mjs'
 import { assertReviewedEmbeddedUndici } from './mcpSchemaSmoke.mjs'
 import credentialChannels from './credential-channels.cjs'
@@ -707,5 +709,66 @@ test('ordinary packaged smoke awaits Discussion Context acceptance with the shar
   assert.ok(
     smoke.includes('await smokePackagedDiscussionContext({ executable, launch: launchPackagedDesktop, close: closePackagedDesktop })'),
     'ordinary and extracted-release smoke must await packaged Discussion Context acceptance',
+  )
+})
+
+function assertDesktopFuseWiring(pack, releaseSource) {
+  assert.match(pack, /applyDesktopFusesAfterCopyExtraResources\(/)
+  assert.match(pack, /verifyPackagedDesktopFuses\(/)
+  assertInOrder(
+    pack,
+    [
+      'afterCopyExtraResources: [',
+      'relocatePdfOcrBrokerAfterCopyExtraResources,',
+      'applyDesktopFusesAfterCopyExtraResources({',
+      'verifyPackagedDesktopFuses({',
+    ],
+    'desktop packaging flips and verifies Electron fuses before final code signing and re-verifies final artifacts',
+  )
+  assert.match(releaseSource, /inspectorDisabled:\s*true/, 'release smoke honors disabled Node CLI inspect arguments')
+}
+
+test('Electron binary fuse hardening locks ASAR integrity, disables RunAsNode/NODE_OPTIONS, and disables inspect args on release', () => {
+  assert.equal(ignoreFromPackage('/desktop/fuses.mjs'), true, 'build-time fuse tooling is excluded from app.asar')
+  assert.equal(packagerConfig.asar, true, 'OnlyLoadAppFromAsar and ASAR integrity fuses require packaged ASAR mode')
+
+  const releaseFuses = desktopFuseConfig({ release: true })
+  assert.equal(releaseFuses.version, FuseVersion.V1)
+  assert.equal(releaseFuses.resetAdHocDarwinSignature, false, 'outer --deep ad-hoc signing must never clobber nested PDF OCR broker CDHash')
+  assert.equal(releaseFuses[FuseV1Options.RunAsNode], false)
+  assert.equal(releaseFuses[FuseV1Options.EnableCookieEncryption], true)
+  assert.equal(releaseFuses[FuseV1Options.EnableNodeOptionsEnvironmentVariable], false)
+  assert.equal(releaseFuses[FuseV1Options.EnableNodeCliInspectArguments], false)
+  assert.equal(releaseFuses[FuseV1Options.EnableEmbeddedAsarIntegrityValidation], true)
+  assert.equal(releaseFuses[FuseV1Options.OnlyLoadAppFromAsar], true)
+  assert.equal(releaseFuses[FuseV1Options.GrantFileProtocolExtraPrivileges], false)
+
+  const localSmokeFuses = desktopFuseConfig({ release: false })
+  assert.equal(localSmokeFuses[FuseV1Options.RunAsNode], false)
+  assert.equal(localSmokeFuses[FuseV1Options.EnableNodeOptionsEnvironmentVariable], false)
+  assert.equal(localSmokeFuses[FuseV1Options.EnableEmbeddedAsarIntegrityValidation], true)
+  assert.equal(localSmokeFuses[FuseV1Options.OnlyLoadAppFromAsar], true)
+  assert.equal(localSmokeFuses[FuseV1Options.EnableNodeCliInspectArguments], true)
+
+  assert.equal(
+    packagedElectronTarget({ buildPath: '/tmp/stage', platform: 'darwin' }),
+    '/tmp/stage/Agent Commons.app',
+  )
+  assert.equal(
+    packagedElectronTarget({ buildPath: '/tmp/stage', platform: 'win32' }),
+    '/tmp/stage/Agent Commons.exe',
+  )
+  assert.equal(
+    packagedElectronTarget({ buildPath: '/tmp/stage', platform: 'linux' }),
+    '/tmp/stage/Agent Commons',
+  )
+  assert.throws(() => packagedElectronTarget({ buildPath: 'relative/stage', platform: 'darwin' }), /must be absolute/)
+
+  const pack = readFileSync(new URL('./package.mjs', import.meta.url), 'utf8')
+  const releaseSource = readFileSync(new URL('./release.mjs', import.meta.url), 'utf8')
+  assertDesktopFuseWiring(pack, releaseSource)
+  assert.throws(
+    () => assertDesktopFuseWiring(pack.replace('verifyPackagedDesktopFuses(', 'noop('), releaseSource),
+    assert.AssertionError,
   )
 })
