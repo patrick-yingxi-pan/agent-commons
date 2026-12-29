@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ZipReader, Uint8ArrayReader, TextWriter } from '@zip.js/zip.js'
 import { SaxesParser } from 'saxes'
+import { extractWorkbook } from '../src/lib/xlsxExtraction.ts'
 import { sheetXlsx, spreadsheetColumn, spreadsheetText } from './artifactXlsx.ts'
 
 async function parts(content: string): Promise<Record<string, string>> {
@@ -13,9 +14,18 @@ async function parts(content: string): Promise<Record<string, string>> {
   } finally { await zip.close() }
 }
 
+type ParsedCell = {
+  type: string
+  value: string
+  formula?: string
+}
+
+const unescapeXstring = (raw: string) =>
+  raw.replace(/_x([0-9a-fA-F]{4})_/g, (_whole, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+
 // Independent XML parser plus one-pass ST_Xstring decoding, never the writer's
-// escaping helper. Preserve escaped-underscore sequences without double decoding.
-function cells(files: Record<string, string>, worksheet = 'xl/worksheets/sheet1.xml'): Record<string, string> {
+// escaping helper. Inspects cell type (`t`), optional `<f>`, and `<v>`.
+function parseWorksheetCells(files: Record<string, string>, worksheet = 'xl/worksheets/sheet1.xml'): Record<string, ParsedCell> {
   const strings: string[] = []
   let stored = ''
   const stringsParser = new SaxesParser({ xmlns: true })
@@ -24,55 +34,106 @@ function cells(files: Record<string, string>, worksheet = 'xl/worksheets/sheet1.
   })
   stringsParser.on('text', (text) => { stored += text })
   stringsParser.on('closetag', (tag) => {
-    if (tag.local === 't') strings.push(stored.replace(/_x([0-9a-fA-F]{4})_/g, (_whole, hex: string) => String.fromCharCode(parseInt(hex, 16))))
+    if (tag.local === 't') strings.push(unescapeXstring(stored))
   })
   stringsParser.write(files['xl/sharedStrings.xml']).close()
-  const result: Record<string, string> = {}
+
+  const result: Record<string, ParsedCell> = {}
   const parser = new SaxesParser({ xmlns: true })
-  let address = '', text = '', reading = false
+  let address = ''
+  let cellType = 'n'
+  let text = ''
+  let formula: string | undefined
+  let readingValue = false
+  let readingFormula = false
   parser.on('opentag', (tag) => {
-    assert.notEqual(tag.local, 'f', 'saved strings must never become formulas')
     if (tag.local === 'c') {
       address = tag.attributes.r.value
-      assert.equal(tag.attributes.t.value, 's')
+      cellType = tag.attributes.t?.value ?? 'n'
+      formula = undefined
     }
-    if (tag.local === 'v') { reading = true; text = '' }
-  })
-  parser.on('text', (value) => { if (reading) text += value })
-  parser.on('closetag', (tag) => {
+    if (tag.local === 'f') {
+      readingFormula = true
+      text = ''
+    }
     if (tag.local === 'v') {
-      assert.match(text, /^(0|[1-9]\d*)$/)
-      assert.ok(Number(text) < strings.length)
-      result[address] = strings[Number(text)]
-      reading = false
+      readingValue = true
+      text = ''
+    }
+  })
+  parser.on('text', (chunk) => {
+    if (readingValue || readingFormula) text += chunk
+  })
+  parser.on('closetag', (tag) => {
+    if (tag.local === 'f') {
+      formula = text
+      readingFormula = false
+    }
+    if (tag.local === 'v') {
+      readingValue = false
+      let decoded = text
+      if (cellType === 's') {
+        assert.match(text, /^(0|[1-9]\d*)$/)
+        assert.ok(Number(text) < strings.length)
+        decoded = strings[Number(text)]
+      } else if (cellType === 'str') {
+        decoded = unescapeXstring(text)
+      } else if (cellType === 'b') {
+        assert.ok(text === '0' || text === '1')
+        decoded = text === '1' ? 'TRUE' : 'FALSE'
+      } else if (cellType === 'n') {
+        assert.ok(Number.isFinite(Number(text)), `numeric cell ${address} must hold finite number, got ${text}`)
+      }
+      result[address] = { type: cellType, value: decoded, ...(formula !== undefined ? { formula } : {}) }
     }
   })
   parser.write(files[worksheet]).close()
   return result
 }
 
+function cells(files: Record<string, string>, worksheet = 'xl/worksheets/sheet1.xml'): Record<string, string> {
+  return Object.fromEntries(Object.entries(parseWorksheetCells(files, worksheet)).map(([addr, cell]) => [addr, cell.value]))
+}
+
 function tabNames(files: Record<string, string>): string[] {
   const names: string[] = []
   const parser = new SaxesParser({ xmlns: true })
   parser.on('opentag', (tag) => {
-    if (tag.local === 'sheet') names.push(tag.attributes.name.value.replace(/_x([0-9a-fA-F]{4})_/g, (_whole, hex: string) => String.fromCharCode(parseInt(hex, 16))))
+    if (tag.local === 'sheet') names.push(unescapeXstring(tag.attributes.name.value))
   })
   parser.write(files['xl/workbook.xml']).close()
   return names
 }
 
-test('XLSX preserves every literal cell, whitespace, escape-looking text and XML-invalid UTF-16', async () => {
-  const values = ['=1+1', '+SUM(1)', '-1', '@external', '00123', '', '  spaces\t\n\r\r\n  ', '<&>"\'', '日本語 😀', '_x000A_ _x005F_ _xFFFF_ _X000A_', '\0\u000b\ufffe\uffff', '\ud800lone\udfff']
+test('XLSX types pure finite numbers and booleans while keeping formula-injection strings and padded text as shared strings', async () => {
+  const values = ['=1+1', '+SUM(1)', '-SUM(1)', '@external', '+42', '00123', '-12.5', '123.45', 'TRUE', 'FALSE', '', '  spaces\t\n\r\r\n  ', '<&>"\'', '日本語 😀', '_x000A_ _x005F_ _xFFFF_ _X000A_', '\0\u000b\ufffe\uffff', '\ud800lone\udfff']
   const body = { type: 'sheet' as const, columns: ['Literal'], rows: values.map((value) => [value]), note: '  Note\r\n_x000A_  ', revision: 7 }
   const exported = await sheetXlsx('../CON.bad', body)
   assert.equal(exported.filename, '_CON.xlsx')
   assert.equal(exported.revision, 7)
   assert.equal(exported.encoding, 'base64')
   const files = await parts(exported.content)
-  const decoded = cells(files)
-  assert.deepEqual(values.map((_value, index) => decoded[`A${index + 2}`]), values)
-  assert.equal(decoded[`A${values.length + 4}`], body.note)
-  assert.equal(decoded.A1, 'Literal')
+  const parsed = parseWorksheetCells(files)
+  assert.deepEqual(values.map((_value, index) => parsed[`A${index + 2}`].value), values)
+
+  // Formula-injection strings and zero-padded IDs stay safe shared strings (`t="s"`) without `<f>`
+  for (const rowOffset of [0, 1, 2, 3, 4, 5]) {
+    const cell = parsed[`A${rowOffset + 2}`]
+    assert.equal(cell.type, 's', `row ${rowOffset} (${values[rowOffset]}) must remain t="s"`)
+    assert.equal(cell.formula, undefined)
+  }
+  // Pure finite numbers emit OpenXML numeric cells (default `t="n"`)
+  assert.deepEqual(parsed.A8, { type: 'n', value: '-12.5' })
+  assert.deepEqual(parsed.A9, { type: 'n', value: '123.45' })
+  assert.match(files['xl/worksheets/sheet1.xml'], /<c r="A9" s="3"><v>123\.45<\/v><\/c>/)
+  // Booleans emit OpenXML boolean cells (`t="b"`)
+  assert.deepEqual(parsed.A10, { type: 'b', value: 'TRUE' })
+  assert.deepEqual(parsed.A11, { type: 'b', value: 'FALSE' })
+
+  assert.equal(parsed[`A${values.length + 4}`].value, body.note)
+  assert.equal(parsed.A1.value, 'Literal')
+  assert.equal(parsed.A1.type, 's')
+  assert.doesNotMatch(Object.values(files).join(''), /<f[\s>]/, 'literal strings never emit formula nodes')
   assert.equal(spreadsheetText('😀'), '😀', 'valid pairs are kept as Unicode, not replacement characters')
   assert.deepEqual(body.rows, values.map((value) => [value]), 'export must not mutate its snapshot')
 })
@@ -124,24 +185,62 @@ test('XLSX workbook tab names preserve literal escape sequences after one ST_Xst
   assert.deepEqual(tabNames(files), names)
 })
 
-test('XLSX exports authored formulas as calculated value strings without formula elements', async () => {
+test('XLSX exports live OOXML <f> formulas paired with cached numeric, string, boolean, and error values', async () => {
   const body = {
     type: 'workbook' as const,
     revision: 4,
     sheets: [{
-      id: 'totals', name: 'Totals', columns: ['A', 'B', 'Total', 'Literal'],
-      rows: [['2', '3', { formula: '=A1+B1' }, '=A1+B1']],
+      id: 'totals',
+      name: 'Totals',
+      columns: ['A', 'B', 'Sum', 'Conditional', 'Check', 'DivZero', 'Unsupported', 'Literal'],
+      rows: [[
+        '2',
+        '3',
+        { formula: '=SUM($A$1:$B$1)' },
+        { formula: '=IF(A1<>0, "A&B", "Zero")' },
+        { formula: '=B1>=A1' },
+        { formula: '=A1/0' },
+        { formula: '=NOW()' },
+        '=A1+B1',
+      ]],
     }],
   }
-  const files = await parts((await sheetXlsx('Totals', body)).content)
-  const decoded = cells(files)
-  assert.equal(decoded.C2, '5')
-  assert.equal(decoded.D2, '=A1+B1', 'leading equals in a literal remains literal')
-  assert.doesNotMatch(Object.values(files).join(''), /<f[\s>]/u)
-  assert.deepEqual(body.sheets[0]!.rows[0], ['2', '3', { formula: '=A1+B1' }, '=A1+B1'])
+  const exported = await sheetXlsx('Totals', body)
+  const rawBytes = Buffer.from(exported.content, 'base64')
+  const files = await parts(exported.content)
+  for (const xml of Object.values(files)) new SaxesParser({ xmlns: true }).write(xml).close()
+
+  const sheetXml = files['xl/worksheets/sheet1.xml']
+  assert.match(sheetXml, /<c r="A2" s="3"><v>2<\/v><\/c>/)
+  assert.match(sheetXml, /<c r="B2" s="3"><v>3<\/v><\/c>/)
+  assert.match(sheetXml, /<c r="C2" s="3"><f>SUM\(\$A\$1:\$B\$1\)<\/f><v>5<\/v><\/c>/)
+  assert.match(sheetXml, /<c r="D2" s="3" t="str"><f>IF\(A1&lt;&gt;0, "A&amp;B", "Zero"\)<\/f><v>A&amp;B<\/v><\/c>/)
+  assert.match(sheetXml, /<c r="E2" s="3" t="b"><f>B1&gt;=A1<\/f><v>1<\/v><\/c>/)
+  assert.match(sheetXml, /<c r="F2" s="3" t="e"><f>A1\/0<\/f><v>#DIV\/0!<\/v><\/c>/)
+
+  const parsed = parseWorksheetCells(files)
+  assert.deepEqual(parsed.C2, { type: 'n', value: '5', formula: 'SUM($A$1:$B$1)' })
+  assert.deepEqual(parsed.D2, { type: 'str', value: 'A&B', formula: 'IF(A1<>0, "A&B", "Zero")' })
+  assert.deepEqual(parsed.E2, { type: 'b', value: 'TRUE', formula: 'B1>=A1' })
+  assert.deepEqual(parsed.F2, { type: 'e', value: '#DIV/0!', formula: 'A1/0' })
+  assert.deepEqual(parsed.G2, { type: 's', value: '#UNSUPPORTED!' }, 'untrusted/unsupported formulas never emit <f>')
+  assert.deepEqual(parsed.H2, { type: 's', value: '=A1+B1' }, 'leading equals in a plain text cell stays a shared string')
+  assert.deepEqual(body.sheets[0]!.rows[0], [
+    '2', '3', { formula: '=SUM($A$1:$B$1)' }, { formula: '=IF(A1<>0, "A&B", "Zero")' },
+    { formula: '=B1>=A1' }, { formula: '=A1/0' }, { formula: '=NOW()' }, '=A1+B1',
+  ])
+
+  // Verify Agent Commons' own strict OOXML reader accepts the package and sees cached formula values
+  const reimported = await extractWorkbook(new Uint8Array(rawBytes))
+  assert.equal(reimported.documentImport.status, 'ready')
+  const cellsByCol = new Map(reimported.workbook!.worksheets[0]!.cells.filter((c) => c.row === 2).map((c) => [c.column, c]))
+  assert.deepEqual(cellsByCol.get(3), { row: 2, column: 3, value: '5', formula: 'cached' })
+  assert.deepEqual(cellsByCol.get(4), { row: 2, column: 4, value: 'A&B', formula: 'cached' })
+  assert.deepEqual(cellsByCol.get(5), { row: 2, column: 5, value: 'TRUE', formula: 'cached' })
+  assert.deepEqual(cellsByCol.get(8), { row: 2, column: 8, value: '=A1+B1' })
 })
 
-test('XLSX calculates named cross-tab formulas and exports cycles as error strings only', async () => {
+test('XLSX preserves named cross-tab <f> formulas with cached values and schema-valid cycle strings', async () => {
   const body = {
     type: 'workbook' as const,
     sheets: [
@@ -151,17 +250,20 @@ test('XLSX calculates named cross-tab formulas and exports cycles as error strin
       { id: 'loop-b', name: 'Loop two', columns: ['Value'], rows: [[{ formula: '=LOOP!A1' }]] },
     ],
   }
-  const files = await parts((await sheetXlsx('Cross tab', body)).content)
-  const overview = cells(files, 'xl/worksheets/sheet1.xml')
-  const detail = cells(files, 'xl/worksheets/sheet2.xml')
-  const loop = cells(files, 'xl/worksheets/sheet3.xml')
-  const loopTwo = cells(files, 'xl/worksheets/sheet4.xml')
-  assert.equal(overview.A2, '42')
-  assert.equal(overview.B2, '=A1', 'formula-looking literal strings stay literal')
-  assert.equal(detail.A2, '21')
-  assert.equal(loop.A2, '#CYCLE!')
-  assert.equal(loopTwo.A2, '#CYCLE!')
-  assert.doesNotMatch(Object.values(files).join(''), /<f[\s>]/u, 'the export contains values, never formula elements')
+  const exported = await sheetXlsx('Cross tab', body)
+  const files = await parts(exported.content)
+  for (const xml of Object.values(files)) new SaxesParser({ xmlns: true }).write(xml).close()
+  const overview = parseWorksheetCells(files, 'xl/worksheets/sheet1.xml')
+  const detail = parseWorksheetCells(files, 'xl/worksheets/sheet2.xml')
+  const loop = parseWorksheetCells(files, 'xl/worksheets/sheet3.xml')
+  const loopTwo = parseWorksheetCells(files, 'xl/worksheets/sheet4.xml')
+  assert.deepEqual(overview.A2, { type: 'n', value: '42', formula: "'detail TAB'!A1*2" })
+  assert.deepEqual(overview.B2, { type: 's', value: '=A1' }, 'formula-looking literal strings stay literal')
+  assert.deepEqual(detail.A2, { type: 'n', value: '21' })
+  assert.deepEqual(loop.A2, { type: 'str', value: '#CYCLE!', formula: "'Loop two'!A1" })
+  assert.deepEqual(loopTwo.A2, { type: 'str', value: '#CYCLE!', formula: 'LOOP!A1' })
+  const reimported = await extractWorkbook(new Uint8Array(Buffer.from(exported.content, 'base64')))
+  assert.equal(reimported.documentImport.status, 'ready')
 })
 
 test('XLSX is one self-contained valid XML package with readable saved-value formatting', async () => {

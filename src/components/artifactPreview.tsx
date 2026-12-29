@@ -140,10 +140,208 @@ function titleFromName(name: string): string {
 /* ───────────────────────────── doc / email ───────────────────────────── */
 
 const DOC = {
-  thumb: { title: 'text-[9px]', gap: 'space-y-1', h: 'text-[8px]', p: 'text-[8px]', lead: 'leading-snug' },
-  compact: { title: 'text-[13px]', gap: 'space-y-2.5', h: 'text-[11px]', p: 'text-[12px]', lead: 'leading-relaxed' },
-  full: { title: 'text-lg', gap: 'space-y-3.5', h: 'text-[13px]', p: 'text-[14px]', lead: 'leading-relaxed' },
+  thumb: { title: 'text-[9px]', gap: 'space-y-1', h: 'text-[8px]', p: 'text-[8px]', lead: 'leading-snug', bullet: 'h-[1.375em]' },
+  compact: { title: 'text-[13px]', gap: 'space-y-2.5', h: 'text-[11px]', p: 'text-[12px]', lead: 'leading-relaxed', bullet: 'h-[1.625em]' },
+  full: { title: 'text-lg', gap: 'space-y-3.5', h: 'text-[13px]', p: 'text-[14px]', lead: 'leading-relaxed', bullet: 'h-[1.625em]' },
 } as const
+
+export const INLINE_CODE_CLASS = 'rounded bg-panel-2/70 px-1 py-0.5 font-mono text-[0.9em] text-ink'
+const INLINE_LINK_CLASS = 'font-medium text-accent underline decoration-accent/40 underline-offset-2 transition hover:text-accent-strong hover:decoration-accent'
+
+/** Validate markdown link destinations so only http(s) URLs and safe relative
+ *  paths/anchors render as `<a>`; `javascript:`, `data:`, `vbscript:`, and
+ *  protocol-relative `//` targets are refused and remain inert text. */
+export function sanitizeInlineHref(raw: string): { href: string; external: boolean } | null {
+  const trimmed = raw.trim()
+  if (!trimmed || /[\u0000-\u0020\u007f]/u.test(trimmed)) return null
+  if (/^https?:\/\//iu.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed)
+      if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname) {
+        return { href: trimmed, external: true }
+      }
+    } catch {
+      return null
+    }
+    return null
+  }
+  if (/^(?:\/(?!\/)|\.\/|\.\.\/|#)/u.test(trimmed)) {
+    return { href: trimmed, external: false }
+  }
+  return null
+}
+
+function findClosingStars(text: string, contentStart: number, stars: 1 | 2 | 3): number {
+  const delim = '*'.repeat(stars)
+  let i = contentStart
+  while (i < text.length) {
+    if (text[i] === '\n') return -1
+    if (text[i] === '`') {
+      let ticks = 1
+      while (text[i + ticks] === '`') ticks += 1
+      const closeTick = text.indexOf('`'.repeat(ticks), i + ticks)
+      if (closeTick !== -1) {
+        i = closeTick + ticks
+        continue
+      }
+      i += ticks
+      continue
+    }
+    if (stars === 1 && text.startsWith('**', i) && text[i + 2] && !/\s/u.test(text[i + 2]) && text[i + 2] !== '*') {
+      const innerClose = findClosingStars(text, i + 2, 2)
+      if (innerClose !== -1) {
+        i = innerClose + 2
+        continue
+      }
+    }
+    if (stars === 2 && text[i] === '*' && text[i + 1] !== '*' && text[i + 1] && !/\s/u.test(text[i + 1])) {
+      const innerClose = findClosingStars(text, i + 1, 1)
+      if (innerClose !== -1) {
+        i = innerClose + 1
+        continue
+      }
+    }
+    if (text.startsWith(delim, i) && i > contentStart && !/\s/u.test(text[i - 1])) {
+      return i
+    }
+    i += 1
+  }
+  return -1
+}
+
+function parseInlineNodes(text: string, allowLinks: boolean, keyPrefix = ''): ReactNode[] {
+  const nodes: ReactNode[] = []
+  let plain = ''
+  let index = 0
+  let key = 0
+  const flush = () => {
+    if (plain) {
+      nodes.push(plain)
+      plain = ''
+    }
+  }
+  const children = (inner: string, nestedLinks: boolean, prefix: string): ReactNode => {
+    if (!/[`*[]/u.test(inner)) return inner
+    const parsed = parseInlineNodes(inner, nestedLinks, prefix)
+    return parsed.length === 1 ? parsed[0] : parsed
+  }
+  while (index < text.length) {
+    const ch = text[index]
+    if (ch === '`') {
+      let ticks = 1
+      while (text[index + ticks] === '`') ticks += 1
+      const fence = '`'.repeat(ticks)
+      let searchFrom = index + ticks
+      let matched = false
+      while (searchFrom < text.length) {
+        const close = text.indexOf(fence, searchFrom)
+        if (close === -1) break
+        let endTicks = close
+        while (text[endTicks] === '`') endTicks += 1
+        if (endTicks - close === ticks) {
+          const rawCode = text.slice(index + ticks, close)
+          const code = ticks > 1 && rawCode.startsWith(' ') && rawCode.endsWith(' ') && rawCode.trim().length > 0
+            ? rawCode.slice(1, -1)
+            : rawCode
+          if (code.length > 0 && !code.includes('\n')) {
+            flush()
+            nodes.push(
+              <code key={`${keyPrefix}${key++}`} className={INLINE_CODE_CLASS}>
+                {code}
+              </code>,
+            )
+            index = close + ticks
+            matched = true
+          }
+          break
+        }
+        searchFrom = endTicks
+      }
+      if (matched) continue
+      plain += fence
+      index += ticks
+      continue
+    }
+    if (allowLinks && ch === '[') {
+      const linkMatch = /^\[((?:`[^`\n]+`|[^[\]\n])+)\]\(((?:[^()\s]+|\([^()\s]*\))+)\)/u.exec(text.slice(index))
+      if (linkMatch) {
+        const safe = sanitizeInlineHref(linkMatch[2])
+        if (safe) {
+          flush()
+          const k = `${keyPrefix}${key++}`
+          nodes.push(
+            <a
+              key={k}
+              href={safe.href}
+              {...(safe.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+              className={INLINE_LINK_CLASS}
+            >
+              {children(linkMatch[1], false, `${k}-`)}
+            </a>,
+          )
+          index += linkMatch[0].length
+          continue
+        }
+      }
+    }
+    if (ch === '*') {
+      if (text.startsWith('***', index) && text[index + 3] && !/\s/u.test(text[index + 3]) && text[index + 3] !== '*') {
+        const close = findClosingStars(text, index + 3, 3)
+        if (close !== -1) {
+          flush()
+          const k = `${keyPrefix}${key++}`
+          nodes.push(
+            <strong key={k} className="font-semibold text-ink">
+              <em className="italic">{children(text.slice(index + 3, close), allowLinks, `${k}-`)}</em>
+            </strong>,
+          )
+          index = close + 3
+          continue
+        }
+      }
+      if (text.startsWith('**', index) && text[index + 2] && !/\s/u.test(text[index + 2]) && text[index + 2] !== '*') {
+        const close = findClosingStars(text, index + 2, 2)
+        if (close !== -1) {
+          flush()
+          const k = `${keyPrefix}${key++}`
+          nodes.push(
+            <strong key={k} className="font-semibold text-ink">
+              {children(text.slice(index + 2, close), allowLinks, `${k}-`)}
+            </strong>,
+          )
+          index = close + 2
+          continue
+        }
+      }
+      if (!text.startsWith('**', index) && text[index + 1] && !/\s/u.test(text[index + 1]) && text[index + 1] !== '*') {
+        const close = findClosingStars(text, index + 1, 1)
+        if (close !== -1) {
+          flush()
+          const k = `${keyPrefix}${key++}`
+          nodes.push(
+            <em key={k} className="italic">
+              {children(text.slice(index + 1, close), allowLinks, `${k}-`)}
+            </em>,
+          )
+          index = close + 1
+          continue
+        }
+      }
+    }
+    plain += ch
+    index += 1
+  }
+  flush()
+  return nodes
+}
+
+/** XSS-safe inline Markdown renderer for document prose, list items, callouts,
+ *  headings, captions, and excerpts (`code`, **bold**, *italic*, and safe links). */
+export function renderInlineMarkdown(text: string): ReactNode {
+  if (!/[`*[]/u.test(text)) return text
+  const nodes = parseInlineNodes(text, true)
+  return nodes.length === 1 ? nodes[0] : nodes
+}
 
 function DocBlockView({ block, size, index = 0 }: { block: DocBlock; size: Size; index?: number }) {
   const t = DOC[size]
@@ -153,28 +351,28 @@ function DocBlockView({ block, size, index = 0 }: { block: DocBlock; size: Size;
     return (
       <div className={`space-y-0.5 rounded-lg bg-panel-2/50 px-3 py-2 text-ink-soft ${t.p}`}>
         <div {...search.props(`${field}.email.to`)}>
-          <span className="text-ink-faint">To:</span> {block.email.to}
+          <span className="text-ink-faint">To:</span> {renderInlineMarkdown(block.email.to)}
         </div>
         <div {...search.props(`${field}.email.subject`)} className={size === 'thumb' ? 'truncate' : 'whitespace-pre-wrap break-words [overflow-wrap:anywhere]'}>
-          <span className="text-ink-faint">Subject:</span> {block.email.subject}
+          <span className="text-ink-faint">Subject:</span> {renderInlineMarkdown(block.email.subject)}
         </div>
       </div>
     )
   }
   if ('h' in block) {
-    return <div {...search.props(`${field}.h`)} className={`${t.h} font-semibold text-ink`}>{block.h}</div>
+    return <div {...search.props(`${field}.h`)} className={`${t.h} font-semibold text-ink`}>{renderInlineMarkdown(block.h)}</div>
   }
   if ('p' in block) {
-    return <p {...search.props(`${field}.p`)} className={`${t.p} ${t.lead} text-ink-soft ${size === 'thumb' ? 'line-clamp-2' : ''}`}>{block.p}</p>
+    return <p {...search.props(`${field}.p`)} className={`${t.p} ${t.lead} text-ink-soft ${size === 'thumb' ? 'line-clamp-2' : ''}`}>{renderInlineMarkdown(block.p)}</p>
   }
   if ('ul' in block) {
     const items = size === 'thumb' ? block.ul.slice(0, 2) : block.ul
     return (
       <ul className={`${t.p} ${t.lead} space-y-1 text-ink-soft`}>
         {items.map((li, i) => (
-          <li key={i} className="flex gap-1.5">
-            <span className="mt-[3px] shrink-0 text-accent">•</span>
-            <span {...search.props(`${field}.ul.${i}`)} className={size === 'thumb' ? 'line-clamp-1' : ''}>{li}</span>
+          <li key={i} className={`flex items-start ${size === 'thumb' ? 'gap-1' : 'gap-2'}`}>
+            <span aria-hidden="true" className={`inline-flex ${t.bullet} shrink-0 select-none items-center leading-none text-accent`}>•</span>
+            <span {...search.props(`${field}.ul.${i}`)} className={`min-w-0 ${size === 'thumb' ? 'line-clamp-1' : ''}`}>{renderInlineMarkdown(li)}</span>
           </li>
         ))}
       </ul>
@@ -274,7 +472,7 @@ function DocView({
     <div data-wrapping-prose className={`${t.gap} ${WRAPPING_PROSE_CLASS}`}>
       {discuss && <DocumentBlockArrival key={discuss.id} doc={doc} />}
       <div {...search.props('doc.title')} className={`${t.title} font-serif font-semibold leading-snug text-ink ${size === 'thumb' ? 'line-clamp-1' : ''}`}>
-        {doc.title}
+        {renderInlineMarkdown(doc.title)}
       </div>
       {blocks.map((b, i) => {
         // Only a block that carries ONE editable string is addressable — the
@@ -380,7 +578,7 @@ function FigureView({
   size: Size
 }) {
   const caption = size !== 'thumb' && (
-    <p className="mt-2 text-[12px] leading-snug text-ink-faint">{fig.caption}</p>
+    <p className="mt-2 text-[12px] leading-snug text-ink-faint">{renderInlineMarkdown(fig.caption)}</p>
   )
 
   if (fig.shape === 'hero') {
@@ -556,7 +754,7 @@ function Scaffold({ kind, name, size, excerpt }: { kind: ArtifactKind; name: str
         {titleFromName(name)}
       </div>
       {excerpt && (
-        <p className={`${t.p} ${t.lead} text-ink-soft ${size === 'thumb' ? 'line-clamp-2' : ''}`}>{excerpt}</p>
+        <p className={`${t.p} ${t.lead} text-ink-soft ${size === 'thumb' ? 'line-clamp-2' : ''}`}>{renderInlineMarkdown(excerpt)}</p>
       )}
       <div className="space-y-1.5 pt-0.5">
         {widths.slice(0, size === 'thumb' ? 3 : 4).map((w, i) => (
