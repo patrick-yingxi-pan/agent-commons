@@ -53,6 +53,6 @@ test('routine Stop is one frozen, account-fenced command and shared presentation
   assert.match(view, /task\.lastStatus === 'cancelled'/)
   assert.match(view, /isScheduleRunStopHeldForTask\(task\.id\) \? SCHEDULE_RUN_STOP_PENDING_LABEL : SCHEDULE_RUN_STOP_LABEL/)
   assert.match(view, /canStopScheduleRun\(task\.own\) && running && <p/)
-  assert.match(view, /<\/header>\s*\{canStopScheduleRun\(task\.own\) && running && <p data-routine-stop-scope className=\{AUTOMATION_NOTICE_CLASS\}>\{SCHEDULE_RUN_STOP_SCOPE\}/)
+  assert.match(view, /<\/header>\s*\{canStopScheduleRun\(task\.own\) && running && <p data-routine-stop-scope className=\{(?:AUTOMATION_NOTICE_CLASS|noticeClassName)\}>\{SCHEDULE_RUN_STOP_SCOPE\}/)
   assert.doesNotMatch(view, /!running && <SectionAction[\s\S]{0,180}label=\{running \?/)
 })

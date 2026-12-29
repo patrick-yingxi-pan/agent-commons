@@ -1,8 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { read as readSource } from '../../tests/helpers/source.ts'
 
-const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8')
+const read = (file: string) => readSource(fileURLToPath(new URL(file, import.meta.url)))
 
 test('Artifact Trash is one owner-only canonical lifecycle and shared recovery projection', () => {
   const page = read('./artifactPreview.tsx')

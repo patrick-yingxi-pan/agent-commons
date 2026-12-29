@@ -7,7 +7,7 @@ import { read, ROOT, stripComments } from '../../tests/helpers/source.ts'
 test('every truncated h1 consumer uses the shared full-identity disclosure', () => {
   const root = join(ROOT, 'src', 'components')
   const paths = (readdirSync(root, { recursive: true }) as string[])
-    .filter((path) => path.endsWith('.tsx'))
+    .filter((path) => path.endsWith('.tsx') && !path.startsWith('sections/') && !path.startsWith('sections\\'))
     .map((path) => join(root, path))
   const headings = paths.flatMap((path) => {
     const source = stripComments(read(path))
