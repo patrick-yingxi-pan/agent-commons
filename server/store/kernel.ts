@@ -86,6 +86,7 @@ import { isSpreadsheetContent } from '../../contract/workbook.ts'
 import { artifactBodyExcerpt } from '../../contract/artifactExcerpt.ts'
 import { normalizeArtifactName, projectArtifactMetadata, type ArtifactMetadata } from '../../contract/artifactMetadata.ts'
 import { isArtifactCreationId, type CreateArtifactRequest, type CreateArtifactResponse } from '../../contract/artifactCreation.ts'
+import { isProviderCreationId } from '../providerCreationIdentity.ts'
 import { imageAssetRef, imageAssetRefMatches, type ImageAssetRef } from '../../contract/imageAssets.ts'
 import type { ImageSnapshot } from '../../contract/imageInput.ts'
 import { parseImageAssetUpload, type ImageOriginalDownload } from '../../contract/imageOriginal.ts'
@@ -3544,8 +3545,8 @@ export function rehydrate(s: PersistedState): boolean {
   kernelRetiredAgentCreationIds.clear()
   for (const id of (s.retiredAgentCreationIds ?? []).filter(isAgentCreationId)) kernelRetiredAgentCreationIds.add(id)
   retiredProviderCreationIds.clear()
-  for (const id of s.retiredProviderCreationIds ?? []) {
-    if (typeof id === 'string' && id.length > 0) retiredProviderCreationIds.add(id)
+  for (const id of (s.retiredProviderCreationIds ?? []).filter(isProviderCreationId)) {
+    retiredProviderCreationIds.add(id)
   }
   replaceMap(COMMISSIONS, s.commissions)
   // D13 commission caps overlay onto the (re-seeded) Projects: clear any seed cap, then
@@ -4500,6 +4501,33 @@ export const coreSlice = {
   },
   emit,
   accountsMutated(): void {
+    persist()
+  },
+  /** Retire background schedules, public shares, and grants anchored on a deleted
+   *  organization namespace so no unattended work or raw `tenant-org-*` bylines survive. */
+  cleanupDeletedOrg(orgId: string): void {
+    for (const task of schedules) {
+      if (task.tenantId === orgId && task.enabled) {
+        task.enabled = false
+        task.next = 'Paused'
+      }
+    }
+    for (const proj of [...baseProjects(), ...kernelState.graph.extraProjects]) {
+      if (proj.tenantId === orgId && proj.shared) {
+        proj.shared = false
+      }
+    }
+    for (let i = grants.length - 1; i >= 0; i -= 1) {
+      const g = grants[i]!
+      if (
+        g.granterTenant === orgId ||
+        (g.audience.kind === 'org' && g.audience.orgId === orgId) ||
+        (g.audience.kind === 'principal' && g.audience.principalId === orgId)
+      ) {
+        grants.splice(i, 1)
+      }
+    }
+    refreshStoredNames()
     persist()
   },
   resolveWritableOwnerTenant(

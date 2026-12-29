@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { FileCode2, GitCompare, RefreshCw, SquareTerminal } from 'lucide-react'
 import type { FsGitStatus } from '../../../contract/fs'
 import { fetchRepoGitStatus } from '../../api/repoGitStatus'
+import { SPINNER_CLASS } from '../../lib/spinner'
 import type { DiffLine, FileNode } from '../../types'
 
 type Tab = 'files' | 'diff' | 'terminal'
@@ -88,7 +89,7 @@ export function CodePanel({
               title="Refresh Git status"
               className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-soft transition hover:bg-surface/60 hover:text-ink disabled:opacity-50"
             >
-              <RefreshCw size={12} className={refreshing ? 'animate-spin' : ''} />
+              <RefreshCw size={12} className={refreshing ? SPINNER_CLASS : ''} />
             </button>
           )}
           <span className="inline-flex items-center gap-1 rounded-full bg-cap-repo-tint px-2 py-0.5 text-[11px] font-medium text-cap-repo">

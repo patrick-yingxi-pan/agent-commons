@@ -12,6 +12,9 @@ const zlib = require('node:zlib') as NodeZlib
 
 const MAX_OBJECT_COMPRESSED_BYTES = 2 * 1024 * 1024
 const MAX_OBJECT_INFLATED_BYTES = 4 * 1024 * 1024
+const MAX_PACK_IDX_BYTES = 8 * 1024 * 1024
+const MAX_PACK_FILE_BYTES = 64 * 1024 * 1024
+const MAX_TEXT_REF_BYTES = 256 * 1024
 const MAX_FILE_DIFF_BYTES = 128 * 1024
 const MAX_DIFF_OUTPUT_BYTES = 64 * 1024
 const MAX_REPO_FILES = 1_500
@@ -32,10 +35,33 @@ interface PackIndexEntry {
   packPath: string
   idx: Uint8Array
   count: number
+  packBuf?: Uint8Array
 }
 
 function isInsideRoot(candidate: string, realRoot: string): boolean {
   return candidate === realRoot || candidate.startsWith(realRoot + sep)
+}
+
+/** Read a regular file inside `.git/` only when its canonical `realpathSync`
+ *  remains strictly within both `realGitDir` and `realRoot` (preventing symlinked
+ *  intermediate directories like `.git/objects` or `.git/refs/heads` from escaping). */
+function readConfinedGitFile(
+  realGitDir: string,
+  realRoot: string,
+  targetPath: string,
+  maxBytes: number,
+): Buffer | undefined {
+  if (!targetPath.startsWith(realGitDir + sep)) return undefined
+  try {
+    if (!existsSync(targetPath)) return undefined
+    const lst = lstatSync(targetPath)
+    if (!lst.isFile() || lst.size > maxBytes) return undefined
+    const realFile = realpathSync(targetPath)
+    if (!realFile.startsWith(realGitDir + sep) || !realFile.startsWith(realRoot + sep)) return undefined
+    return readFileSync(realFile)
+  } catch {
+    return undefined
+  }
 }
 
 function readU32BE(buf: Uint8Array, offset: number): number {
@@ -106,21 +132,23 @@ function applyGitDelta(base: Uint8Array, delta: Uint8Array): Uint8Array | undefi
   let shift = 0
   let baseSize = 0
   while (pos < delta.byteLength) {
+    if (shift > 28) return undefined
     const byte = delta[pos++]!
     baseSize |= (byte & 0x7f) << shift
     if ((byte & 0x80) === 0) break
     shift += 7
   }
-  if (baseSize !== base.byteLength) return undefined
+  if (baseSize < 0 || baseSize !== base.byteLength) return undefined
   shift = 0
   let resultSize = 0
   while (pos < delta.byteLength) {
+    if (shift > 28) return undefined
     const byte = delta[pos++]!
     resultSize |= (byte & 0x7f) << shift
     if ((byte & 0x80) === 0) break
     shift += 7
   }
-  if (resultSize > MAX_OBJECT_INFLATED_BYTES) return undefined
+  if (resultSize < 0 || resultSize > MAX_OBJECT_INFLATED_BYTES) return undefined
   const out = new Uint8Array(resultSize)
   let outPos = 0
   while (pos < delta.byteLength) {
@@ -153,12 +181,14 @@ function applyGitDelta(base: Uint8Array, delta: Uint8Array): Uint8Array | undefi
 
 class ConfinedGitObjectStore {
   private readonly gitDir: string
+  private readonly realRoot: string
   private readonly cache = new Map<string, GitObject>()
   private packsLoaded = false
   private readonly packs: PackIndexEntry[] = []
 
-  constructor(gitDir: string) {
+  constructor(gitDir: string, realRoot: string) {
     this.gitDir = gitDir
+    this.realRoot = realRoot
   }
 
   readObject(oid: string, depth = 0): GitObject | undefined {
@@ -182,9 +212,8 @@ class ConfinedGitObjectStore {
   private readLooseObject(oid: string): GitObject | undefined {
     const objPath = join(this.gitDir, 'objects', oid.slice(0, 2), oid.slice(2))
     try {
-      const st = lstatSync(objPath)
-      if (!st.isFile() || st.size > MAX_OBJECT_COMPRESSED_BYTES) return undefined
-      const raw = readFileSync(objPath)
+      const raw = readConfinedGitFile(this.gitDir, this.realRoot, objPath, MAX_OBJECT_COMPRESSED_BYTES)
+      if (!raw) return undefined
       const inflated = zlib.inflateSync(raw, { maxOutputLength: MAX_OBJECT_INFLATED_BYTES })
       let nul = -1
       for (let i = 0; i < Math.min(inflated.byteLength, 64); i += 1) {
@@ -211,13 +240,17 @@ class ConfinedGitObjectStore {
     const packDir = join(this.gitDir, 'objects', 'pack')
     try {
       if (!existsSync(packDir) || !lstatSync(packDir).isDirectory()) return
-      for (const entry of readdirSync(packDir)) {
+      const realPackDir = realpathSync(packDir)
+      if (!realPackDir.startsWith(this.gitDir + sep) || !realPackDir.startsWith(this.realRoot + sep)) return
+      for (const entry of readdirSync(realPackDir)) {
         if (!entry.endsWith('.idx')) continue
-        const idxPath = join(packDir, entry)
-        const packPath = join(packDir, `${entry.slice(0, -4)}.pack`)
-        if (!existsSync(packPath) || !lstatSync(idxPath).isFile() || !lstatSync(packPath).isFile()) continue
-        const idx = readFileSync(idxPath)
-        if (idx.byteLength < 1032) continue
+        const idxPath = join(realPackDir, entry)
+        const packPath = join(realPackDir, `${entry.slice(0, -4)}.pack`)
+        if (!existsSync(packPath)) continue
+        const packLst = lstatSync(packPath)
+        if (!packLst.isFile() || packLst.size > MAX_PACK_FILE_BYTES) continue
+        const idx = readConfinedGitFile(this.gitDir, this.realRoot, idxPath, MAX_PACK_IDX_BYTES)
+        if (!idx || idx.byteLength < 1032) continue
         if (idx[0] !== 0xff || idx[1] !== 0x74 || idx[2] !== 0x4f || idx[3] !== 0x63) continue
         if (readU32BE(idx, 4) !== 2) continue
         const count = readU32BE(idx, 8 + 255 * 4)
@@ -256,8 +289,9 @@ class ConfinedGitObjectStore {
       const rawOffset = readU32BE(pack.idx, offsetTableStart + foundIndex * 4)
       if ((rawOffset & 0x80000000) !== 0) continue
       try {
-        const packBuf = readFileSync(pack.packPath)
-        return this.readPackEntryAt(packBuf, rawOffset, depth)
+        pack.packBuf ??= readConfinedGitFile(this.gitDir, this.realRoot, pack.packPath, MAX_PACK_FILE_BYTES)
+        if (!pack.packBuf) return undefined
+        return this.readPackEntryAt(pack.packBuf, rawOffset, depth)
       } catch {
         return undefined
       }
@@ -273,11 +307,12 @@ class ConfinedGitObjectStore {
     let size = b & 0x0f
     let shift = 4
     while ((b & 0x80) !== 0 && pos < packBuf.byteLength) {
+      if (shift > 28) return undefined
       b = packBuf[pos++]!
       size |= (b & 0x7f) << shift
       shift += 7
     }
-    if (size > MAX_OBJECT_INFLATED_BYTES) return undefined
+    if (size < 0 || size > MAX_OBJECT_INFLATED_BYTES) return undefined
     const typeMap: Record<number, GitObjectType | undefined> = {
       1: 'commit',
       2: 'tree',
@@ -293,9 +328,11 @@ class ConfinedGitObjectStore {
       let c = packBuf[pos++]!
       let backOffset = c & 0x7f
       while ((c & 0x80) !== 0 && pos < packBuf.byteLength) {
+        if (backOffset > 0x00ffffff) return undefined
         c = packBuf[pos++]!
         backOffset = ((backOffset + 1) << 7) | (c & 0x7f)
       }
+      if (backOffset <= 0 || backOffset > offset) return undefined
       const base = this.readPackEntryAt(packBuf, offset - backOffset, depth + 1)
       if (!base) return undefined
       const delta = zlib.inflateSync(packBuf.subarray(pos), { maxOutputLength: MAX_OBJECT_INFLATED_BYTES })
@@ -316,58 +353,47 @@ class ConfinedGitObjectStore {
   }
 }
 
-function resolveRefOid(gitDir: string, refPath: string): string | undefined {
+function resolveRefOid(gitDir: string, realRoot: string, refPath: string): string | undefined {
   if (!refPath.startsWith('refs/') || refPath.includes('..') || refPath.includes('\\')) return undefined
   const refFile = resolve(gitDir, refPath)
-  if (isInsideRoot(refFile, gitDir) && existsSync(refFile)) {
-    try {
-      if (lstatSync(refFile).isFile()) {
-        const text = readFileSync(refFile, 'utf8').trim()
-        if (HEX_OID.test(text)) return text.toLowerCase()
-      }
-    } catch {
-      /* fall through to packed-refs */
-    }
+  const rawRef = readConfinedGitFile(gitDir, realRoot, refFile, MAX_TEXT_REF_BYTES)
+  if (rawRef) {
+    const text = rawRef.toString('utf8').trim()
+    if (HEX_OID.test(text)) return text.toLowerCase()
   }
   const packedRefsPath = join(gitDir, 'packed-refs')
-  try {
-    if (existsSync(packedRefsPath) && lstatSync(packedRefsPath).isFile()) {
-      const content = readFileSync(packedRefsPath, 'utf8')
-      for (const line of content.split('\n')) {
-        const trimmed = line.trim()
-        if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('^')) continue
-        const space = trimmed.indexOf(' ')
-        if (space !== 40) continue
-        const oid = trimmed.slice(0, 40)
-        const name = trimmed.slice(41).trim()
-        if (name === refPath && HEX_OID.test(oid)) return oid.toLowerCase()
-      }
+  const rawPacked = readConfinedGitFile(gitDir, realRoot, packedRefsPath, MAX_PACK_IDX_BYTES)
+  if (rawPacked) {
+    const content = rawPacked.toString('utf8')
+    for (const line of content.split('\n')) {
+      const trimmed = line.trim()
+      if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('^')) continue
+      const space = trimmed.indexOf(' ')
+      if (space !== 40) continue
+      const oid = trimmed.slice(0, 40)
+      const name = trimmed.slice(41).trim()
+      if (name === refPath && HEX_OID.test(oid)) return oid.toLowerCase()
     }
-  } catch {
-    /* ignore */
   }
   return undefined
 }
 
-function readHeadBranchAndOid(gitDir: string): { branch: string; headOid?: string } | undefined {
+function readHeadBranchAndOid(gitDir: string, realRoot: string): { branch: string; headOid?: string } | undefined {
   const headPath = join(gitDir, 'HEAD')
-  try {
-    if (!existsSync(headPath) || !lstatSync(headPath).isFile()) return undefined
-    const headRaw = readFileSync(headPath, 'utf8').trim()
-    if (!headRaw) return undefined
-    if (headRaw.startsWith('ref:')) {
-      const refPath = headRaw.slice(4).trim()
-      if (!refPath) return undefined
-      const branch = refPath.startsWith('refs/heads/') ? refPath.slice('refs/heads/'.length) : refPath
-      return { branch, headOid: resolveRefOid(gitDir, refPath) }
-    }
-    if (HEX_OID.test(headRaw)) {
-      return { branch: 'HEAD', headOid: headRaw.toLowerCase() }
-    }
-    return undefined
-  } catch {
-    return undefined
+  const headBuf = readConfinedGitFile(gitDir, realRoot, headPath, MAX_TEXT_REF_BYTES)
+  if (!headBuf) return undefined
+  const headRaw = headBuf.toString('utf8').trim()
+  if (!headRaw) return undefined
+  if (headRaw.startsWith('ref:')) {
+    const refPath = headRaw.slice(4).trim()
+    if (!refPath) return undefined
+    const branch = refPath.startsWith('refs/heads/') ? refPath.slice('refs/heads/'.length) : refPath
+    return { branch, headOid: resolveRefOid(gitDir, realRoot, refPath) }
   }
+  if (HEX_OID.test(headRaw)) {
+    return { branch: 'HEAD', headOid: headRaw.toLowerCase() }
+  }
+  return undefined
 }
 
 function collectHeadBlobs(
@@ -572,20 +598,26 @@ function buildUnifiedFileDiff(relPath: string, oldLines: string[], newLines: str
  *  under `realRoot` without spawning any child process or escaping symlinks. */
 export function readConfinedGitStatus(realRepoDir: string, realRoot: string): FsGitStatus {
   try {
-    if (!isInsideRoot(realRepoDir, realRoot) || !statSync(realRepoDir).isDirectory()) {
+    const confinedRepoDir =
+      realRepoDir === realRoot
+        ? realRoot
+        : realRepoDir.startsWith(realRoot + sep)
+          ? realRepoDir
+          : undefined
+    if (!confinedRepoDir || !statSync(confinedRepoDir).isDirectory()) {
       return { live: false }
     }
-    const gitCandidate = join(realRepoDir, '.git')
+    const gitCandidate = join(confinedRepoDir, '.git')
     if (!existsSync(gitCandidate)) return { live: false }
     const gitLst = lstatSync(gitCandidate)
     if (gitLst.isSymbolicLink() || !gitLst.isDirectory()) return { live: false }
     const realGitDir = realpathSync(gitCandidate)
-    if (!isInsideRoot(realGitDir, realRoot)) return { live: false }
+    if (!realGitDir.startsWith(realRoot + sep)) return { live: false }
 
-    const head = readHeadBranchAndOid(realGitDir)
+    const head = readHeadBranchAndOid(realGitDir, realRoot)
     if (!head) return { live: false }
 
-    const objects = new ConfinedGitObjectStore(realGitDir)
+    const objects = new ConfinedGitObjectStore(realGitDir, realRoot)
     const headBlobs = new Map<string, string>()
     if (head.headOid) {
       const commitObj = objects.readObject(head.headOid)
@@ -597,7 +629,7 @@ export function readConfinedGitStatus(realRepoDir: string, realRoot: string): Fs
     }
 
     const workFiles = new Map<string, string>()
-    collectWorkingFiles(realRepoDir, realRoot, realRepoDir, '', 0, workFiles)
+    collectWorkingFiles(confinedRepoDir, realRoot, confinedRepoDir, '', 0, workFiles)
 
     const allPaths = [...new Set([...headBlobs.keys(), ...workFiles.keys()])].sort((a, b) =>
       a.localeCompare(b),

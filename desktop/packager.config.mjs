@@ -65,6 +65,7 @@ export function ignoreFromPackage(path) {
     normalized === 'desktop/entitlements.pdf-ocr.plist' ||
     [
       'desktop/dev.mjs',
+      'desktop/fuses.mjs',
       'desktop/icons.mjs',
       'desktop/package.mjs',
       'desktop/packager.config.mjs',

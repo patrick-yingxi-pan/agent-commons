@@ -773,21 +773,25 @@ export const fsAndBridgesSlice = {
       }
       const normalizedRel = relPath === '.' ? '' : relPath.replace(/^\/+/, '')
       if (normalizedRel.split(/[\\/]/).some((seg) => seg === '..')) return 'bad_path'
-      const candidate = isAbsolute(relPath)
-        ? resolve(relPath)
-        : normalizedRel
-          ? resolve(realRoot, normalizedRel)
-          : realRoot
-      if (candidate !== realRoot && !candidate.startsWith(realRoot + sep)) return 'bad_path'
+      if (!isAbsolute(relPath) && !normalizedRel) {
+        return { realRoot, realRepoDir: realRoot }
+      }
+      const candidate = isAbsolute(relPath) ? resolve(relPath) : resolve(realRoot, normalizedRel)
+      if (candidate === realRoot) {
+        return { realRoot, realRepoDir: realRoot }
+      }
+      if (!candidate.startsWith(realRoot + sep)) return 'bad_path'
       if (!existsSync(candidate)) return 'missing'
       try {
         const lst = lstatSync(candidate)
         if (lst.isSymbolicLink()) return 'bad_path'
         const realCandidate = realpathSync(candidate)
-        if (realCandidate !== realRoot && !realCandidate.startsWith(realRoot + sep)) return 'bad_path'
+        if (realCandidate === realRoot) return { realRoot, realRepoDir: realRoot }
+        if (!realCandidate.startsWith(realRoot + sep)) return 'bad_path'
         const st = statSync(realCandidate)
         const realRepoDir = st.isDirectory() ? realCandidate : dirname(realCandidate)
-        if (realRepoDir !== realRoot && !realRepoDir.startsWith(realRoot + sep)) return 'bad_path'
+        if (realRepoDir === realRoot) return { realRoot, realRepoDir: realRoot }
+        if (!realRepoDir.startsWith(realRoot + sep)) return 'bad_path'
         return { realRoot, realRepoDir }
       } catch {
         return 'missing'
@@ -796,19 +800,20 @@ export const fsAndBridgesSlice = {
 
     if (sourceId === 'cloud') {
       const rootDir = process.env.CONTEXT_CLOUD_ROOT ?? CLOUD_ROOT
+      let realCloud: string
+      try {
+        if (!existsSync(rootDir)) return { live: false }
+        realCloud = realpathSync(rootDir)
+      } catch {
+        return { live: false }
+      }
       if (isAbsolute(trimmed)) {
-        let realCloud: string
-        try {
-          realCloud = realpathSync(rootDir)
-        } catch {
-          return { live: false }
-        }
         const resolved = resolve(trimmed)
         if (resolved !== realCloud && !resolved.startsWith(realCloud + sep)) return 'bad_path'
       }
-      const rel = isAbsolute(trimmed) ? relative(realpathSync(rootDir), resolve(trimmed)) : trimmed
+      const rel = isAbsolute(trimmed) ? relative(realCloud, resolve(trimmed)) : trimmed
       if (!self(this).fsReadPermitted('cloud', rel || '.', tenantId)) return 'forbidden'
-      const located = resolveWithinRoot(rootDir, rel)
+      const located = resolveWithinRoot(realCloud, rel)
       if (located === 'bad_path') return 'bad_path'
       if (located === 'missing') return { live: false }
       return readConfinedGitStatus(located.realRepoDir, located.realRoot)
@@ -824,21 +829,22 @@ export const fsAndBridgesSlice = {
       }
       const mapped = bridgeFs(bridge)
       if (!mapped) return { live: false }
+      let realBridgeRoot: string
+      try {
+        if (!existsSync(mapped.reader.root)) return { live: false }
+        realBridgeRoot = realpathSync(mapped.reader.root)
+      } catch {
+        return { live: false }
+      }
       const logicalRel = mapped.relativeTarget(trimmed)
       const relPath = logicalRel !== undefined ? logicalRel : trimmed
       if (isAbsolute(relPath)) {
-        let realBridgeRoot: string
-        try {
-          realBridgeRoot = realpathSync(mapped.reader.root)
-        } catch {
-          return { live: false }
-        }
         const resolvedAbs = resolve(relPath)
         if (resolvedAbs !== realBridgeRoot && !resolvedAbs.startsWith(realBridgeRoot + sep)) return 'bad_path'
       }
-      const effectiveRel = isAbsolute(relPath) ? relative(realpathSync(mapped.reader.root), resolve(relPath)) : relPath
+      const effectiveRel = isAbsolute(relPath) ? relative(realBridgeRoot, resolve(relPath)) : relPath
       if (!mapped.supports('fs.read') || !mapped.permitsRead(effectiveRel)) return 'forbidden'
-      const located = resolveWithinRoot(mapped.reader.root, effectiveRel)
+      const located = resolveWithinRoot(realBridgeRoot, effectiveRel)
       if (located === 'bad_path') return 'bad_path'
       if (located === 'missing') return { live: false }
       return readConfinedGitStatus(located.realRepoDir, located.realRoot)

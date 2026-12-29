@@ -12,13 +12,9 @@ export async function fetchRepoGitStatus(
 ): Promise<FsGitStatus> {
   const trimmed = repoPath.trim()
   if (!trimmed) return { live: false }
-  const params = new URLSearchParams({ path: trimmed })
-  if (sourceId && sourceId.trim()) params.set('source', sourceId.trim())
+  const cleanSource = sourceId?.trim() || undefined
   try {
-    return await apiGet<FsGitStatus>(
-      `${paths.fsSources.replace('/sources', '/git-status')}?${params.toString()}`,
-      { signal },
-    )
+    return await apiGet<FsGitStatus>(paths.fsGitStatus(trimmed, cleanSource), { signal })
   } catch {
     return { live: false }
   }

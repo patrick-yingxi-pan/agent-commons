@@ -127,6 +127,7 @@ export async function releaseMacDirectDownload({ env = process.env } = {}) {
     await verifyApp(extractedApp)
     await smokePackagedDesktop({
       executable: extractedExecutable,
+      inspectorDisabled: true,
     })
 
     const digest = await sha256(stagedArchive)

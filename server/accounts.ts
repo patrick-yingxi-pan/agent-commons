@@ -159,6 +159,9 @@ export class AccountRegistry {
    * response-loss recovery restart-safe; cancelled tombstones make Dismiss a
    * real safety action rather than permission to orphan a live credential. */
   apiTokenMintReceipts = new Map<string, StoredApiTokenMintReceipt[]>()
+  /** Tombstones for deleted keyed organization foundings (`tenant-org-new-*`) so
+   *  a late retry of `POST /orgs` with the same Idempotency-Key never resurrects it. */
+  retiredOrgCreationIds = new Set<string>()
   private userSeq = 0
   private tenantSeq = 0
   private inviteSeq = 0
@@ -198,6 +201,7 @@ export class AccountRegistry {
     this.memberships = []
     this.orgInvites = []
     this.apiTokens.clear()
+    this.retiredOrgCreationIds.clear()
     this.apiTokenMintReceipts.clear()
     this.userSeq = 0
     this.tenantSeq = 0
@@ -430,9 +434,8 @@ export class AccountRegistry {
     let id = options.logicalId
     if (id) {
       // Existing keyed truth is handled by the route before this first-write
-      // path. Never overwrite an unrelated tenant on even a theoretical digest
-      // collision or an inconsistent restored snapshot.
-      if (this.tenants.has(id)) return null
+      // path. Never overwrite an unrelated tenant or resurrect a deleted org.
+      if (this.tenants.has(id) || this.retiredOrgCreationIds.has(id)) return null
     } else {
       this.tenantSeq += 1
       id = `tenant-org-${this.tenantSeq}`
@@ -450,6 +453,7 @@ export class AccountRegistry {
     founderUserId: string,
     tenantId: string,
   ): AccountTenant | 'invalid' | undefined {
+    if (this.retiredOrgCreationIds.has(tenantId)) return 'invalid'
     const tenant = this.tenants.get(tenantId)
     if (!tenant) return undefined
     const seat = this.membership(founderUserId, tenantId)
@@ -561,6 +565,9 @@ export class AccountRegistry {
     const t = this.tenants.get(orgId)
     if (!t || t.kind !== 'org' || this.isNamespace(orgId)) return false
     this.tenants.delete(orgId)
+    if (/^tenant-org-new-[a-f0-9]{24}$/.test(orgId)) {
+      this.retiredOrgCreationIds.add(orgId)
+    }
     this.memberships = this.memberships.filter((m) => m.tenantId !== orgId)
     this.orgInvites = this.orgInvites.filter((i) => i.orgId !== orgId)
     return true

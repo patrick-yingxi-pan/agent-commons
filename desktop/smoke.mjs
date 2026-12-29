@@ -161,12 +161,12 @@ async function assertPrivateUserDataFixture(userDataPath, phase) {
   }
 }
 
-export async function smokePackagedDesktop({ executable = packagedExecutable() } = {}) {
+export async function smokePackagedDesktop({ executable = packagedExecutable(), inspectorDisabled = false } = {}) {
   if (!existsSync(executable)) throw new Error(`Packaged desktop executable is missing: ${executable}`)
   await smokePackagedBundledGit({ executable })
   await smokePackagedImageOcr({ executable })
   await smokePackagedPdfOcr({ executable })
-  await smokePackagedProfileAdmission({ executable })
+  if (!inspectorDisabled) await smokePackagedProfileAdmission({ executable })
   const userDataPath = await mkdtemp(join(tmpdir(), 'agent-commons-desktop-smoke-'))
   const modelOrigin = loopbackOrigin(await findAvailableLoopbackPort())
   const modelServer = startModelServer(Number(new URL(modelOrigin).port), '127.0.0.1')
@@ -567,10 +567,12 @@ export async function smokePackagedDesktop({ executable = packagedExecutable() }
   await smokePackagedDispatch({ executable, launch: launchPackagedDesktop, close: closePackagedDesktop })
   await smokePackagedDiscussionContext({ executable, launch: launchPackagedDesktop, close: closePackagedDesktop })
   await smokePackagedArtifactHistory({ executable, launch: launchPackagedDesktop, close: closePackagedDesktop })
-  await smokePackagedAttachments({ executable })
-  await smokePackagedMcpCredentials({ executable })
-  await smokePackagedMcpSchema({ executable })
-  await smokePackagedRestore({ executable })
+  if (!inspectorDisabled) {
+    await smokePackagedAttachments({ executable })
+    await smokePackagedMcpCredentials({ executable })
+    await smokePackagedMcpSchema({ executable })
+    await smokePackagedRestore({ executable })
+  }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) await smokePackagedDesktop()

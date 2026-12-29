@@ -1,10 +1,13 @@
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { constants } from 'node:fs'
+import { constants, existsSync } from 'node:fs'
 import { access, chmod, cp, lstat, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { createReadStream } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
+import { FuseV1Options, flipFuses } from '@electron/fuses'
+import { desktopFuseConfig } from './fuses.mjs'
 
 const require = createRequire(import.meta.url)
 const { createPackageFromStreams, extractAll, extractFile, getRawHeader, uncache } = require('@electron/asar')
@@ -146,6 +149,30 @@ export async function createMcpFixturePackage(executable, patches) {
     await createPackageFromStreams(copiedAsar, streams)
     uncache(copiedAsar)
     await rm(extracted, { recursive: true, force: false })
+
+    // Disposable loopback fixtures deliberately rewrite `app.asar`; disable ASAR
+    // integrity validation on the temporary copy while leaving the shipped artifact intact.
+    const copiedFramework = join(copiedApp, 'Contents', 'Frameworks', 'Electron Framework.framework')
+    if (existsSync(copiedFramework)) {
+      await flipFuses(copiedApp, {
+        ...desktopFuseConfig({ release: false }),
+        [FuseV1Options.EnableEmbeddedAsarIntegrityValidation]: false,
+      })
+      if (process.platform === 'darwin') {
+        const signed = spawnSync('/usr/bin/codesign', [
+          '--sign',
+          '-',
+          '--force',
+          '--deep',
+          '--preserve-metadata=entitlements,requirements,flags,runtime',
+          copiedFramework,
+        ])
+        if (signed.error || signed.status !== 0) {
+          const detail = signed.error?.message ?? signed.stderr?.toString()?.trim() ?? signed.status
+          throw new Error(`Failed to refresh ad-hoc signature on fixture Electron Framework: ${detail}`)
+        }
+      }
+    }
 
     for (const [path, contents] of changes) {
       if (extractFile(copiedAsar, path).toString('utf8') !== contents) throw new Error('Fixture ASAR did not receive exactly the expected changes')

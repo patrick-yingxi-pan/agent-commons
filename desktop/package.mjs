@@ -5,6 +5,11 @@ import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { packager } from '@electron/packager'
+import {
+  applyDesktopFusesAfterCopyExtraResources,
+  packagedElectronTarget,
+  verifyPackagedDesktopFuses,
+} from './fuses.mjs'
 import { generateDesktopIcons, verifyPackagedDesktopIcon } from './icons.mjs'
 import packagerConfig from './packager.config.mjs'
 import { buildDesktopProfileHelper } from './profileHelperBuild.mjs'
@@ -79,11 +84,19 @@ export async function packageDesktop({
     afterCopyExtraResources: [
       ...[].concat(releaseOptions?.afterCopyExtraResources ?? []),
       relocatePdfOcrBrokerAfterCopyExtraResources,
+      (hookArgs) => applyDesktopFusesAfterCopyExtraResources({
+        ...hookArgs,
+        release: Boolean(releaseOptions),
+      }),
     ],
   })
   if (!artifacts.length || artifacts.some((artifact) => !existsSync(artifact))) {
     throw new Error('Electron Packager completed without a concrete application artifact.')
   }
+  await Promise.all(artifacts.map((artifactPath) => verifyPackagedDesktopFuses({
+    targetPath: packagedElectronTarget({ buildPath: artifactPath, platform: targetPlatform }),
+    release: Boolean(releaseOptions),
+  })))
   await Promise.all(artifacts.map((artifactPath) => verifyPackagedDesktopIcon({
     artifactPath,
     targetPlatform,

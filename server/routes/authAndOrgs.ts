@@ -359,6 +359,18 @@ export function registerAuthAndOrgsRoutes(deps: RouterDeps): void {
   r.post('/me/invites/:id/accept', inviteVerdict('accept'))
   r.post('/me/invites/:id/decline', inviteVerdict('decline'))
 
+  const emitOrgAccessChangedForUsers = (userIds: Iterable<string | undefined>) => {
+    const homes = new Set<string>()
+    for (const uid of userIds) {
+      if (!uid) continue
+      const home = accounts.homeOf(uid)?.tenant.id
+      if (home) homes.add(home)
+    }
+    for (const tenantId of homes) {
+      store.emit({ type: 'social-access.changed', tenantId })
+    }
+  }
+
   r.patch('/orgs/:id', idempotent(async ({ req, res, params, body }) => {
     const wall = orgWall(req.headers, params.id)
     if (wall.deny || wall.role === undefined) return sendError(res, 'not_found', `No organization '${params.id}'`)
@@ -367,13 +379,14 @@ export function registerAuthAndOrgsRoutes(deps: RouterDeps): void {
     }
     const { name } = (await body<UpdateOrgRequest>()) ?? {}
     const trimmed = typeof name === 'string' ? name.trim() : ''
-    if (!trimmed || trimmed.length > 80 || /[\x00-\x1f\x7f]/.test(trimmed)) {
-      return sendError(res, 'bad_request', 'An organization name (1–80 printable characters) is required.')
+    if (!trimmed || trimmed.length > 120 || /[\x00-\x1f\x7f]/.test(trimmed)) {
+      return sendError(res, 'bad_request', 'An organization name (1–120 printable characters) is required.')
     }
     const updated = accounts.renameOrg(params.id, trimmed)
     if (!updated) return sendError(res, 'not_found', `No organization '${params.id}'`)
     refreshStoredNames()
     store.accountsMutated()
+    emitOrgAccessChangedForUsers(accounts.membersOf(params.id).map((m) => m.userId))
     sendJson(res, { id: updated.id, name: updated.name, kind: updated.kind })
   }), capabilityAlias('POST /orgs', 'organization lifecycle rename shares the organization-founding governance capability'))
 
@@ -383,8 +396,13 @@ export function registerAuthAndOrgsRoutes(deps: RouterDeps): void {
     if (wall.role !== 'owner') {
       return sendError(res, 'forbidden', 'Only an organization owner may delete the organization.')
     }
+    const pendingInvites = accounts.orgInvites.filter((i) => i.orgId === params.id && i.status === 'invited')
+    const memberUserIds = accounts.membersOf(params.id).map((m) => m.userId)
     if (!accounts.deleteOrg(params.id)) return sendError(res, 'not_found', `No organization '${params.id}'`)
+    store.cleanupDeletedOrg(params.id)
     store.accountsMutated()
+    for (const inv of pendingInvites) emitOrgInviteChange(inv, 'revoked')
+    emitOrgAccessChangedForUsers(memberUserIds)
     sendJson(res, { ok: true })
   }), capabilityAlias('POST /orgs', 'organization deletion shares the organization-founding governance capability'))
 
@@ -406,7 +424,10 @@ export function registerAuthAndOrgsRoutes(deps: RouterDeps): void {
     const out = accounts.updateOrgMemberRole(params.id, params.uid, role)
     if (!out) return sendError(res, 'not_found', `No member '${params.uid}' in organization '${params.id}'`)
     if (out.kind === 'owner') return sendError(res, 'conflict', 'Cannot change an organization owner’s role.')
-    if (out.changed) store.accountsMutated()
+    if (out.changed) {
+      store.accountsMutated()
+      emitOrgAccessChangedForUsers([params.uid, ...accounts.membersOf(params.id).map((m) => m.userId)])
+    }
     sendJson(res, out.member)
   }), capabilityAlias('GET /orgs/:id/members', 'organization seat role administration shares the organization-roster capability'))
 
@@ -423,6 +444,7 @@ export function registerAuthAndOrgsRoutes(deps: RouterDeps): void {
       return sendError(res, 'conflict', 'The sole organization owner cannot leave the organization.')
     }
     store.accountsMutated()
+    emitOrgAccessChangedForUsers([params.uid, ...accounts.membersOf(params.id).map((m) => m.userId)])
     sendJson(res, { ok: true })
   }), capabilityAlias('GET /orgs/:id/members', 'organization member departure and removal share the organization-roster capability'))
 

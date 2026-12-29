@@ -1,4 +1,5 @@
 import { ImageAssetRegistry, rehydrateImageAssets } from '../imageAssets.ts'
+import { isProviderCreationId } from '../providerCreationIdentity.ts'
 import { providerModelChoices } from '../../contract/providers.ts'
 import { effortLevelsFor } from '../../contract/modelEffort.ts'
 import { isReplyOutputTokens, resolveReplyOutputTokens } from '../../contract/providerReplyLimits.ts'
@@ -680,7 +681,7 @@ export const cognitionSlice = {
       }
       MODEL_PROVIDERS.delete(id)
       PROVIDER_CONFIGS.delete(id)
-      retiredProviderCreationIds.add(id)
+      if (isProviderCreationId(id)) retiredProviderCreationIds.add(id)
       dropRegistryDefault('providerId', id)
       emitProviderChanged(removed)
       persist()

@@ -9,3 +9,5 @@ export function providerCreationId(tenantId: string, idempotencyKey: string): st
     .slice(0, 24)
   return `provider-new-${digest}`
 }
+
+export const isProviderCreationId = (id: string): boolean => /^provider-new-[a-f0-9]{24}$/.test(id)

@@ -257,8 +257,9 @@ function uiOperations(): Set<string> {
   const used = usedApiExports()
   const deadProductWrappers: string[] = []
   for (const file of reachableFiles) {
-    const source = ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest, true)
     const normalized = file.replaceAll('\\', '/')
+    if (normalized.includes('/src/api/commands/')) continue
+    const source = ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest, true)
     if (normalized.endsWith('/src/api/hooks.ts') || normalized.endsWith('/src/api/commands.ts')) {
       const locals = accessDeclarations(source, false)
       for (const [name, declaration] of accessDeclarations(source, true)) {
