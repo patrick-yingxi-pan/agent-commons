@@ -33,7 +33,7 @@ test('hosted initialize: protocol version, tools capability, and instructions th
     assert.equal(r.status, 200)
     const result = r.json.result
     assert.equal(result.protocolVersion, MCP_PROTOCOL_VERSION)
-    assert.equal(result.serverInfo.name, 'universal-workspace')
+    assert.equal(result.serverInfo.name, 'agent-commons')
     assert.ok(result.capabilities.tools, 'tools are the advertised capability')
     assert.match(result.instructions, /post_auth_login/, 'the instructions teach signing in through the same front door')
     assert.match(result.instructions, /Bearer/, '…and presenting the credential as a bearer header')
@@ -129,6 +129,14 @@ test('tools/call: mutation retry identities are bounded and invalid values fail 
     arguments: { id: 'missing', revision: '0', body: { expectedRevision: 0 } },
   })
   assert.equal(missingRestoreKey.json.error.code, -32602, 'owner history restore advertises and enforces its durable receipt key')
+  const agentRequestTool = listed.json.result.tools.find((tool: any) => tool.name === 'post_agent_requests')
+  assert.ok(agentRequestTool.inputSchema.required.includes('idempotencyKey'), 'Agent request creation advertises its mandatory logical identity')
+  assert.equal(agentRequestTool.annotations.idempotentHint, true)
+  const missingAgentRequestKey = await rpc('tools/call', {
+    name: 'post_agent_requests',
+    arguments: { body: { fromAgentId: 'a1', toAgentId: 'a2', task: 'missing key' } },
+  })
+  assert.equal(missingAgentRequestKey.json.error.code, -32602, 'Agent request creation enforces its mandatory key at the MCP protocol door')
   const invalidType = await rpc('tools/call', {
     name: 'patch_artifacts_by_id_content',
     arguments: { id: 'missing', body: {}, idempotencyKey: 7 },
@@ -545,6 +553,10 @@ test('DELETE /mcp, resources/unsubscribe, and session ownership fail closed unde
     assert.equal(sub.json.error?.code, -32600, 'missing Mcp-Session-Id refused')
     const subOk = await rpc('resources/subscribe', { uri: 'workspace://sessions' }, { ...ada, 'mcp-session-id': sid })
     assert.deepEqual(subOk.json.result, {})
+    const subStream = await rpc('resources/subscribe', { uri: 'workspace://events' }, { ...ada, 'mcp-session-id': sid })
+    assert.equal(subStream.json.error?.code, -32602, 'stream paths cannot be subscribed as resources')
+    const subUnknown = await rpc('resources/subscribe', { uri: 'workspace://no-such-resource' }, { ...ada, 'mcp-session-id': sid })
+    assert.equal(subUnknown.json.error?.code, -32602, 'unknown resource URI patterns are rejected with -32602')
 
     // Anonymous callers are refused on DELETE /mcp and resources/unsubscribe
     const anonDel = await callRaw('DELETE', '/mcp', undefined, { 'mcp-session-id': sid })

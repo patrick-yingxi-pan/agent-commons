@@ -51,14 +51,18 @@ test('the route-owned form and intrinsic classifications preserve the recursion 
   assert.deepEqual(intrinsic, [
     'GET /agent-requests/:id/reply-review',
     'GET /agent-requests/:id/review',
+    'GET /commissions/:id/mcp-permission',
     'GET /image-assets/:id/original',
+    'GET /schedules/:id/mcp-permission',
     'GET /sessions/:id/tool-activities/:activityId/input',
     'GET /sessions/:id/tool-activities/:activityId/input/receipts/:responseId',
     'POST /agent-requests/:id/decision',
     'POST /artifacts',
+    'POST /commissions/:id/mcp-permission',
     'POST /image-assets',
     'POST /projects',
     'POST /relations/ops',
+    'POST /schedules/:id/mcp-permission',
     'POST /sessions/:id/messages',
     'POST /sessions/:id/messages/:messageId/relations',
     'POST /sessions/:id/tool-activities/:activityId',
@@ -81,6 +85,9 @@ test('the route-owned form and intrinsic classifications preserve the recursion 
   assert.ok(!byName.has('api__post_agent_requests_by_id_decision'), 'the model cannot Run or Share its own private request')
   assert.ok(!byName.has('api__post_artifacts'), 'the in-app model cannot self-authorize direct Artifact creation')
   assert.ok(!byName.has('api__get_image_assets_by_id_original'), 'the in-app model cannot widen normalized input to original source bytes')
+  for (const name of byName.keys()) {
+    assert.ok(!name.endsWith('_mcp_permission'), 'the in-app model cannot inspect or propose widening owner MCP permissions')
+  }
   for (const name of byName.keys()) assert.ok(!/tool_activities.*_input(?:_|$)/.test(name),
     'the in-app model cannot read or answer human follow-up forms')
   assert.ok(byName.has('api__get_admin_users'), 'maintainer reads are present and rely on the same route wall')

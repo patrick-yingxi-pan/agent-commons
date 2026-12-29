@@ -321,6 +321,7 @@ test('pending Agent changes hold Send and Retry only in their own conversation',
     await page.keyboard.press('Escape')
     await expect(retry).toHaveCount(0)
     await expect(composer).toBeDisabled()
+    await expect(page.locator('[data-session-metadata-mutation="pending"]')).toBeVisible()
     // Same SPA navigation retains the exact queue; full reload would discard
     // the client hold and make the scope assertion vacuous.
     await page.getByRole('button', { name: 'Expand Sessions', exact: true }).click()

@@ -9,10 +9,10 @@
  *  runner locks the step machine and the password rules directly —
  *  src/lib/auth-flow.test.ts. */
 
+import { isValidEmailShape } from '../../contract/identity.ts'
 import { SOLID_BUTTON_CLASS } from './button.ts'
 
-/** Mirrors the server's `EMAIL_SHAPE` (server/routes — signup validation). */
-export const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+export { isValidEmailShape }
 
 /** Mirrors the server's password bounds (8–128; bounded above because scrypt
  *  cost scales with input length — see server/routes signup). */
@@ -60,7 +60,7 @@ export const EMPTY_SIGNUP: SignUpDraft = { name: '', email: '', password: '' }
 export function stepValid(step: SignUpStep, draft: SignUpDraft): boolean {
   switch (step) {
     case 'details':
-      return draft.name.trim().length > 0 && EMAIL_SHAPE.test(draft.email.trim())
+      return draft.name.trim().length > 0 && isValidEmailShape(draft.email)
     case 'password':
       return passwordOk(draft.password)
   }

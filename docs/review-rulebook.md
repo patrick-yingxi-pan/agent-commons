@@ -275,7 +275,7 @@ UI chrome uses the token palette (`ink`/`panel`/`surface`/`line`/`accent`/
 `ok`/`warn`/`danger` + `on-solid`); raw hex/rgb is legitimate only in
 data-visualization and image-fallback contexts (today: `UsageControl`,
 `CodePanel`'s terminal block, `AddContextButton`'s traffic lights,
-`HostsControl`). Both themes come from the same tokens — dark is the
+`RuntimeStatusControl` / `BridgesSection`). Both themes come from the same tokens — dark is the
 `[data-theme="dark"]` variable block in `src/index.css`; no `dark:` variants,
 no raw chromatic palette classes (INV-1).
 **Detection:** `rg '#[0-9a-fA-F]{3,8}' src/` — any file OUTSIDE the known

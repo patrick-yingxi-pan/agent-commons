@@ -4,8 +4,11 @@
 > (sent messages, created sessions, attached context + its panels, schedules,
 > recents, relation edits, the Agent Commons registries) is the *server's*, and it
 > must survive a restart — committed through the configured local backend on each
-> mutation and rehydrated on boot. Transient state (reservations, the live runner
-> registry) is deliberately *not* persisted. JSON and embedded SQLite implement one
+> mutation and rehydrated on boot. Layer-1 `Bridges` (metadata, SHA-256 secret hashes,
+> offerings, and explicit Layer-2 provisions) are durably persisted in JSON and embedded
+> SQLite via `server/bridgePersistence.ts`; only transient runtime state (reservations,
+> live daemon poll sockets and in-flight command queues, and `server/bridgeJournal.ts`)
+> is deliberately *not* persisted. JSON and embedded SQLite implement one
 > versioned state contract; canonical portable exports cross that backend boundary and
 > restore only after validation + migration. A write acknowledgement means the selected
 > backend committed; commit failure makes the process unready and product-walled until

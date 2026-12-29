@@ -11,11 +11,11 @@ import { join } from 'node:path'
 import { ROOT, read, stripComments } from '../../tests/helpers/source.ts'
 import {
   AUTH_INPUT_CLASS,
-  EMAIL_SHAPE,
   EMPTY_SIGNUP,
   PASSWORD_MAX,
   PASSWORD_MIN,
   SIGNUP_STEPS,
+  isValidEmailShape,
   passwordChecks,
   passwordOk,
   stepAfter,
@@ -53,11 +53,17 @@ test('the password checklist mirrors the server bound (8–128) and ticks live',
   assert.equal(passwordOk('a'.repeat(129)), false)
 })
 
-test('the email shape mirrors the server rule', () => {
+test('the email shape shares one authoritative linear rule between client and server', () => {
+  const clientLib = stripComments(read(join(ROOT, 'src', 'lib', 'authFlow.ts')))
   const serverRoutes = stripComments(read(join(ROOT, 'server', 'routes', 'index.ts')))
-  const m = serverRoutes.match(/EMAIL_SHAPE = (\/[^\n]+\/)/)
-  assert.ok(m, 'the server still declares its EMAIL_SHAPE')
-  assert.equal(String(EMAIL_SHAPE), m![1], 'client and server agree on the shape (hint-level, server remains the gate)')
+  assert.match(clientLib, /import\s*\{[^}]*\bisValidEmailShape\b[^}]*\}\s*from\s*'\.\.\/\.\.\/contract\/identity\.ts'/)
+  assert.match(serverRoutes, /import\s*\{[^}]*\bisValidEmailShape\b[^}]*\}\s*from\s*'\.\.\/\.\.\/contract\/index\.ts'/)
+  assert.match(serverRoutes, /!isValidEmailShape\(email\)/, 'the server enforces the shared contract email shape')
+  assert.equal(isValidEmailShape('ada@acme.example'), true)
+  assert.equal(isValidEmailShape('  grace@hopper.org  '), true)
+  for (const invalid of ['', 'not-an-email', '@acme.example', 'ada@', 'ada@.example', 'ada@acme.', 'ada@b@c.co', 'ada lovelace@acme.example', `${'a'.repeat(245)}@acme.example`]) {
+    assert.equal(isValidEmailShape(invalid), false, `rejects invalid email '${invalid}'`)
+  }
 })
 
 test('form follows function: the auth surface wears the shared primitives; nobody re-hardcodes them', () => {

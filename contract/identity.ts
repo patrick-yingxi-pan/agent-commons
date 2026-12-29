@@ -90,3 +90,21 @@ export interface AuthAccount {
   /** True for the account the current session credential resolves to. */
   current: boolean
 }
+
+/** Linear O(n) email shape predicate shared by the UI hint (`src/lib/authFlow.ts`)
+ *  and the server admission gates (`POST /auth/signup`, `POST /orgs/:id/invites`).
+ *  Avoids polynomial regular-expression backtracking while enforcing non-whitespace
+ *  `local@domain.tld` structure within RFC 5321's 254-octet ceiling. */
+export function isValidEmailShape(value: unknown): value is string {
+  if (typeof value !== 'string') return false
+  const trimmed = value.trim()
+  if (trimmed.length < 3 || trimmed.length > 254) return false
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i)
+    if (code <= 0x20 || code === 0x7f) return false
+  }
+  const at = trimmed.indexOf('@')
+  if (at <= 0 || at !== trimmed.lastIndexOf('@')) return false
+  const dot = trimmed.indexOf('.', at + 2)
+  return dot > at + 1 && dot < trimmed.length - 1 && !trimmed.endsWith('.')
+}

@@ -32,6 +32,7 @@ const LEGACY = [
   /New to Claude/i,
   /proposal to Anthropic/i,
   /share this with Anthropic/i,
+  /\buniversal-workspace\b/i,
 ]
 
 test('Source-available copyleft license text, metadata, and contribution policy stay aligned', () => {
@@ -171,4 +172,6 @@ test('package, browser, and sign-in surfaces name the collaboration platform', (
   const auth = readFileSync(join(ROOT, 'src', 'components', 'auth', 'AuthScreen.tsx'), 'utf8')
   assert.match(auth, /Sign in to Agent Commons/)
   assert.match(auth, /New to Agent Commons/)
+  const mcp = readFileSync(join(ROOT, 'server', 'mcp.ts'), 'utf8')
+  assert.match(mcp, /serverInfo:\s*\{\s*name:\s*'agent-commons'/)
 })

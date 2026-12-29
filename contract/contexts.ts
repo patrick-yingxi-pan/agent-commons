@@ -135,3 +135,14 @@ export interface SessionContext {
    *  Lets effect mediation resolve the right host. Absent for non-fs contexts. */
   source?: FsSource
 }
+
+declare module './api.ts' {
+  interface UpdateSessionContextStateRequest {
+    /** Optional optimistic CAS precondition matching `SessionContextState.workspaceRevision`. */
+    expectedWorkspaceRevision?: number
+  }
+  interface SessionContextState {
+    /** Monotonic server-owned revision of the session's context bindings and workspace state. */
+    workspaceRevision?: number
+  }
+}

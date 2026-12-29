@@ -137,6 +137,13 @@ function hashPassword(password: string, saltHex: string): string {
   return scryptSync(password, Buffer.from(saltHex, 'hex'), SCRYPT_LEN).toString('hex')
 }
 
+/** Credential-less `user-local` (`'You'`, `tenant-personal`) exists only for the
+ *  ungated local desktop/mock sidecar (`via: 'default'`). Hosted web deployments
+ *  (`BACKEND=remote`) and auth-gated boots must never expose it in Maintain · Accounts. */
+function hideLocalPlaceholder(): boolean {
+  return process.env.BACKEND === 'remote' || process.env.AUTH_GATE === 'require'
+}
+
 export class AccountRegistry {
   readonly users = new Map<string, AccountUser>()
   readonly tenants = new Map<string, AccountTenant>()
@@ -157,7 +164,7 @@ export class AccountRegistry {
   private inviteSeq = 0
 
   constructor() {
-    this.seed()
+    this.seed(true, process.env.BACKEND !== 'remote')
   }
 
   /** The seeds — the desktop's local user when selected, optionally the SIX demo accounts
@@ -821,26 +828,32 @@ export class AccountRegistry {
   // posture holds: no passwordHash/passwordSalt ever crosses into a row.
 
   adminListUsers(): AdminUserRow[] {
-    return [...this.users.values()].map((u) => {
-      const home = this.homeOf(u.id)
-      return {
-        user: { id: u.id, name: u.name, ...(u.email ? { email: u.email } : {}) },
-        seeded: !!u.seeded,
-        ...(u.deactivated ? { deactivated: true } : {}),
-        ...(home ? { homeTenant: home.tenant } : {}),
-        orgSeats: this.orgsOf(u.id),
-        tokenCount: (this.apiTokens.get(u.id) ?? []).length,
-      }
-    })
+    const hideLocal = hideLocalPlaceholder()
+    return [...this.users.values()]
+      .filter((u) => !(hideLocal && u.id === 'user-local'))
+      .map((u) => {
+        const home = this.homeOf(u.id)
+        return {
+          user: { id: u.id, name: u.name, ...(u.email ? { email: u.email } : {}) },
+          seeded: !!u.seeded,
+          ...(u.deactivated ? { deactivated: true } : {}),
+          ...(home ? { homeTenant: home.tenant } : {}),
+          orgSeats: this.orgsOf(u.id),
+          tokenCount: (this.apiTokens.get(u.id) ?? []).length,
+        }
+      })
   }
 
   adminListTenants(): AdminTenantRow[] {
-    return [...this.tenants.values()].map((t) => ({
-      tenant: { id: t.id, name: t.name, kind: t.kind },
-      members: this.memberships.filter((m) => m.tenantId === t.id).length,
-      seeded: !!t.seeded,
-      namespace: this.isNamespace(t.id),
-    }))
+    const hideLocal = hideLocalPlaceholder()
+    return [...this.tenants.values()]
+      .filter((t) => !(hideLocal && t.id === 'tenant-personal'))
+      .map((t) => ({
+        tenant: { id: t.id, name: t.name, kind: t.kind },
+        members: this.memberships.filter((m) => m.tenantId === t.id).length,
+        seeded: !!t.seeded,
+        namespace: this.isNamespace(t.id),
+      }))
   }
 
   adminListInvites(): AdminInviteRow[] {
@@ -912,12 +925,21 @@ export class AccountRegistry {
     if (!s.users && !s.tenants && !s.memberships) return
     const snapshotUsers = new Map(s.users ?? [])
     const snapshotTenants = new Map(s.tenants ?? [])
-    const snapshotMemberships = s.memberships ?? []
+    const includeLocal = options.localSeed ?? process.env.BACKEND !== 'remote'
+    const snapshotMemberships = (s.memberships ?? []).filter(
+      (m) => includeLocal || (m.userId !== 'user-local' && m.tenantId !== 'tenant-personal'),
+    )
     // One account baseline: none (clean hosted), local-only (clean desktop), or
     // the complete demo directory. Snapshot rows merge after this code-owned floor.
-    this.seed(options.demoSeeds ?? true, options.localSeed ?? true)
-    for (const [id, u] of snapshotUsers) if (!this.users.get(id)?.seeded) this.users.set(id, u)
-    for (const [id, t] of snapshotTenants) if (!this.tenants.get(id)?.seeded) this.tenants.set(id, t)
+    this.seed(options.demoSeeds ?? true, includeLocal)
+    for (const [id, u] of snapshotUsers) {
+      if (!includeLocal && id === 'user-local') continue
+      if (!this.users.get(id)?.seeded) this.users.set(id, u)
+    }
+    for (const [id, t] of snapshotTenants) {
+      if (!includeLocal && id === 'tenant-personal') continue
+      if (!this.tenants.get(id)?.seeded) this.tenants.set(id, t)
+    }
     // Memberships restore under the FWD-6 shape: exactly one HOME per user (the
     // flagged row, or — legacy snapshots predate the flag — the user's first
     // row), then org seats, which may NEVER land in a tenant that is somebody's
