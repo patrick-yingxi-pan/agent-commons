@@ -1,5 +1,7 @@
-import { useState } from 'react'
-import { FileCode2, GitCompare, SquareTerminal } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { FileCode2, GitCompare, RefreshCw, SquareTerminal } from 'lucide-react'
+import type { FsGitStatus } from '../../../contract/fs'
+import { fetchRepoGitStatus } from '../../api/repoGitStatus'
 import type { DiffLine, FileNode } from '../../types'
 
 type Tab = 'files' | 'diff' | 'terminal'
@@ -9,13 +11,47 @@ export function CodePanel({
   diff,
   terminal,
   branch,
+  repoPath,
+  sourceId,
 }: {
   files: FileNode[]
   diff: DiffLine[]
   terminal: string[]
   branch: string
+  repoPath?: string
+  sourceId?: string
 }) {
   const [tab, setTab] = useState<Tab>('diff')
+  const [liveStatus, setLiveStatus] = useState<FsGitStatus | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshNonce, setRefreshNonce] = useState(0)
+
+  const trimmedRepoPath = repoPath?.trim() ?? ''
+
+  useEffect(() => {
+    if (!trimmedRepoPath) {
+      setLiveStatus(null)
+      setRefreshing(false)
+      return
+    }
+    const controller = new AbortController()
+    setRefreshing(true)
+    void fetchRepoGitStatus(trimmedRepoPath, sourceId, controller.signal).then((next) => {
+      if (controller.signal.aborted) return
+      setLiveStatus(next)
+      setRefreshing(false)
+    })
+    return () => controller.abort()
+  }, [trimmedRepoPath, sourceId, refreshNonce])
+
+  const handleRefresh = useCallback(() => {
+    setRefreshNonce((n) => n + 1)
+  }, [])
+
+  const isLive = liveStatus?.live === true
+  const effectiveBranch = isLive ? liveStatus.branch : branch
+  const effectiveFiles = isLive ? liveStatus.files : files
+  const effectiveDiff = isLive ? liveStatus.diff : diff
 
   return (
     <div className="flex h-full flex-col">
@@ -33,14 +69,37 @@ export function CodePanel({
         >
           Terminal
         </TabButton>
-        <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-cap-repo-tint px-2 py-0.5 text-[11px] font-medium text-cap-repo">
-          {branch}
-        </span>
+        <div className="ml-auto flex items-center gap-1.5">
+          {isLive && (
+            <span
+              className="inline-flex items-center gap-1 rounded-full bg-added-bg px-2 py-0.5 text-[10px] font-medium text-added"
+              title="Live Git working tree status"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-added" aria-hidden="true" />
+              Live
+            </span>
+          )}
+          {trimmedRepoPath && (
+            <button
+              type="button"
+              onClick={handleRefresh}
+              disabled={refreshing}
+              aria-label="Refresh repository Git status"
+              title="Refresh Git status"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-soft transition hover:bg-surface/60 hover:text-ink disabled:opacity-50"
+            >
+              <RefreshCw size={12} className={refreshing ? 'animate-spin' : ''} />
+            </button>
+          )}
+          <span className="inline-flex items-center gap-1 rounded-full bg-cap-repo-tint px-2 py-0.5 text-[11px] font-medium text-cap-repo">
+            {effectiveBranch}
+          </span>
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto">
-        {tab === 'files' && <FilesView files={files} />}
-        {tab === 'diff' && <DiffView diff={diff} />}
+        {tab === 'files' && <FilesView files={effectiveFiles} />}
+        {tab === 'diff' && <DiffView diff={effectiveDiff} />}
         {tab === 'terminal' && <TerminalView lines={terminal} />}
       </div>
     </div>
@@ -91,7 +150,7 @@ function FilesView({ files }: { files: FileNode[] }) {
               {meta.label}
             </span>
             <span className="truncate font-mono text-[12px] text-ink">
-              <span className="text-ink-faint">{parts.join('/')}/</span>
+              <span className="text-ink-faint">{parts.length > 0 ? `${parts.join('/')}/` : ''}</span>
               {name}
             </span>
           </div>

@@ -10,6 +10,9 @@ export interface CreateArtifactRequest {
   body: string | StructuredArtifactBody
   /** Absent or null means Unfiled; a string must name an owned Project. */
   projectId?: string | null
+  /** Explicit namespace choice (for example an organization where the caller
+   *  holds `owner` or `admin` write authority); absence means the caller's namespace. */
+  ownerTenantId?: string
 }
 
 /** Exact created row plus the revisioned graph projection that owns filing. */

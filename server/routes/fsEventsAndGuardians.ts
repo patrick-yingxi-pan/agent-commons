@@ -6,6 +6,7 @@ import { eventAudience } from '../eventAudience.ts'
 import { eventlog } from '../eventlog.ts'
 import { GuardianError } from '../guardian.ts'
 import { headerValue, sendBytes, sendError, sendJson } from '../http/respond.ts'
+import { capabilityAlias } from '../http/router.ts'
 import { openSse } from '../http/sse.ts'
 import { store } from '../store/index.ts'
 import { gate, type RouterDeps } from './context.ts'
@@ -110,6 +111,16 @@ export function registerFsEventsAndGuardiansRoutes(deps: RouterDeps): void {
     if (!bytes) return sendError(res, 'not_found', `No file '${path}' on source '${source}'`)
     sendBytes(res, bytes.bytes, bytes.contentType)
   })
+  r.get('/fs/git-status', ({ req, res, url }) => {
+    const source = url.searchParams.get('source') ?? undefined
+    const path = url.searchParams.get('path')
+    if (!path || !path.trim()) return sendError(res, 'bad_request', 'path is required')
+    const result = store.fsGitStatus(source, path, store.identity(req.headers).tenant.id)
+    if (result === 'bad_path') return sendError(res, 'bad_request', 'Invalid or disallowed repository path.')
+    if (result === 'forbidden') return sendError(res, 'forbidden', 'Access to this repository path is not permitted.')
+    if (result === 'not_found') return sendError(res, 'not_found', `No filesystem source '${source ?? 'local'}'`)
+    sendJson(res, result)
+  }, capabilityAlias('GET /fs/sources', 'served repository Git status is a read-only projection of a permitted served filesystem source'))
 
   // ── Native resources (a native sidecar fulfills these; a remote server 409s) ─
   r.formGet('/fs/pick', 'native picker transport; the UI realizes file choice through its host-specific picker', ({ res, url }) => {

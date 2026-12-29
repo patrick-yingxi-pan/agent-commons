@@ -14,7 +14,7 @@
  *
  *  Framework- and Node-free (imported verbatim by both the UI and the server);
  *  see docs/capability-broker-architecture.md for the source model. */
-import type { Artifact, ArtifactKind } from './entities.ts'
+import type { Artifact, ArtifactKind, DiffLine, FileNode } from './entities.ts'
 import type { BridgeProvenance } from './bridges.ts'
 
 /** Which of the three filesystem sources an entry / attachment came from. */
@@ -118,3 +118,15 @@ export function parseFsRecentKey(key: string): { sourceId: string; entryId: stri
   const i = key.indexOf('::')
   return i < 0 ? null : { sourceId: key.slice(0, i), entryId: key.slice(i + 2) }
 }
+
+/** Read-only live Git status projection for a permitted served or Bridge directory
+ *  (`GET /fs/git-status?source=&path=`). Cleanly degrades to `{ live: false }`
+ *  when the directory is not a Git repository, offline, or daemon-only. */
+export type FsGitStatus =
+  | { live: false }
+  | {
+      live: true
+      branch: string
+      files: FileNode[]
+      diff: DiffLine[]
+    }
