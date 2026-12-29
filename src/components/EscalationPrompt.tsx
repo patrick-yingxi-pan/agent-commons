@@ -1,8 +1,26 @@
 import { useEffect, useRef, useState } from 'react'
-import { motion } from 'framer-motion'
 import { Check, Folder, FolderOpen, FolderPlus, Github, ShieldAlert } from 'lucide-react'
 import { HOVER_CUE } from '../lib/hoverReveal'
 import { SOFT_BUTTON_CLASS } from '../lib/button'
+
+/** Guard automatic mount focus so an escalation arriving in a background split
+ *  pane — or while the user is actively typing in an input or interacting with
+ *  an open dialog/popover — never steals keyboard focus. */
+export function canClaimEscalationFocus(root: HTMLElement | null): boolean {
+  if (!root || typeof document === 'undefined') return false
+  const active = document.activeElement
+  if (active && root.contains(active)) return true
+  const pane = root.closest<HTMLElement>('[data-main-pane]')
+  if (pane && pane.getAttribute('data-focused') !== 'true') return false
+  if (active instanceof HTMLElement && active !== document.body) {
+    if (active.closest('[role="dialog"], [data-popover]')) return false
+    const tag = active.tagName
+    if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT' || active.isContentEditable) {
+      return false
+    }
+  }
+  return true
+}
 
 /** ── The escalation consent gate ──────────────────────────────────────────────
  *  Before Claude escalates a chat into a workspace — or connects a repo /
@@ -41,9 +59,10 @@ export function EscalationPrompt({
 
   // Focus the primary action on mount / when returning from the denied view, and
   // the first folder when the picker opens — so Enter activates the obvious next
-  // step and Esc (handled below) reads as Deny, matching the desktop prompt.
+  // step and Esc (handled below) reads as Deny, matching the desktop prompt,
+  // unless another split pane or an active input currently owns focus.
   useEffect(() => {
-    if (denied) return
+    if (denied || !canClaimEscalationFocus(rootRef.current)) return
     if (picking) firstChoiceRef.current?.focus()
     else primaryRef.current?.focus()
   }, [denied, picking])
@@ -61,7 +80,7 @@ export function EscalationPrompt({
       <div className="mx-auto flex w-full max-w-3xl gap-3">
         {/* Avatar-width spacer so the card aligns under Claude's message body. */}
         <div className="w-7 shrink-0" aria-hidden />
-        <motion.div
+        <div
           ref={rootRef}
           role="dialog"
           aria-label={
@@ -72,10 +91,7 @@ export function EscalationPrompt({
                 : `Connect ${connectorLabel}`
           }
           onKeyDown={onKeyDown}
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.24, ease: 'easeOut' }}
-          className="min-w-0 flex-1 overflow-hidden rounded-xl border border-line-strong bg-surface"
+          className="min-w-0 flex-1 overflow-hidden rounded-xl border border-line-strong bg-surface shadow-2xs transition-[opacity,translate] duration-200 ease-out starting:translate-y-1.5 starting:opacity-0 motion-reduce:transition-none"
         >
           {denied ? (
             <DeniedView
@@ -138,7 +154,7 @@ export function EscalationPrompt({
               onPrimary={() => onApprove()}
             />
           )}
-        </motion.div>
+        </div>
       </div>
     </div>
   )

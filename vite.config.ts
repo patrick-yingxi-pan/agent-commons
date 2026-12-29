@@ -42,15 +42,11 @@ export default defineConfig({
           // Shared resource-page templates and header/filter controls must not fold
           // lazy section modules (TaskPartnersPage, BridgesSection) back into the
           // full SectionPane navigation chunk.
-          if (path.endsWith('/src/components/PageActionButton.tsx')) return 'resource-page'
-          if (
-            path.endsWith('/src/components/ResourceVisuals.tsx') ||
-            path.endsWith('/src/components/WorkspaceTopologyVisual.tsx') ||
-            path.endsWith('/src/components/A2aCardDialog.tsx') ||
-            path.endsWith('/src/components/AppearanceCard.tsx')
-          ) {
-            return 'resource-visuals'
-          }
+          if (path.endsWith('/src/components/PageActionButton.tsx') || path.endsWith('/src/components/PublicFace.tsx')) return 'resource-page'
+          if (path.endsWith('/src/components/ResourceVisuals.tsx')) return 'resource-visuals'
+          if (path.endsWith('/src/components/WorkspaceTopologyVisual.tsx')) return 'workspace-topology'
+          if (path.endsWith('/src/components/A2aCardDialog.tsx')) return 'a2a-card-dialog'
+          if (path.endsWith('/src/components/AppearanceCard.tsx')) return 'appearance-card'
           // A shared label formatter must not pull the full navigation pane
           // into lazy resource panels through a parent-owned helper export.
           if (path.endsWith('/src/lib/countLabel.ts')) return 'resource-presentation'
@@ -60,9 +56,15 @@ export default defineConfig({
           // Shared pure policy must not make a lazy work draft import the
           // entire SectionPane through Rollup's parent-owned helper exports.
           // Graph budgets still count these bytes at every cold entry.
-          if (path.endsWith('/contract/roles.ts') || path.endsWith('/src/lib/dispatchPresentation.ts') || path.endsWith('/src/lib/automationPresentation.ts')) return 'collaboration-policy'
+          if (
+            path.endsWith('/contract/roles.ts') ||
+            path.endsWith('/src/lib/dispatchPresentation.ts') ||
+            path.endsWith('/src/lib/automationPresentation.ts') ||
+            path.endsWith('/src/lib/routineAgentSelection.ts')
+          ) {
+            return 'collaboration-policy'
+          }
           if (/\/node_modules\/(?:react|react-dom|scheduler)\//.test(path)) return 'vendor-react'
-          if (/\/node_modules\/(?:framer-motion|motion-dom|motion-utils)\//.test(path)) return 'vendor-motion'
         },
       },
     },
